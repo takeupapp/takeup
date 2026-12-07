@@ -82,8 +82,8 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOLS: YES
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
-        # From Sparkle's generate_keys. While it's empty the app has no updater.
-        SPARKLE_PUBLIC_ED_KEY: ""
+        # From Sparkle's generate_keys. The private key is in the release Mac's login Keychain.
+        SPARKLE_PUBLIC_ED_KEY: "XXAjvwNImlIcD+mZZqVRNr3JF2Eh15FCRYhEGrzzPvo="
         SPARKLE_AUTOMATIC_CHECKS: NO
         CODE_SIGN_ENTITLEMENTS: $(TAKEUP_MAC_ENTITLEMENTS)
         # iCloud Keychain needs a provisioning profile, and an app whose profile has expired doesn't
