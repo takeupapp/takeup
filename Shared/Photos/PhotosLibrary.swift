@@ -35,7 +35,11 @@ nonisolated struct PhotosRequest: Codable, Equatable, Sendable {
 
     /// Where the shots added went, e.g. "Photos".
     var addedTo: String {
+        #if TEST_MODE
         added.values.allSatisfy { $0.hasPrefix(Self.testPrefix) } ? "Test Mode's Photos folder" : "Photos"
+        #else
+        "Photos"
+        #endif
     }
 
     mutating func settle(_ shot: String, added id: String) {
