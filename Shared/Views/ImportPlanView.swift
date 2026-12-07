@@ -134,6 +134,11 @@ struct ImportPlanView: View {
         if !plan.photosShots.isEmpty {
             details.append("Once \(plan.photosShots.count == 1 ? "it's" : "they're") \(plan.destination.located)\(plan.photosIncludesRaw ? ", with RAW files paired" : "")")
         }
+        #if TEST_MODE
+        if Sandbox.isTestMode, !plan.photosShots.isEmpty {
+            details.append(TestPhotos.shared.usesRealLibrary ? "Test Mode: to your real Photos library" : "Test Mode: copied to its own folder instead of Photos")
+        }
+        #endif
         if plan.photosSkipped > 0 {
             details.append("\(plan.photosSkipped) marked \(plan.photosSkipped == 1 ? "shot is" : "shots are") already \(plan.destination.located), so \(plan.photosSkipped == 1 ? "isn't" : "aren't") added")
         }

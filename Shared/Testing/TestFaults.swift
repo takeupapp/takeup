@@ -35,6 +35,7 @@ final class TestFaults {
         var card: Card?
         var place: Place?
         var isSlow = false
+        var refusesPhotos = false
         /// How many more files are let through before what happens partway.
         var filesLeft = TestFaults.filesFirst
     }
@@ -55,9 +56,13 @@ final class TestFaults {
         get { state.isSlow }
         set { change { $0.isSlow = newValue } }
     }
+    var refusesPhotos: Bool {
+        get { state.refusesPhotos }
+        set { change { $0.refusesPhotos = newValue } }
+    }
 
     /// What's on, in a few words each.
-    var titles: [String] { [state.card?.title, state.place?.title, state.isSlow ? "Everything is slow" : nil].compactMap(\.self) }
+    var titles: [String] { [state.card?.title, state.place?.title, state.isSlow ? "Everything is slow" : nil, state.refusesPhotos ? "Photos refuses access" : nil].compactMap(\.self) }
 
     /// Called once something has changed, as what was stopped may go on.
     @ObservationIgnored var onChange: () -> Void = {}

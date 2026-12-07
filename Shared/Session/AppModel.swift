@@ -46,7 +46,7 @@ final class AppModel {
         library = NASIndex()
         session = CardSession(library: library, rejects: RejectMemory())
         #if TEST_MODE
-        importer = Sandbox.isTestMode ? Importer(copyFile: TestFaults.copyFile) : Importer()
+        importer = Sandbox.isTestMode ? Importer(copyFile: TestFaults.copyFile, addToPhotos: TestPhotos.add) : Importer()
         #else
         importer = Importer()
         #endif

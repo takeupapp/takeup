@@ -15,8 +15,9 @@ nonisolated enum PhotosOption {
         defaults.bool(forKey: rawKey)
     }
 
-    /// Test Mode's and the sample shots' imports never reach the real library.
-    static var isAvailable: Bool { !Sandbox.isTestMode && !SampleShots.isOn }
+    /// The sample shots' imports never reach the library. Test Mode's go to `TestPhotos` instead,
+    /// unless it's told to use the real one.
+    static var isAvailable: Bool { !SampleShots.isOn }
 }
 
 /// The shots of an import to add to Photos once they're on the destination, and how each went.
@@ -116,6 +117,13 @@ nonisolated enum PhotosLibrary {
     @concurrent
     static func add(_ asset: PhotosAsset) async throws -> String {
         if Sandbox.root != nil { throw Unavailable() }
+        return try await addToLibrary(asset)
+    }
+
+    /// `add` without the sandbox's guard, for Test Mode when it's told to use the real library.
+    @concurrent
+    static func addToLibrary(_ asset: PhotosAsset) async throws -> String {
+        if ProcessInfo.isRunningTests { throw Unavailable() }
         guard await requestAccess() else { throw NotAllowed() }
         var id: String?
         try PHPhotoLibrary.shared().performChangesAndWait {

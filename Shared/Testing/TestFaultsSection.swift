@@ -21,6 +21,7 @@ struct TestFaultsSection: View {
                 ForEach(places) { Text($0.title).tag($0) }
             }
             Toggle("Slow everything down", isOn: $faults.isSlow)
+            Toggle("Photos refuses access", isOn: $faults.refusesPhotos)
         } header: {
             Text("Make Things Go Wrong")
         } footer: {

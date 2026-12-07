@@ -42,6 +42,7 @@ struct TestingSettings: View {
             if Sandbox.isTestMode {
                 TestCardsSection()
                 TestFaultsSection(destination: destination)
+                TestPhotosSection()
                 TestExamplesSection(destination: destination, importer: importer)
             }
         }

@@ -27,7 +27,7 @@ struct PhotosSection: View {
     }
 
     private var explanation: String {
-        guard PhotosOption.isAvailable else { return "Shots aren't added to Photos in Test Mode or with the sample shots." }
+        guard PhotosOption.isAvailable else { return "Shots aren't added to Photos with the sample shots." }
         guard isOn else {
             return "Choose shots to add to your Photos library as well as importing them, so you can edit them on your other devices."
         }
@@ -37,7 +37,14 @@ struct PhotosSection: View {
         let key = "In Select mode, tap Add to Photos, or press P,"
         #endif
         let raw = includesRaw ? " Shots taken as RAW and JPEG or HEIF go to Photos as a pair." : " Only the JPEG or HEIF of a RAW pair goes to Photos."
-        return "\(key) to mark a shot. Each is added once it's \(NAS.destination.located), with its original file name.\(raw)"
+        return "\(key) to mark a shot. Each is added once it's \(NAS.destination.located), with its original file name.\(raw)\(testNote)"
+    }
+
+    private var testNote: String {
+        #if TEST_MODE
+        if Sandbox.isTestMode, !TestPhotos.shared.usesRealLibrary { return " In Test Mode they go to a folder of Test Mode's own instead; see Testing." }
+        #endif
+        return ""
     }
 
     private func turn(_ on: Bool) {
@@ -47,6 +54,10 @@ struct PhotosSection: View {
             return
         }
         isOn = true
+        #if TEST_MODE
+        // Test Mode's own library needs no access, and asks when it's told to use the real one.
+        if Sandbox.isTestMode, !TestPhotos.shared.usesRealLibrary { return }
+        #endif
         Task {
             if await !PhotosLibrary.requestAccess() {
                 refused = true

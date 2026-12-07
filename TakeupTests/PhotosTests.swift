@@ -176,3 +176,40 @@ struct PhotosImportTests {
         #expect(session.isForPhotos(first))
     }
 }
+
+/// Test Mode's stand-in for the Photos library.
+@MainActor
+@Suite(.serialized)
+struct TestPhotosTests {
+    private func asset() throws -> PhotosAsset {
+        let folder = URL.testFolder.appending(path: "test-photos-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["DSCF0001.HIF", "DSCF0001.RAF"] { try Data(name.utf8).write(to: folder.appending(path: name)) }
+        let files = ["DSCF0001.RAF", "DSCF0001.HIF"].map { ($0, folder.appending(path: $0)) }
+        return try #require(PhotosAsset(files: files, includesRaw: true))
+    }
+
+    @Test func aShotIsCopiedToTestModesOwnFolder() async throws {
+        await TestPhotos.shared.empty()
+        let id = try await TestPhotos.add(try asset())
+        #expect(id.hasPrefix("test-"))
+        let shot = TestPhotos.folder.appending(path: String(id.dropFirst("test-".count)))
+        let names = try FileManager.default.contentsOfDirectory(atPath: shot.path(percentEncoded: false)).sorted()
+        #expect(names == ["DSCF0001.HIF", "RAW DSCF0001.RAF"])
+        #expect(TestPhotos.shared.shots == 1)
+        await TestPhotos.shared.empty()
+        #expect(TestPhotos.shared.shots == 0)
+    }
+
+    @Test func refusedAccessCanBeMadeToHappen() async throws {
+        TestFaults.shared.refusesPhotos = true
+        defer { TestFaults.shared.clear() }
+        await #expect(throws: PhotosLibrary.NotAllowed.self) { try await TestPhotos.add(try asset()) }
+    }
+
+    @Test func testsNeverReachTheRealLibrary() async throws {
+        TestPhotos.shared.usesRealLibrary = true
+        defer { TestPhotos.shared.usesRealLibrary = false }
+        await #expect(throws: PhotosLibrary.Unavailable.self) { try await TestPhotos.add(try asset()) }
+    }
+}
