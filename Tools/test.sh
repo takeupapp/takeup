@@ -1,0 +1,46 @@
+#!/bin/zsh
+# Runs the unit tests in a throwaway sandbox, one run at a time across every checkout: they share
+# /tmp/takeup-tests and the simulator.
+#
+#   Tools/test.sh                              # the Mac's tests, then the iPad's
+#   Tools/test.sh mac                          # or ipad
+#   Tools/test.sh mac TakeupTests/ImportTests  # only these (Swift Testing needs the test's "()")
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+lock=/tmp/takeup-xcode.lock
+if [[ -z ${TAKEUP_TEST_LOCKED:-} ]]; then
+    TAKEUP_TEST_LOCKED=1 exec lockf $lock "$PWD/Tools/test.sh" "$@"
+fi
+
+platform=all
+case ${1:-} in mac|ipad|all) platform=$1; shift ;; esac
+xcodegen generate -q
+name=$(basename "$PWD")-$(print -rn -- "$PWD" | md5 -q | cut -c1-6)
+derived=/tmp/takeup-dd-$name
+failed=0
+
+run() {
+    local label=$1 scheme=$2 target=$3 destination=$4; shift 4
+    local log=/tmp/takeup-test-$name-$label.log result=0
+    if ! grep -q 'key = "TAKEUP_SANDBOX"' Takeup.xcodeproj/xcshareddata/xcschemes/$scheme.xcscheme; then
+        echo "$scheme doesn't set TAKEUP_SANDBOX, so its tests would use real data." >&2
+        exit 1
+    fi
+    rm -rf /tmp/takeup-tests
+    xcodebuild test -project Takeup.xcodeproj -scheme $scheme -destination $destination \
+        -derivedDataPath $derived/$label -packageAuthorizationProvider netrc \
+        ${@/#/-only-testing:$target/} > $log 2>&1 || result=$?
+    grep -aE "error:|recorded an issue|Test run with|Executed .* tests?" $log | sort -u | cut -c1-300 | head -30 || true
+    # A filter that matches nothing passes.
+    if (( result == 0 )) && ! grep -aqE "Test run with [1-9]|Executed [1-9]" $log; then
+        echo "No tests ran."
+        result=1
+    fi
+    (( result == 0 )) && echo "$label passed ($log)" || { echo "$label FAILED ($log)"; failed=1; }
+}
+
+only=("${@#*/}")
+[[ $platform == ipad ]] || run mac Takeup TakeupTests 'platform=macOS,arch=arm64' "${only[@]}"
+[[ $platform == mac ]] || run ipad TakeupPadTests TakeupPadTests 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' "${only[@]}"
+exit $failed

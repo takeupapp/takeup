@@ -1,0 +1,53 @@
+import SwiftUI
+
+/// A NAS or a folder. Shown before anything looks on the network, so only a NAS asks for that.
+struct KindStep: View {
+    @Bindable var flow: OnboardingFlow
+
+    var body: some View {
+        OnboardingPage(
+            title: "Where should imports go?",
+            message: "You can change this later in Settings.",
+            onContinue: { flow.next(after: .kind) }
+        ) {
+            Section {
+                choice(.smb, "externaldrive.connected.to.line.below", "A NAS", "Or any computer that shares files on your network.")
+                choice(.folder, "externaldrive", "A folder", "On an external drive, or in the folder your Dropbox, Google Drive, OneDrive or iCloud Drive app keeps.")
+            } footer: {
+                if flow.draft.kind == .smb {
+                    Text("Next, \(Device.system) asks to let Takeup find devices on your local network. Allow it, so Takeup can find the NAS and copy to it.")
+                }
+            }
+        }
+    }
+
+    private func choice(_ kind: Destination.Kind, _ symbol: String, _ title: String, _ detail: String) -> some View {
+        Button {
+            flow.choose(kind)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(Color.primary)
+                    Text(detail).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if flow.draft.kind == kind {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(flow.draft.kind == kind ? .isSelected : [])
+    }
+}

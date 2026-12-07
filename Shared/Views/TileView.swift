@@ -1,0 +1,222 @@
+import SwiftUI
+
+struct TileView: View {
+    let item: MediaItem
+    let bucket: Bucket
+    let isFocused: Bool
+    /// Set for a shot that is only partly backed up.
+    let alreadyOnNAS: [CardFile]
+    @Environment(\.destination) private var destination
+    /// A word on where the shot stands, e.g. "Recovered" in a past import.
+
+    var note: String? = nil
+    /// Whether it's shown as part of a finished import.
+    var isPast = false
+
+    @State private var hovering = false
+
+    private let cornerRadius: CGFloat = 7
+
+    /// e.g. `0:14`, or `1:02:07` for an hour or more.
+    static func length(_ seconds: Double) -> String {
+        let duration = Duration.seconds(seconds.rounded())
+        return seconds >= 3600
+            ? duration.formatted(.time(pattern: .hourMinuteSecond))
+            : duration.formatted(.time(pattern: .minuteSecond))
+    }
+
+    @ViewBuilder
+    private var name: some View {
+        if hovering || isFocused {
+            Text(item.stem)
+                .font(.caption2)
+                .foregroundStyle(.white)
+                .tileBadge(in: RoundedRectangle(cornerRadius: 4))
+        }
+    }
+
+    /// The shot's formats, or a clip's length.
+    private var badge: some View {
+        Group {
+            if item.kind == .video {
+                Label(item.duration.map(Self.length) ?? "", systemImage: "play.fill")
+                    .labelStyle(.titleAndIcon)
+                    .monospacedDigit()
+            } else {
+                Text(item.label)
+            }
+        }
+        .font(.caption2.weight(.medium))
+        .foregroundStyle(.white)
+        .tileBadge()
+    }
+
+    private var spoken: SpokenShot {
+        SpokenShot(item: item, bucket: bucket, isPast: isPast, alreadyOnNAS: alreadyOnNAS, destination: destination)
+    }
+
+    /// The cursor's shot, or the one under the pointer, is shown in its true colour even when
+    /// rejected, so it can be judged against its neighbours.
+    private var isLifted: Bool { isFocused || hovering }
+
+    var body: some View {
+        ShotThumbnail(item: item)
+            .overlay {
+                if bucket == .rejected, !isLifted {
+                    RejectMark()
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if bucket == .rejected, isLifted {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.largeTitle.weight(.semibold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .tomato)
+                        .shadow(color: .black.opacity(0.4), radius: 2)
+                        .padding(6)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if let note {
+                    Label(note, systemImage: "arrow.uturn.up.circle.fill")
+                        .font(.caption2.weight(.medium))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.lake, .white)
+                        .tileBadge()
+                        .padding(6)
+                } else if !alreadyOnNAS.isEmpty, bucket != .onNAS {
+                    let present = MediaItem.formats(of: alreadyOnNAS)
+                    Label(bucket == .rejected ? "\(present) stays \(destination.locatedShort)" : "\(present) \(destination.locatedShort)", systemImage: "checkmark.circle.fill")
+                        .font(.caption2.weight(.medium))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.fern, .white)
+                        .tileBadge()
+                        .padding(6)
+                        .help(bucket == .rejected
+                              ? "Rejecting never removes anything from \(destination.phrase). Delete it there if you don't want it."
+                              : "Only the other files in this shot will be imported")
+                }
+            }
+            .overlay(alignment: .bottom) {
+                // Side by side where the tile is wide enough, otherwise the name above the badge.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: 4) {
+                        name
+                        Spacer(minLength: 0)
+                        badge
+                    }
+                    VStack(spacing: 4) {
+                        name.frame(maxWidth: .infinity, alignment: .leading)
+                        badge.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
+                .padding(6)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay {
+                if isFocused {
+                    RoundedRectangle(cornerRadius: cornerRadius + 4)
+                        .strokeBorder(bucket.highlight, lineWidth: 3)
+                        .padding(-5)
+                }
+            }
+            .contentShape(Rectangle())
+            .accessibilityElement()
+            .accessibilityLabel(spoken.name)
+            // Not `.isSelected`, which would call a highlighted reject "selected".
+            .accessibilityValue([spoken.standing, note, isFocused ? "Highlighted" : nil].compactMap(\.self).joined(separator: ", "))
+            .accessibilityIdentifier(item.stem)
+            // As an image too, so VoiceOver can describe it.
+            .accessibilityAddTraits([.isButton, .isImage])
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.15), value: bucket)
+            .animation(.easeOut(duration: 0.15), value: isLifted)
+    }
+}
+
+extension Color {
+    /// The website's ink, in both appearances, so a reject reads the same on any background.
+    static let rejectShade = Color(red: 0x1B / 255, green: 0x22 / 255, blue: 0x2B / 255)
+    /// The website's paper, for the ✕ over the shade.
+    static let rejectGlyph = Color(red: 0xF7 / 255, green: 0xF3 / 255, blue: 0xEB / 255)
+}
+
+/// What lies over a rejected shot: a dark shade with a large ✕, a shape as well as a colour so
+/// it doesn't depend on telling colours apart. As on the website.
+struct RejectMark: View {
+    var body: some View {
+        GeometryReader { geometry in
+            // The website's glyph: 34% of a landscape tile's width, of which the ✕ fills ten
+            // 24ths. A portrait tile's is as big as a landscape one of its height would have.
+            let arm = min(geometry.size.width, geometry.size.height * 1.5) * 0.34 * 10 / 24
+            let centre = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+            Path { path in
+                path.move(to: CGPoint(x: centre.x - arm / 2, y: centre.y - arm / 2))
+                path.addLine(to: CGPoint(x: centre.x + arm / 2, y: centre.y + arm / 2))
+                path.move(to: CGPoint(x: centre.x + arm / 2, y: centre.y - arm / 2))
+                path.addLine(to: CGPoint(x: centre.x - arm / 2, y: centre.y + arm / 2))
+            }
+            .stroke(Color.rejectGlyph, style: StrokeStyle(lineWidth: max(arm * 0.32, 2), lineCap: .round))
+        }
+        .background(Color.rejectShade.opacity(0.72))
+        .allowsHitTesting(false)
+    }
+}
+
+extension Bucket {
+    /// Outlines its highlighted shots.
+    var highlight: Color { self == .rejected ? .tomato : .lake }
+}
+
+/// A shot's grid thumbnail over black: from the cache at once if it's there, otherwise as soon as
+/// it loads, or a placeholder once it can't.
+struct ShotThumbnail: View {
+    let item: MediaItem
+
+    @State private var image: CGImage?
+    @State private var hasNone = false
+
+    init(item: MediaItem) {
+        self.item = item
+        _image = State(initialValue: Thumbnails.shared.cached(for: item, maxPixelSize: Thumbnails.gridSize))
+    }
+
+    var body: some View {
+        Color.black
+            .overlay {
+                if let image {
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .scaledToFill()
+                } else if hasNone {
+                    NoPreview(item: item)
+                }
+            }
+            .task(id: item.id) {
+                guard image == nil else { return }
+                let loaded = await Thumbnails.shared.image(for: item, maxPixelSize: Thumbnails.gridSize)
+                guard !Task.isCancelled else { return }
+                image = loaded
+                hasNone = loaded == nil
+            }
+    }
+}
+
+private extension View {
+    /// The dark backing that keeps a tile's labels legible over any photo.
+    func tileBadge(in shape: some Shape = Capsule()) -> some View {
+        modifier(TileBadge(shape: shape))
+    }
+}
+
+private struct TileBadge<S: Shape>: ViewModifier {
+    let shape: S
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.black.opacity(isOpaque ? 1 : 0.6), in: shape)
+    }
+}

@@ -1,0 +1,176 @@
+import Foundation
+
+/// What an import of the current selection would do. Computing it touches nothing; the plan
+/// sheet shows it, and the import carries it out.
+struct ImportPlan: Identifiable {
+    let id = UUID()
+    struct Transfer: Identifiable {
+        let file: CardFile
+        /// Relative to the NAS's Media share, e.g. `Camera/2026/11/DSCF0412.RAF`.
+        let destination: String
+        let nameTaken: Bool
+        let day: DateComponents
+        /// `MediaItem.shotPath` of its shot.
+        let shot: String
+        /// See `ImportRecord.Entry.beside`.
+        let beside: String?
+        var id: URL { file.url }
+    }
+
+    /// The card (or folder) the shots come from.
+    let card: URL?
+    /// Which card that was: another can take its place while the plan is on screen.
+    let visit: CardVisit
+    /// Where the transfers go, and where the files Erase Card relies on are confirmed.
+    let destination: Destination
+    let shots: Int
+    /// When the newest shot being imported was taken, to show where shots will go.
+    let newestShotDate: Date?
+    let transfers: [Transfer]
+    let skipped: [CardFile]
+    let rejectedShots: Int
+    let rejected: [[CardFile]]
+    var rejectedFiles: [CardFile] { Array(rejected.joined()) }
+    /// Every file of the Selected shots, including those skipped as already on the NAS.
+    let selectedFiles: [CardFile]
+    /// Files of the shots in Already on NAS.
+    let nasFiles: [CardFile]
+    /// Every shot on the card, as the files Erase Card would delete. Each file is either copied
+    /// to this Mac by the import or, per `nasCopies`, already on the NAS.
+    let cardShots: [[CardFile]]
+    /// The NAS copy of each card file that isn't copied because the NAS has it.
+    let nasCopies: [URL: String]
+
+    /// The files Erase Card relies on the NAS for, to be confirmed there before it does.
+    var filesToConfirm: [NASCheck.Request] {
+        (skipped + nasFiles).compactMap { file in nasCopies[file.url].map { NASCheck.Request(file: file, candidates: [$0]) } }
+    }
+    var macFreeBytes: Int64?
+    let nasMounted: Bool
+    /// Why this can't be imported to the folder chosen: it's on the card, say, or its drive's format
+    /// has no room for a clip this long.
+    let destinationProblem: String?
+    /// What's free at a folder destination on another drive; nil for a NAS.
+    let destinationFreeBytes: Int64?
+
+    var importBytes: Int64 { transfers.reduce(0) { $0 + $1.file.size } }
+    var rejectBytes: Int64 { rejectedFiles.reduce(0) { $0 + $1.size } }
+    /// Everything is staged on the Mac before upload, rejects included (they wait in the bin).
+    /// Copies made ahead are linked into place, so they need no more room.
+    /// A destination on this device takes as much again, until the staged copies go.
+    var macBytesNeeded: Int64 { importBytes + rejectBytes - copiedAheadBytes + (destination.copiesStayHere ? importBytes : 0) }
+    var hasRoomAtDestination: Bool { destinationFreeBytes.map { $0 > importBytes } ?? true }
+    let copiedAheadBytes: Int64
+    /// What staging needs free, leaving some to spare so the device keeps working.
+    var macBytesRequired: Int64 { macBytesNeeded + 5_000_000_000 }
+    /// Without room to stage, the import is uploaded straight from the card, which needs room only
+    /// for a destination on this device.
+    var readsCard: Bool { macFreeBytes.map { $0 <= macBytesRequired } ?? false }
+    /// What reading straight from the card needs free.
+    var cardReadingBytesRequired: Int64 { (destination.copiesStayHere ? importBytes : 0) + 1_000_000_000 }
+    var hasRoomOnMac: Bool { !readsCard || macFreeBytes.map { $0 > cardReadingBytesRequired } ?? true }
+    var conflicts: [Transfer] { transfers.filter(\.nameTaken) }
+    /// Rejected shots an earlier import from this card already set aside, which aren't copied
+    /// again. Their size and place on the card match; Import confirms the contents.
+    let rejectsKeptEarlier: Int
+
+    /// What's known of the destination before a plan is made.
+    nonisolated struct Place: Sendable {
+        var isConnected = false
+        var room: FolderStore.Room?
+        var refusal: FolderPlace.Refusal?
+
+        /// Waits for the destination: a drive spinning up, or a share whose server has gone, can take
+        /// many seconds to answer.
+        init(at target: NAS.Target, card: URL?) {
+            isConnected = target.store.isConnected
+            room = target.store.folder?.room
+            if target.destination.kind == .folder, let folder = (target.store.folder ?? target.store).fileURL(of: "") {
+                refusal = FolderPlace.refusal(for: folder, card: card)
+            }
+        }
+
+        private init() {}
+
+        /// Off the main actor. A NAS that takes over `limit` to answer counts as not there, but a
+        /// folder is waited for, as it may be on the card.
+        static func ask(_ target: NAS.Target, card: URL?, limit: Duration = .seconds(5)) async -> Place {
+            let asking = Task.detached { Place(at: target, card: card) }
+            if target.destination.kind == .folder { return await asking.value }
+            return await Concurrently.value(of: asking, within: limit) ?? Place()
+        }
+    }
+
+    /// Asks the destination there and then without a `place`, so the app always gives one.
+    init(session: CardSession, target: NAS.Target = NAS.target(for: nil), place: Place? = nil) {
+        let calendar = Calendar.filing
+        let place = place ?? Place(at: target, card: session.source)
+        var transfers: [Transfer] = []
+        var skipped: [CardFile] = []
+        // The filter only changes what's shown; every shot on the card is imported or set aside.
+        let selected = session.allShots(in: .selected)
+        let rejected = session.allShots(in: .rejected)
+        for item in selected {
+            let folder = target.destination.importFolder(for: item.captureDate, calendar: calendar)
+            for file in item.files {
+                if session.isOnNAS(file) {
+                    skipped.append(file)
+                    continue
+                }
+                let beside = Self.copy(of: item, for: file, importedInto: folder, copies: session.nasCopies)
+                let folder = file.isSidecar ? beside.map { ($0 as NSString).deletingLastPathComponent } ?? folder : folder
+                let destination = NASPath.join(folder, file.url.lastPathComponent)
+                let taken = session.library.hasFile(at: destination)
+                transfers.append(Transfer(file: file, destination: destination, nameTaken: taken, day: ImportLayout.day(of: item.captureDate, calendar: calendar), shot: item.shotPath, beside: beside))
+            }
+        }
+        card = session.source
+        visit = session.visit
+        destination = target.destination
+        self.shots = selected.count
+        newestShotDate = selected.first?.captureDate
+        self.transfers = transfers
+        self.skipped = skipped
+        nasMounted = place.isConnected
+        let room = place.room
+        destinationFreeBytes = target.destination.copiesStayHere ? nil : room?.free
+        destinationProblem = Self.problem(at: target, refusal: place.refusal, files: transfers.map(\.file), largestFile: room?.largestFile)
+        rejectedShots = rejected.count
+        if let card = session.source {
+            let bins = RejectedBin.folders(cardName: CardScanner.name(of: card))
+            rejectsKeptEarlier = rejected.filter { shot in
+                bins.contains { bin in shot.files.allSatisfy { RejectedBin.holdsCopy(of: $0, from: card, in: [bin]) } }
+            }.count
+        } else {
+            rejectsKeptEarlier = 0
+        }
+        self.rejected = rejected.map(\.files)
+        selectedFiles = selected.flatMap(\.files)
+        let onNAS = session.allShots(in: .onNAS)
+        nasFiles = onNAS.flatMap(\.files)
+        cardShots = (selected + rejected + onNAS).map(\.files)
+        nasCopies = session.nasCopies
+        copiedAheadBytes = CopyAhead.shared.copiedBytes(of: transfers.map(\.file) + rejected.flatMap(\.files))
+        let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        macFreeBytes = values?.volumeAvailableCapacityForImportantUsage
+    }
+
+    /// The copy of `item` already at the destination that `file` belongs with: for a sidecar, of what
+    /// it's about, wherever that is; for the rest, one in the folder they're going into.
+    private static func copy(of item: MediaItem, for file: CardFile, importedInto folder: String, copies: [URL: String]) -> String? {
+        if file.isSidecar { return item.owners(of: file).lazy.compactMap { copies[$0.url] }.first }
+        return item.files.lazy.filter { !CardScanner.isSideFile($0.ext) }.compactMap { copies[$0.url] }
+            .first { ($0 as NSString).deletingLastPathComponent == folder }
+    }
+
+    private static func problem(at target: NAS.Target, refusal: FolderPlace.Refusal?, files: [CardFile], largestFile: Int64?) -> String? {
+        guard target.destination.kind == .folder else { return nil }
+        if let refusal { return refusal.localizedDescription }
+        guard let largestFile else { return nil }
+        let tooBig = files.filter { $0.size > largestFile }
+        guard let first = tooBig.first else { return nil }
+        let limit = largestFile.formatted(.byteCount(style: .binary))
+        let what = tooBig.count == 1 ? "\(first.url.lastPathComponent) is" : "\(tooBig.count) files are"
+        return "\(what) over \(limit), which is more than the format of \(target.destination.phrase) can hold. Reformat that drive as exFAT or APFS, or choose another destination in Settings."
+    }
+}

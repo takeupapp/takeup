@@ -1,0 +1,44 @@
+import SwiftUI
+
+/// Picks a tile out on mouse down rather than up, as Finder does. Every click is handled the
+/// moment it lands; the second click of a double-click opens full screen. A separate double-tap
+/// gesture would hold each single click back for the system's double-click interval (about half
+/// a second) while it waited to see if another followed.
+struct TilePress: ViewModifier {
+    let item: MediaItem
+    let bucket: Bucket
+    let session: CardSession
+
+    @GestureState private var isPressed = false
+
+    func body(content: Content) -> some View {
+        content.gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($isPressed) { _, isPressed, _ in
+                    guard !isPressed else { return }
+                    isPressed = true
+                    session.handleClick(on: item.id)
+                }
+        )
+    }
+}
+
+extension PickModifiers {
+    init(_ flags: NSEvent.ModifierFlags) {
+        self = []
+        if flags.contains(.shift) { insert(.shift) }
+        if flags.contains(.command) { insert(.command) }
+    }
+}
+
+extension CardSession {
+    /// A click on a tile.
+    func handleClick(on id: MediaItem.ID) {
+        if NSApp.currentEvent?.clickCount ?? 1 >= 2 {
+            highlightOnly(id)
+            toggleFullScreen()
+        } else {
+            click(id, modifiers: PickModifiers(NSEvent.modifierFlags))
+        }
+    }
+}

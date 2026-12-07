@@ -1,0 +1,213 @@
+name: Takeup
+options:
+  bundleIdPrefix: com.keeganjones
+  deploymentTarget:
+    macOS: "26.0"
+    iOS: "26.0"
+  createIntermediateGroups: true
+configs:
+  Debug: debug
+  # Release optimisation with Test Mode compiled in, for the owner's own everyday builds.
+  Internal: release
+  Release: release
+packages:
+  AMSMB2:
+    url: https://github.com/amosavian/AMSMB2
+    # 4.0.3 crashes after a request times out. Fixed in 6ed183b, which no release has yet.
+    revision: 8d8e19ebeaf71cca1f66b3689034b58ba333c44f
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: 9.36.1
+settings:
+  base:
+    DEVELOPMENT_TEAM: 6PSG64468H
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+  configs:
+    # Overrides the preset's DEBUG at this level, so it's restated.
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DEBUG TEST_MODE
+    Internal:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) TEST_MODE
+targets:
+  Takeup:
+    type: application
+    platform: macOS
+    sources:
+      - Shared
+      - macOS
+      # A folder reference, as it's copied whole. See Shared/Support/SampleShots.swift.
+      - path: Sample Shots
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: Sparkle
+      - package: Sentry
+        product: SentrySPM
+    info:
+      path: macOS/Info.plist
+      properties:
+        CFBundleDisplayName: Takeup
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.photography
+        NSRemovableVolumesUsageDescription: Takeup reads photos and videos from your camera's SD card, and copies them to a drive if you choose one.
+        NSNetworkVolumesUsageDescription: Takeup copies your photos to the folder you choose and checks which ones are already there.
+        NSFileProviderDomainUsageDescription: Takeup copies your photos to the folder you choose and checks which ones are already there.
+        NSDesktopFolderUsageDescription: Takeup copies your photos to the folder you choose and checks which ones are already there.
+        NSDocumentsFolderUsageDescription: Takeup copies your photos to the folder you choose and checks which ones are already there.
+        NSDownloadsFolderUsageDescription: Takeup copies your photos to the folder you choose and checks which ones are already there.
+        NSLocalNetworkUsageDescription: Takeup copies your photos to your NAS and checks which ones are already there.
+        NSLocationUsageDescription: Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.
+        NSLocationWhenInUseUsageDescription: Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.
+        NSBonjourServices:
+          - _smb._tcp
+        SUFeedURL: https://downloads.takeupapp.com/appcast.xml
+        SUPublicEDKey: $(SPARKLE_PUBLIC_ED_KEY)
+        SUEnableAutomaticChecks: $(SPARKLE_AUTOMATIC_CHECKS)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.keeganjones.Takeup
+        PRODUCT_NAME: Takeup
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOLS: YES
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+        # From Sparkle's generate_keys. While it's empty the app has no updater.
+        SPARKLE_PUBLIC_ED_KEY: ""
+        SPARKLE_AUTOMATIC_CHECKS: NO
+        CODE_SIGN_ENTITLEMENTS: $(TAKEUP_MAC_ENTITLEMENTS)
+        # iCloud Keychain needs a provisioning profile, and an app whose profile has expired doesn't
+        # open. A Developer ID one lasts for years, and a development one for a year.
+        TAKEUP_MAC_ENTITLEMENTS: macOS/Takeup-Sync.entitlements
+      configs:
+        Debug:
+          # Only runs in the sandbox, which never uses the Keychain.
+          TAKEUP_MAC_ENTITLEMENTS: macOS/Takeup.entitlements
+        Release:
+          SPARKLE_AUTOMATIC_CHECKS: YES
+  TakeupPad:
+    type: application
+    platform: iOS
+    sources:
+      - Shared
+      - iOS
+      # A folder reference, as it's copied whole. See Shared/Support/SampleShots.swift.
+      - path: Sample Shots
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: AMSMB2
+        embed: true
+      - package: Sentry
+        product: SentrySPM
+    info:
+      path: iOS/Info.plist
+      properties:
+        CFBundleDisplayName: Takeup
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.photography
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: Takeup copies your photos to your NAS and checks which ones are already there.
+        NSLocationWhenInUseUsageDescription: Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.keeganjones.Takeup.import
+        UIBackgroundModes:
+          - processing
+        UIApplicationSupportsIndirectInputEvents: true
+        NSBonjourServices:
+          - _smb._tcp
+    settings:
+      base:
+        # The Mac app's too, as a universal purchase would need if the Mac app joined the App Store.
+        PRODUCT_BUNDLE_IDENTIFIER: com.keeganjones.Takeup
+        PRODUCT_NAME: Takeup
+        # The same module name as the Mac app, so both run the one set of unit tests.
+        PRODUCT_MODULE_NAME: Takeup
+        TARGETED_DEVICE_FAMILY: "2"
+        CODE_SIGN_ENTITLEMENTS: iOS/Takeup.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOLS: YES
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+  TakeupPadUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [TakeupPadUITests, &tips {path: StoreKit/TipJar.storekit, buildPhase: resources}]
+    dependencies:
+      - target: TakeupPad
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.keeganjones.TakeupPadUITests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        TARGETED_DEVICE_FAMILY: "2"
+  TakeupTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [TakeupTests]
+    dependencies:
+      - target: Takeup
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.keeganjones.TakeupTests
+        GENERATE_INFOPLIST_FILE: YES
+        # XcodeGen derives the host's path from the target name, not the product name.
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Takeup.app/Contents/MacOS/Takeup
+  TakeupPadTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [TakeupTests, *tips]
+    dependencies:
+      - target: TakeupPad
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.keeganjones.TakeupPadTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Takeup.app/Takeup
+        TARGETED_DEVICE_FAMILY: "2"
+schemes:
+  Takeup:
+    build:
+      targets:
+        Takeup: all
+    test:
+      targets: [TakeupTests]
+      # The tests run inside the app, which would otherwise work on this Mac's own imports, cards
+      # and NAS, and can erase cards.
+      environmentVariables: &sandbox
+        TAKEUP_SANDBOX: /tmp/takeup-tests
+  TakeupPad:
+    build:
+      targets:
+        TakeupPad: all
+    # Stands in for the App Store when run from Xcode, which is always Debug.
+    run:
+      storeKitConfiguration: StoreKit/TipJar.storekit
+    test:
+      targets: [TakeupPadUITests]
+  # The unit tests on the iPad simulator. Kept apart from TakeupPad's, whose UI driver runs
+  # until told to stop (see Tools/ipad-sandbox.sh).
+  TakeupPadTests:
+    build:
+      targets:
+        TakeupPad: all
+        TakeupPadTests: [test]
+    test:
+      targets: [TakeupPadTests]
+      environmentVariables: *sandbox

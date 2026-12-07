@@ -1,0 +1,548 @@
+import Foundation
+import SwiftUI
+import Testing
+@testable import Takeup
+
+@MainActor
+struct CardSessionTests {
+    /// A card of five shots, DSCF0001 (oldest) to DSCF0005 (newest), shown newest first.
+    private func makeSession() async throws -> (CardSession, [MediaItem.ID]) {
+        let root = URL.testFolder.appending(path: "card-\(UUID().uuidString)")
+        let folder = root.appending(path: "DCIM/100_FUJI")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for n in 1...5 {
+            let url = folder.appending(path: "DSCF000\(n).JPG")
+            try Data(count: 100 + n).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: Double(n) * 60)], ofItemAtPath: url.path)
+        }
+        let rejects = RejectMemory(fileURL: root.appending(path: "rejects.json"))
+        let session = CardSession(library: NASIndex(), rejects: rejects)
+        await session.open(root)
+        return (session, session.displayOrder.map(\.id))
+    }
+
+    @Test func kOnlyPlaysAClip() async throws {
+        let (session, order) = try await makeSession()
+        #expect(!session.perform("k", command: false))
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        #expect(!session.perform("k", command: false))
+        #expect(session.playbackToggles == 0)
+    }
+
+    @Test func shiftClickPicksOutTheRange() async throws {
+        let (session, order) = try await makeSession()
+        session.click(order[1], modifiers: [])
+        session.click(order[3], modifiers: .shift)
+        #expect(session.highlighted == Set(order[1...3]))
+    }
+
+    @Test func commandClickTogglesOneShot() async throws {
+        let (session, order) = try await makeSession()
+        session.click(order[0], modifiers: [])
+        session.click(order[2], modifiers: .command)
+        #expect(session.highlighted == [order[0], order[2]])
+        session.click(order[0], modifiers: .command)
+        #expect(session.highlighted == [order[2]])
+    }
+
+    @Test func xOnAPastImportsRejectsOffersToUploadThem() async throws {
+        let bin = URL.testFolder.appending(path: "bin-\(UUID().uuidString)/2026-11-20 11.22 CARD", directoryHint: .isDirectory)
+        let folder = bin.appending(path: "DCIM/100_FUJI", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["DSCF0001.RAF", "DSCF0002.RAF"] {
+            try Data(repeating: 1, count: 1000).write(to: folder.appending(path: name))
+        }
+        let job = ImportRecord(id: UUID(), started: .now, cardName: "CARD", shots: 0, rejectedShots: 2, entries: [])
+        let session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: bin.appending(path: "rejects.json")))
+        var offered: [[String]] = []
+        session.requestRecovery = { offered.append($0.map(\.stem).sorted()) }
+        await session.open(past: job, bin: bin, recoveries: [], earlierBins: [])
+        let order = session.displayOrder.map(\.id)
+
+        session.highlightAll()
+        session.toggleRejected()
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        session.toggleRejected()
+
+        #expect(offered == [["DSCF0001", "DSCF0002"], [session.item(order[0])?.stem ?? ""]])
+        #expect(session.allShots(in: .rejected).count == 2)
+    }
+
+    private func rejected(_ session: CardSession) -> Set<MediaItem.ID> {
+        Set(session.allShots(in: .rejected).map(\.id))
+    }
+
+    @Test func xRejectsEverythingPickedOutWhereItIs() async throws {
+        let (session, order) = try await makeSession()
+        session.click(order[0], modifiers: [])
+        session.click(order[2], modifiers: .shift)
+        session.toggleRejected()
+        #expect(rejected(session) == Set(order[0...2]))
+        #expect(session.displayOrder.map(\.id) == order)
+        // Several stay picked out, so the user can see what changed.
+        #expect(session.highlighted == Set(order[0...2]))
+    }
+
+    @Test func xIgnoresAShotCommandClickedOutOfTheGroup() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[0])
+        session.highlightAll()
+        session.click(order[2], modifiers: .command)
+        #expect(session.focusedID == order[2])
+        session.toggleRejected()
+        #expect(rejected(session) == Set(order).subtracting([order[2]]))
+        #expect(session.allShots(in: .selected).map(\.id) == [order[2]])
+    }
+
+    @Test func xTogglesTheCursorsShotWhenNothingIsPickedOut() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[1])
+        session.clearHighlight()
+        session.toggleRejected()
+        #expect(rejected(session) == [order[1]])
+        session.highlightOnly(order[1])
+        session.clearHighlight()
+        session.toggleRejected()
+        #expect(rejected(session).isEmpty)
+    }
+
+    /// Finder's and Lightroom's rule: any selected shot in the group rejects them all; a group of
+    /// rejects only is selected again.
+    @Test func xRejectsAMixedGroupAndSelectsAGroupOfRejects() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[1]], rejected: true)
+        session.click(order[0], modifiers: [])
+        session.click(order[2], modifiers: .shift)
+        #expect(session.wouldReject(session.displayOrder.filter { session.highlighted.contains($0.id) }))
+        session.toggleRejected()
+        #expect(rejected(session) == Set(order[0...2]))
+        session.toggleRejected()
+        #expect(rejected(session).isEmpty)
+    }
+
+    @Test func xOnOneShotMovesTheCursorToTheNext() async throws {
+        let (session, order) = try await makeSession()
+        session.click(order[1], modifiers: [])
+        session.toggleRejected()
+        #expect(session.highlighted == [order[2]])
+        #expect(session.focusedID == order[2])
+        // And on past a reject, which it treats like any other shot.
+        session.highlightOnly(order[0])
+        session.toggleRejected()
+        #expect(session.focusedID == order[1])
+        session.toggleRejected()
+        #expect(rejected(session) == [order[0]])
+        #expect(session.focusedID == order[2])
+    }
+
+    @Test func xOnTheLastShotKeepsTheCursorThere() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[4])
+        session.toggleRejected()
+        #expect(rejected(session) == [order[4]])
+        #expect(session.highlighted == [order[4]])
+    }
+
+    @Test func xAdvancesInTheOrderShown() async throws {
+        let (session, order) = try await makeSession()
+        session.shotOrder = ShotOrder(key: .captureDate, ascending: true)
+        let oldestFirst = Array(order.reversed())
+        #expect(session.displayOrder.map(\.id) == oldestFirst)
+        session.highlightOnly(oldestFirst[0])
+        session.toggleRejected()
+        #expect(session.focusedID == oldestFirst[1])
+    }
+
+    @Test func undoPutsRejectsBackPickedOutAndRedoRejectsThemAgain() async throws {
+        let (session, order) = try await makeSession()
+        session.click(order[1], modifiers: [])
+        session.click(order[2], modifiers: .shift)
+        session.toggleRejected()
+        #expect(rejected(session) == [order[1], order[2]])
+        session.highlightOnly(order[4])
+        let before = session.scrollRequest
+
+        session.undo()
+        #expect(rejected(session).isEmpty)
+        #expect(session.displayOrder.map(\.id) == order)
+        #expect(session.highlighted == [order[1], order[2]])
+        #expect(session.focusedID == order[1])
+        #expect(session.scrollRequest == before + 1)
+
+        session.redo()
+        #expect(rejected(session) == [order[1], order[2]])
+        #expect(session.undoTitle == "Undo Reject")
+    }
+
+    @Test func fullScreenKeepsItsPlaceWhenAShotIsRejected() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        session.moveFocus(.right)
+        session.toggleRejected()
+        #expect(session.fullScreenID == order[1])
+        session.moveFocus(.right)
+        #expect(session.fullScreenID == order[2])
+    }
+
+    /// The photo takes a moment to shrink back into its tile.
+    @Test func keysActOnTheGridAsSoonAsFullScreenIsClosed() async throws {
+        func closeOnAReject() async throws -> (CardSession, [MediaItem.ID]) {
+            let (session, order) = try await makeSession()
+            session.highlightOnly(order[0])
+            session.toggleFullScreen()
+            try await Task.sleep(for: .milliseconds(100))
+            try #require(session.fullScreenPresented)
+            session.toggleRejected()
+            #expect(session.fullScreenID == order[0])
+            session.toggleFullScreen()
+            // The shot stays where it was, so closing returns to it.
+            try #require(session.fullScreenID == order[0] && session.focusedID == order[0])
+            #expect(!session.fullScreenClosesInPlace)
+            return (session, order)
+        }
+        let (session, order) = try await closeOnAReject()
+        session.toggleRejected()
+        #expect(session.allShots(in: .rejected).isEmpty)
+        #expect(session.highlighted == [order[1]])
+        session.undo()
+        #expect(session.highlighted == [order[0]])
+        #expect(session.allShots(in: .rejected).map(\.id) == [order[0]])
+
+        let (other, shots) = try await closeOnAReject()
+        other.moveFocus(.right)
+        #expect(other.highlighted == [shots[1]])
+    }
+
+    @Test func fullScreenBrowsesOnlyWhatIsPickedOut() async throws {
+        let (session, order) = try await makeSession()
+        session.click(order[1], modifiers: [])
+        session.click(order[3], modifiers: .command)
+        session.toggleFullScreen()
+        #expect(session.fullScreenID == order[1])
+        session.moveFocus(.right)
+        #expect(session.fullScreenID == order[3])
+        session.moveFocus(.right)
+        #expect(session.fullScreenID == order[3])
+    }
+
+    @Test func closingFullScreenOnARejectReturnsToItsRow() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        try await Task.sleep(for: .milliseconds(100))
+        session.moveFocus(.right)
+        session.toggleRejected()
+        session.toggleFullScreen()
+        #expect(session.focusedID == order[1])
+        #expect(session.rowKey(for: session.focusedID) == CardSession.rowKey(0))
+    }
+
+    @Test func eachCardKeepsItsOwnUndoHistory() async throws {
+        let (session, order) = try await makeSession()
+        let card = try #require(session.source)
+        session.highlightOnly(order[0])
+        session.toggleRejected()
+        #expect(session.canUndo)
+
+        let (other, _) = try await makeSession()
+        await session.open(try #require(other.source))
+        #expect(!session.canUndo)
+
+        await session.open(card)
+        #expect(session.canUndo)
+        #expect(session.undoTitle == "Undo Reject")
+        session.undo()
+        #expect(session.allShots(in: .rejected).isEmpty)
+    }
+
+    @Test func pickingOutSpansRejectsAndSelectedShots() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[2]], rejected: true)
+        session.click(order[0], modifiers: [])
+        session.click(order[2], modifiers: .command)
+        #expect(session.highlighted == [order[0], order[2]])
+        session.click(order[3], modifiers: .shift)
+        #expect(session.highlighted == [order[2], order[3]])
+    }
+
+    @Test func shiftArrowCarriesOnPastRejects() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[2]], rejected: true)
+        session.highlightOnly(order[1])
+        for _ in 0..<2 { session.moveFocus(.right, extend: true) }
+        #expect(session.highlighted == Set(order[1...3]))
+        #expect(session.focusedID == order[3])
+    }
+
+    @Test func aSweepCarriesOnPastRejects() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[2]], rejected: true)
+        session.isPicking = true
+        session.clearHighlight()
+        session.beginSweep(on: order[1])
+        session.sweep(to: order[3])
+        session.endSweep()
+        #expect(session.highlighted == Set(order[1...3]))
+    }
+
+    @Test func aRejectLeavesEveryShotWhereItWas() async throws {
+        let (session, order) = try await makeSession()
+        session.gridWidth = 600
+        let before = order.map { session.rows.frame(of: $0) }
+        let shot = try #require(session.item(order[1]))
+        withAnimation {
+            session.rejects.set(shot, rejected: true)
+            #expect(session.bucket(of: shot) == .rejected)
+        }
+        #expect(session.displayOrder.map(\.id) == order)
+        #expect(order.map { session.rows.frame(of: $0) } == before)
+        session.mark([order[0], order[3]], rejected: true)
+        #expect(order.map { session.rows.frame(of: $0) } == before)
+    }
+
+    @Test func theWidthRelaysTheGrid() async throws {
+        let (session, _) = try await makeSession()
+        let wide = session.rows.rows.count
+        session.gridWidth = 300
+        #expect(session.rows.rows.count > wide)
+    }
+
+    @Test func rejectingSeveralShotsRemembersThemAll() async throws {
+        let (session, order) = try await makeSession()
+        session.mark(Array(order[0...2]), rejected: true)
+        let file = try #require(session.source).appending(path: "rejects.json")
+        let reread = RejectMemory(fileURL: file)
+        #expect(reread.keys == session.rejects.keys)
+        #expect(reread.keys.count == 3)
+    }
+
+    // MARK: Tabs
+
+    @Test func eachTabShowsItsOwnShotsAndCountsIgnoreTheTab() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[1], order[3]], rejected: true)
+        session.tab = .selected
+        #expect(session.displayOrder.map(\.id) == [order[0], order[2], order[4]])
+        session.tab = .rejected
+        #expect(session.displayOrder.map(\.id) == [order[1], order[3]])
+        session.tab = .onNAS
+        #expect(session.displayOrder.isEmpty)
+        for tab in CardSession.Tab.allCases {
+            session.tab = tab
+            #expect(session.count(of: .all) == 5)
+            #expect(session.count(of: .selected) == 3)
+            #expect(session.count(of: .rejected) == 2)
+            #expect(session.count(of: .onNAS) == 0)
+        }
+    }
+
+    /// So the grid doesn't reflow while the user culls in it.
+    @Test func aShotCulledInATabStaysThereUntilItIsShownAgain() async throws {
+        let (session, order) = try await makeSession()
+        session.tab = .selected
+        session.highlightOnly(order[1])
+        session.toggleRejected()
+        #expect(session.displayOrder.map(\.id) == order)
+        #expect(session.bucket(of: try #require(session.item(order[1]))) == .rejected)
+        #expect(session.changedInTab == 1)
+        #expect(session.focusedID == order[2])
+
+        session.tab = .rejected
+        #expect(session.displayOrder.map(\.id) == [order[1]])
+        // Selected again there, it stays too.
+        session.highlightOnly(order[1])
+        session.toggleRejected()
+        #expect(session.displayOrder.map(\.id) == [order[1]])
+        #expect(session.changedInTab == 1)
+
+        session.tab = .selected
+        #expect(session.displayOrder.map(\.id) == order)
+        #expect(session.changedInTab == 0)
+    }
+
+    @Test func refreshingATabShowsItsShotsAsTheyStandNow() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[0], order[1]], rejected: true)
+        session.tab = .selected
+        #expect(session.displayOrder.map(\.id) == Array(order[2...]))
+        // Undo brings back shots the tab didn't show; it says so rather than showing them.
+        session.undo()
+        #expect(session.displayOrder.map(\.id) == Array(order[2...]))
+        #expect(session.highlighted.isEmpty)
+        #expect(session.changedInTab == 2)
+        session.refreshTab()
+        #expect(session.displayOrder.map(\.id) == order)
+        #expect(session.changedInTab == 0)
+    }
+
+    @Test func nothingIsDoneToAShotTheTabHides() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[1])
+        session.tab = .rejected
+        #expect(session.highlighted.isEmpty)
+        #expect(session.focusedID == nil)
+        session.toggleRejected()
+        #expect(session.allShots(in: .rejected).isEmpty)
+        session.toggleFullScreen()
+        #expect(session.fullScreenID == nil)
+    }
+
+    @Test func aTabKeepsWhatItStillShowsPickedOut() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[4]], rejected: true)
+        session.highlightAll()
+        session.tab = .rejected
+        #expect(session.highlighted == [order[4]])
+        #expect(session.focusedID == order[4])
+        session.tab = .all
+        #expect(session.highlighted == [order[4]])
+    }
+
+    /// Where the user picks shots out themselves, or has picked none, nothing is picked out for them.
+    @Test func aTabPicksNothingOutByItself() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[3]], rejected: true)
+        session.highlightOnly(order[0])
+        session.clearHighlight()
+        session.tab = .rejected
+        #expect(session.highlighted.isEmpty)
+
+        session.tab = .all
+        session.isPicking = true
+        session.highlightOnly(order[0])
+        session.tab = .rejected
+        #expect(session.highlighted.isEmpty)
+    }
+
+    @Test func aTabMovesTheCursorToTheNearestShotItShows() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[0], order[3]], rejected: true)
+        session.highlightOnly(order[1])
+        session.tab = .rejected
+        #expect(session.highlighted == [order[3]])
+    }
+
+    @Test func aCardOpensInAll() async throws {
+        let (session, order) = try await makeSession()
+        let card = try #require(session.source)
+        session.mark([order[0]], rejected: true)
+        session.tab = .rejected
+        await session.open(card)
+        #expect(session.tab == .all)
+        #expect(session.displayOrder.map(\.id) == order)
+        #expect(session.focusedID == order[0])
+    }
+
+    @Test func closingFullScreenLandsOnAShotTheTabShows() async throws {
+        let (session, order) = try await makeSession()
+        session.mark([order[3]], rejected: true)
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        try await Task.sleep(for: .milliseconds(100))
+        session.tab = .rejected
+        #expect(session.fullScreenID == order[0])
+        session.toggleFullScreen()
+        #expect(session.focusedID == order[3])
+        #expect(session.highlighted == [order[3]])
+        #expect(session.fullScreenClosesInPlace)
+    }
+
+    // MARK: Sorting
+
+    /// Three photos, then two clips, newest last.
+    private func makeMixedSession() async throws -> (CardSession, photos: [MediaItem.ID], clips: [MediaItem.ID]) {
+        let root = URL.testFolder.appending(path: "card-\(UUID().uuidString)")
+        let folder = root.appending(path: "DCIM/100CANON")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (n, name) in ["IMG_0001.JPG", "IMG_0002.JPG", "IMG_0003.JPG", "MVI_0004.MP4", "MVI_0005.MP4"].enumerated() {
+            let url = folder.appending(path: name)
+            try Data(count: 100 + n).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: Double(n) * 60)], ofItemAtPath: url.path)
+        }
+        let session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: root.appending(path: "rejects.json")))
+        await session.open(root)
+        let shots = session.displayOrder
+        return (session, shots.filter { $0.kind == .photo }.map(\.id), shots.filter { $0.kind == .video }.map(\.id))
+    }
+
+    @Test func theSortOrdersTheGridAndCullingNeverDoes() async throws {
+        let (session, photos, clips) = try await makeMixedSession()
+        #expect(session.displayOrder.map(\.id) == clips + photos)
+        session.shotOrder = ShotOrder(key: .fileType, ascending: true)
+        let byType = session.displayOrder.map(\.id)
+        #expect(byType == photos.reversed() + clips.reversed())
+        session.highlightOnly(byType[0])
+        session.toggleRejected()
+        session.highlightOnly(byType[3])
+        session.toggleRejected()
+        #expect(session.displayOrder.map(\.id) == byType)
+        session.shotOrder = ShotOrder(key: .fileType, ascending: false)
+        #expect(session.displayOrder.map(\.id) == byType.reversed())
+        // Keeping the cursor where it was.
+        #expect(session.focusedID == byType[4])
+    }
+
+    @Test func selectModeEndsWithWhatItWasStartedOn() async throws {
+        let (session, order) = try await makeSession()
+        let card = try #require(session.source)
+        func start() {
+            session.isPicking = true
+            session.beginMarquee(additive: false)
+            session.updateMarquee(CGRect(x: 0, y: 0, width: 10, height: 10))
+            session.beginSweep(on: order[1])
+        }
+        func expectEnded(_ what: Comment) {
+            #expect(!session.isPicking, what)
+            #expect(session.marquee == nil, what)
+            #expect(!session.isSweeping, what)
+        }
+        start()
+        session.close()
+        expectEnded("closed")
+        await session.open(card)
+        start()
+        await session.open(card)
+        expectEnded("opened again")
+        start()
+        let job = ImportRecord(id: UUID(), started: .now, cardName: "CARD", shots: 0, rejectedShots: 0, entries: [])
+        await session.open(past: job, bin: nil, recoveries: [], earlierBins: [])
+        expectEnded("a past import opened")
+    }
+
+    /// By the context menu or X; the toolbar's buttons end Select mode.
+    @Test func cullingInSelectModePicksOutNoOthers() async throws {
+        let (session, order) = try await makeSession()
+        session.clearHighlight()
+        session.isPicking = true
+        session.togglePicked(order[0])
+        session.togglePicked(order[1])
+        session.mark([order[0], order[1]], rejected: true)
+        #expect(session.highlighted == [order[0], order[1]])
+
+        // One shot not picked out moves the cursor on, but picks nothing out.
+        session.mark([order[2]], rejected: true)
+        #expect(session.highlighted == [order[0], order[1]])
+        #expect(session.focusedID == order[3])
+    }
+
+    @Test func aCardPulledDuringFullScreenLeavesNothingOfIt() async throws {
+        let (session, _) = try await makeSession()
+        let card = try #require(session.source)
+        session.toggleFullScreen()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(session.fullScreenPresented)
+        session.close()
+        #expect(session.fullScreenID == nil)
+        #expect(!session.fullScreenPresented)
+
+        // Pulled before the photo has begun to grow.
+        await session.open(card)
+        session.toggleFullScreen()
+        session.close()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!session.fullScreenPresented)
+    }
+}

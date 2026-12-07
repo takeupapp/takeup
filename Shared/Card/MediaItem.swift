@@ -1,0 +1,91 @@
+import Foundation
+
+nonisolated enum MediaKind: String, Sendable {
+    case photo, video
+}
+
+nonisolated struct CardFile: Hashable, Sendable {
+    let url: URL
+    let size: Int64
+
+    var ext: String { url.pathExtension.lowercased() }
+    var stem: String { url.deletingPathExtension().lastPathComponent }
+    /// The path of the shot it's named for; a sidecar or a clip's proxy can go by another name
+    /// (see `CardScanner.list(roots:relativeTo:)`).
+    var shotPath: String { url.deletingPathExtension().path(percentEncoded: false) }
+    /// Its modification date, as of when it was listed.
+    var modified: Date? { try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+    var isSidecar: Bool { CardScanner.sidecarExtensions.contains(ext) }
+
+    /// Base name plus exact byte size, for finding a file's possible copies on the NAS. The
+    /// extension is left out so an iCloud copy (`DSCF0318.HEIC`) matches the original (`DSCF0318.HIF`).
+    var matchKey: String { MatchKey.make(stem: stem, size: size) }
+}
+
+nonisolated enum MatchKey {
+    static func make(stem: String, size: Int64) -> String { "\(stem.uppercased())|\(size)" }
+}
+
+/// One shot as the user sees it: every file on the card that shares a folder and base name,
+/// e.g. `DSCF0412.HIF` + `DSCF0412.RAF`.
+nonisolated struct MediaItem: Identifiable, Hashable, Sendable {
+    let id: String
+    let stem: String
+    let files: [CardFile]
+    let kind: MediaKind
+    let captureDate: Date
+    let displayFile: CardFile
+    /// Width over height as displayed, after the camera's orientation flag is applied.
+    var aspectRatio: Double
+    /// A clip's length in seconds, once read.
+    var duration: Double? = nil
+    /// `captureDate` as the camera wrote it, if it did: its own clock's time, with no time zone.
+    let exifDate: String?
+    /// The shot's files by base name and size, as `RejectMemory` remembers it. Sidecars are left
+    /// out, as an edit doesn't make it another shot. Kept rather than worked out on each read, as
+    /// sorting a card into sections asks for it of every shot.
+    let memoryKey: String
+
+    init(
+        id: String, stem: String, files: [CardFile], kind: MediaKind, captureDate: Date,
+        displayFile: CardFile, aspectRatio: Double, duration: Double? = nil, exifDate: String? = nil
+    ) {
+        self.id = id
+        self.stem = stem
+        self.files = files
+        self.kind = kind
+        self.captureDate = captureDate
+        self.displayFile = displayFile
+        self.aspectRatio = aspectRatio
+        self.duration = duration
+        self.exifDate = exifDate
+        memoryKey = files.filter { !$0.isSidecar }.map(\.matchKey).sorted().joined(separator: ",")
+    }
+
+    var totalSize: Int64 { files.reduce(0) { $0 + $1.size } }
+
+    /// What every file of it is grouped by, wherever it sits: a card, or the Rejected bin.
+    var shotPath: String { displayFile.shotPath }
+
+    /// The files `sidecar` is about: the one it's named for (`DSCF0001.RAF.xmp`), otherwise the
+    /// shot's RAW, which is what edits are kept apart from, or whatever it has instead.
+    func owners(of sidecar: CardFile) -> [CardFile] {
+        let shot = files.filter { !CardScanner.isSideFile($0.ext) }
+        let named = shot.filter { $0.url.lastPathComponent.caseInsensitiveCompare(sidecar.stem) == .orderedSame }
+        if !named.isEmpty { return named }
+        let raw = shot.filter { CardScanner.rawExtensions.contains($0.ext) }
+        return raw.isEmpty ? shot : raw
+    }
+
+    var label: String { Self.formats(of: files) }
+
+    /// e.g. `HIF + RAF`.
+    static func formats(of files: [CardFile]) -> String {
+        var seen: Set<String> = []
+        return files.map { $0.ext.uppercased() }.filter { seen.insert($0).inserted }.joined(separator: " + ")
+    }
+}
+
+nonisolated enum Bucket: String, Sendable {
+    case selected, rejected, onNAS
+}

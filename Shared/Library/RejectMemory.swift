@@ -1,0 +1,37 @@
+import Foundation
+
+/// Shots the user has rejected, remembered across sessions so a card inserted again
+/// doesn't offer them for import.
+@Observable
+final class RejectMemory {
+    private(set) var keys: Set<String> = [] {
+        didSet { revision += 1 }
+    }
+    /// Bumped on every change, so `CardSession` can tell when its sorting is stale without
+    /// comparing every key.
+    @ObservationIgnored private(set) var revision = 0
+    private let fileURL: URL
+
+    init(fileURL: URL = AppPaths.support.appending(path: "rejects.json")) {
+        self.fileURL = fileURL
+        keys = JSONFile.read(Set<String>.self, from: fileURL) ?? []
+    }
+
+    func contains(_ item: MediaItem) -> Bool { keys.contains(item.memoryKey) }
+
+    func set(_ item: MediaItem, rejected: Bool) { set([item], rejected: rejected) }
+
+    /// Writes the file once for the lot, still before returning, so it's current if the app quits.
+    func set(_ items: some Sequence<MediaItem>, rejected: Bool) {
+        var keys = keys
+        for item in items {
+            if rejected { keys.insert(item.memoryKey) } else { keys.remove(item.memoryKey) }
+        }
+        self.keys = keys
+        do {
+            try JSONFile.write(keys, to: fileURL)
+        } catch {
+            ActivityLog.problem("card", "Couldn't save which shots are rejected: \(error)")
+        }
+    }
+}

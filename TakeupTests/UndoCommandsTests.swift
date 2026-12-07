@@ -1,0 +1,121 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Testing
+@testable import Takeup
+
+/// Undo and Redo as the Edit menu has them, with each window in turn given the keyboard.
+@MainActor
+@Suite(.serialized)
+final class UndoCommandsTests {
+    @Observable
+    final class Typed { var text = "nas" }
+
+    private struct Field: View {
+        @Bindable var typed: Typed
+        var body: some View { Form { SettingsField("Server", text: $typed.text, prompt: "") }.formStyle(.grouped) }
+    }
+
+    private let session: CardSession
+    private let typed = Typed()
+    private let cardWindow: NSWindow
+    private let otherWindow: NSWindow
+    private var keyWindow: NSWindow?
+    private var undo: EditUndo!
+
+    /// One shot of two has been rejected.
+    init() async throws {
+        let root = URL.testFolder.appending(path: "card-\(UUID().uuidString)")
+        let folder = root.appending(path: "DCIM/100_UNDO")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for n in 1...2 { try Data(count: 100 + n).write(to: folder.appending(path: "UNDO000\(n).JPG")) }
+        session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: root.appending(path: "rejects.json")))
+        await session.open(root)
+        session.mark([try #require(session.items.first).id], rejected: true)
+
+        func window() -> NSWindow {
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 200), styleMask: .titled, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            return window
+        }
+        cardWindow = window()
+        otherWindow = window()
+        undo = EditUndo(session: { [session] in session }, keyWindow: { [weak self] in self?.keyWindow })
+        cardWindow.contentView = NSHostingView(rootView: Color.clear.undoesCard(with: undo))
+        otherWindow.contentView = NSHostingView(rootView: Field(typed: typed))
+        cardWindow.orderFrontRegardless()
+        otherWindow.orderFrontRegardless()
+        try await settle()
+    }
+
+    isolated deinit {
+        cardWindow.close()
+        otherWindow.close()
+    }
+
+    private func settle() async throws {
+        try await Task.sleep(for: .milliseconds(300))
+        // As AppKit does after each event.
+        NSApp.updateWindows()
+    }
+
+    private func type(_ text: String, in window: NSWindow) async throws {
+        func field(in view: NSView) -> NSTextField? { (view as? NSTextField) ?? view.subviews.lazy.compactMap(field).first }
+        window.makeFirstResponder(try #require(window.contentView.flatMap(field)))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.setSelectedRange(NSRange(location: editor.string.count, length: 0))
+        editor.insertText(text, replacementRange: editor.selectedRange())
+        try await settle()
+    }
+
+    @Test func typingInAnotherWindowIsUndoneRatherThanTheCard() async throws {
+        keyWindow = otherWindow
+        try await settle()
+        #expect(!undo.canUndo)
+        undo.undo()
+        #expect(session.allShots(in: .rejected).count == 1)
+
+        try await type(".local", in: otherWindow)
+        #expect(typed.text == "nas.local")
+        #expect(undo.canUndo && !undo.canRedo)
+        #expect(undo.undoTitle != session.undoTitle)
+        undo.undo()
+        try await settle()
+        #expect(typed.text == "nas")
+        #expect(undo.canRedo)
+        undo.redo()
+        try await settle()
+        #expect(typed.text == "nas.local")
+        #expect(session.allShots(in: .rejected).count == 1)
+    }
+
+    @Test func theCardIsUndoneInItsOwnWindow() async throws {
+        keyWindow = otherWindow
+        try await type(".local", in: otherWindow)
+        keyWindow = cardWindow
+        // As when nothing in it has been given the keyboard.
+        cardWindow.makeFirstResponder(nil)
+        try await settle()
+        #expect(undo.canUndo && !undo.canRedo)
+        #expect(undo.undoTitle == "Undo Reject")
+        undo.undo()
+        #expect(session.allShots(in: .rejected).isEmpty)
+        #expect(undo.canRedo)
+        #expect(undo.redoTitle == session.redoTitle)
+        undo.redo()
+        #expect(session.allShots(in: .rejected).count == 1)
+        #expect(typed.text == "nas.local")
+    }
+
+    @Test func typingInTheCardsWindowIsUndoneFirst() async throws {
+        cardWindow.contentView = NSHostingView(rootView: Field(typed: typed).undoesCard(with: undo))
+        keyWindow = cardWindow
+        try await settle()
+        try await type(".local", in: cardWindow)
+        undo.undo()
+        try await settle()
+        #expect(typed.text == "nas")
+        #expect(session.allShots(in: .rejected).count == 1)
+    }
+}
+#endif

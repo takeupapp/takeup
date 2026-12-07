@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Takeup</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.photography</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_smb._tcp</string>
+	</array>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Takeup copies your photos to the folder you choose and checks which ones are already there.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Takeup copies your photos to the folder you choose and checks which ones are already there.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Takeup copies your photos to the folder you choose and checks which ones are already there.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Takeup copies your photos to the folder you choose and checks which ones are already there.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Takeup copies your photos to your NAS and checks which ones are already there.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Takeup copies your photos to the folder you choose and checks which ones are already there.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Takeup reads photos and videos from your camera's SD card, and copies them to a drive if you choose one.</string>
+	<key>SUEnableAutomaticChecks</key>
+	<string>$(SPARKLE_AUTOMATIC_CHECKS)</string>
+	<key>SUFeedURL</key>
+	<string>https://downloads.takeupapp.com/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>$(SPARKLE_PUBLIC_ED_KEY)</string>
+</dict>
+</plist>

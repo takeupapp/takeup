@@ -1,0 +1,67 @@
+{
+  "identifier" : "7C1D5A20",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : false,
+      "internalID" : "7C1D5A21",
+      "localizations" : [
+        {
+          "description" : "A tip to support Takeup. It unlocks nothing.",
+          "displayName" : "Small Coffee",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.keeganjones.Takeup.tip.small",
+      "referenceName" : "Small Coffee",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "7C1D5A22",
+      "localizations" : [
+        {
+          "description" : "A tip to support Takeup. It unlocks nothing.",
+          "displayName" : "Coffee",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.keeganjones.Takeup.tip.medium",
+      "referenceName" : "Coffee",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "9.99",
+      "familyShareable" : false,
+      "internalID" : "7C1D5A23",
+      "localizations" : [
+        {
+          "description" : "A tip to support Takeup. It unlocks nothing.",
+          "displayName" : "Lunch",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.keeganjones.Takeup.tip.large",
+      "referenceName" : "Lunch",
+      "type" : "Consumable"
+    }
+  ],
+  "settings" : {
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

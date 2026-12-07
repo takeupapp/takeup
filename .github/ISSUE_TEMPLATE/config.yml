@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Lost or wrongly erased shots, or something private
+    url: https://takeupapp.com/support.html
+    about: Email support@takeupapp.com instead of opening an issue, so it is seen straight away and stays private.

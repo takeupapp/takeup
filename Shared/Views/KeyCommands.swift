@@ -1,0 +1,52 @@
+import SwiftUI
+
+extension CardSession.Direction {
+    init?(_ key: KeyEquivalent) {
+        switch key {
+        case .leftArrow: self = .left
+        case .rightArrow: self = .right
+        case .upArrow: self = .up
+        case .downArrow: self = .down
+        default: return nil
+        }
+    }
+}
+
+extension CardSession {
+    /// The keys a window handles: the arrows (see `moveFocus`) and those `perform` takes.
+    static let navigationKeys: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow, .space, "x", "k", "a", .escape]
+
+    /// Space, X, K, ⌘A and Escape, as both apps take them. Whether the key did anything.
+    func perform(_ key: KeyEquivalent, command: Bool) -> Bool {
+        switch key {
+        case .space:
+            toggleFullScreen()
+        case "x":
+            toggleRejected()
+        case "k":
+            // Space would be the natural key, but it opens and closes full screen, as in Finder.
+            return togglePlayback()
+        case "a":
+            guard command, fullScreenID == nil else { return false }
+            #if os(iOS)
+            // Picking out shots on the iPad happens in Select mode, which ⌘A starts.
+            guard past == nil else { return false }
+            if focusedID == nil, let first = displayOrder.first { highlightOnly(first.id) }
+            isPicking = true
+            #endif
+            highlightAll()
+        case .escape:
+            if fullScreenID != nil {
+                toggleFullScreen()
+            } else if past != nil, highlighted.count <= 1, !isPicking {
+                // Nothing left to collapse, so it leaves, as Done does.
+                Task { await closePast() }
+            } else {
+                collapseHighlightToFocus()
+            }
+        default:
+            return false
+        }
+        return true
+    }
+}

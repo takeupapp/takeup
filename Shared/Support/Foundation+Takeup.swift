@@ -1,0 +1,57 @@
+import Foundation
+import OSLog
+
+nonisolated extension Duration {
+    var seconds: Double { Double(components.seconds) + Double(components.attoseconds) / 1e18 }
+
+    /// e.g. "1.25 sec", as the activity log gives timings.
+    var formattedSeconds: String {
+        formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 2)))
+    }
+}
+
+nonisolated extension URL {
+    /// Where the file sits within `folder`, e.g. `DCIM/100_FUJI/DSCF0001.RAF`, or its name if it
+    /// isn't in it. Compared as given, then with symlinks resolved: a folder listing can return
+    /// the resolved form (`/private/tmp`) of a folder named through a link (`/tmp`). Resolving asks
+    /// the file system about both, so it's only done if it's needed.
+    func path(within folder: URL) -> String {
+        written(within: folder) ?? resolvingSymlinksInPath().written(within: folder.resolvingSymlinksInPath()) ?? lastPathComponent
+    }
+
+    private func written(within folder: URL) -> String? {
+        let base = folder.path(percentEncoded: false)
+        let path = path(percentEncoded: false)
+        guard path.hasPrefix(base) else { return nil }
+        let trimmed = String(path.dropFirst(base.count))
+        return trimmed.hasPrefix("/") ? String(trimmed.dropFirst()) : trimmed
+    }
+
+    var fileExists: Bool { FileManager.default.fileExists(atPath: path(percentEncoded: false)) }
+}
+
+/// Small JSON files the app keeps in `AppPaths.support`.
+nonisolated enum JSONFile {
+    /// Nil if the file is missing or doesn't decode.
+    static func read<Value: Decodable>(_ type: Value.Type, from url: URL) -> Value? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    static func write(_ value: some Encodable, to url: URL) throws {
+        try JSONEncoder().encode(value).write(to: url, options: .atomic)
+    }
+}
+
+nonisolated extension ProcessInfo {
+    /// Tests run inside the app, whose made-up cards mustn't reach the log or be copied ahead.
+    static let isRunningTests = processInfo.environment["XCTestConfigurationFilePath"] != nil
+}
+
+nonisolated extension Logger {
+    static let subsystem = "com.keeganjones.Takeup"
+
+    init(category: String) {
+        self.init(subsystem: Self.subsystem, category: category)
+    }
+}

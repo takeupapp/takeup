@@ -1,0 +1,144 @@
+import SwiftUI
+
+/// The open card's grid, or `placeholder` with no card open, under a past import's banner.
+struct CardWorkspace<Placeholder: View>: View {
+    let session: CardSession
+    @ViewBuilder let placeholder: Placeholder
+
+    @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let past = session.past {
+                PastImportBanner(past: past, destination: session.library.destination) { Task { await session.closePast() } }
+            }
+            ZStack {
+                if session.source == nil {
+                    placeholder
+                        // Fills the window like the grid does, or what's below rises with it.
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    CardGridView(session: session)
+                }
+                #if os(macOS)
+                // The drag-select rectangle is placed in `LayoutTracker.space`, which this stack
+                // shares an origin with on the Mac. The iPad's starts under the toolbar, so it
+                // draws the rectangle over the whole window.
+                MarqueeView(session: session)
+                #endif
+            }
+            .clipped()
+        }
+        .environment(\.destination, session.destination)
+        .onChange(of: order, initial: true) { session.shotOrder = order }
+        .onChange(of: session.loading) { old, loading in
+            if let news = news(of: loading, after: old) { Announcer.say(news) }
+        }
+    }
+
+    /// A card being opened, and what's on it once it is, for VoiceOver.
+    private func news(of loading: CardSession.Loading?, after old: CardSession.Loading?) -> String? {
+        guard let name = session.shownName else { return nil }
+        if loading != nil { return old == nil ? "Opening \(name)" : nil }
+        let counts = [Bucket.selected, .rejected, .onNAS]
+            .map { (bucket: $0, count: session.allShots(in: $0).count) }
+            .filter { $0.count > 0 }
+            .map { "\($0.count) \(session.title(of: $0.bucket))" }
+        return "\(name), \(counts.isEmpty ? "no shots" : counts.joined(separator: ", "))"
+    }
+}
+
+extension EnvironmentValues {
+    /// Where the shots on screen go, or went.
+    @Entry var destination = Destination()
+}
+
+/// All, Keepers, Rejects and Already on NAS, each with its count. On the iPad it becomes a
+/// menu where the toolbar hasn't room for every tab.
+struct TabPicker: View {
+    @Bindable var session: CardSession
+
+    var body: some View {
+        #if os(macOS)
+        tabs.pickerStyle(.segmented).fixedSize()
+        #else
+        ViewThatFits(in: .horizontal) {
+            tabs.pickerStyle(.segmented).fixedSize()
+            tabs.pickerStyle(.menu).fixedSize()
+        }
+        #endif
+    }
+
+    private var tabs: some View {
+        Picker("Show", selection: $session.tab) {
+            ForEach(session.tabs) { tab in
+                let count = session.count(of: tab)
+                Text("\(session.title(of: tab)) \(count)")
+                    .monospacedDigit()
+                    .accessibilityLabel("\(session.title(of: tab)), \(count) \(count == 1 ? "shot" : "shots")")
+                    .tag(tab)
+            }
+        }
+        // Full screen steps through what it opened on.
+        .disabled(session.fullScreenID != nil || session.isScanning)
+        .help("Which shots to show")
+    }
+}
+
+/// The grid's order, as in Finder: by capture date, name, type or size, either way round.
+struct SortMenu: View {
+    @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
+
+    var body: some View {
+        Menu {
+            Picker("Sort By", selection: $order.key) {
+                ForEach(ShotOrder.Key.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Picker("Order", selection: $order.ascending) {
+                Text("Ascending").tag(true)
+                Text("Descending").tag(false)
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("Sort", systemImage: "arrow.up.arrow.down")
+        }
+        .help("Sort shots by \(order.key.title.lowercased()), \(order.ascending ? "ascending" : "descending")")
+        .accessibilityValue("\(order.key.title), \(order.ascending ? "ascending" : "descending")")
+    }
+}
+
+/// Shows or hides the Imports panel.
+struct ImportsToggle: View {
+    @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
+
+    var body: some View {
+        Button {
+            showsImports.toggle()
+        } label: {
+            Label("Imports", systemImage: "sidebar.trailing")
+        }
+        .help(showsImports ? "Hide imports" : "Show imports and their uploads")
+        .accessibilityValue(showsImports ? "Shown" : "Hidden")
+    }
+}
+
+/// Opens the import summary for the card's shots.
+struct ImportButton: View {
+    let model: AppModel
+
+    var body: some View {
+        if model.canImport {
+            Button("Import") { model.planImport() }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(.onAccent)
+                .help("Shows a summary of the import before anything happens")
+                .accessibilityValue(model.importSummary)
+        } else {
+            // A disabled prominent button still looks pressable.
+            Button("Import") {}
+                .disabled(true)
+                .help("Nothing to import")
+        }
+    }
+}

@@ -1,0 +1,350 @@
+import OSLog
+import SwiftUI
+
+/// The open tab's shots in one grid, which culling never reorders: a reject is marked where it is.
+struct CardGridView: View {
+    let session: CardSession
+
+    fileprivate static let rejectedHint = "Kept \(RejectedBin.keepDays) days in the \(Device.name)'s Rejected bin"
+    /// How far the grid's rows sit from its sides and bottom.
+    nonisolated static let inset: CGFloat = 26
+
+    @State private var position = ScrollPosition()
+    /// Whether the line above the grid is scrolled out of sight.
+    @State private var isCaptionHidden = false
+    @AccessibilityFocusState private var spokenShot: MediaItem.ID?
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+
+    /// Room kept around a focused shot's row for its focus ring.
+    private static let ringMargin: CGFloat = 10
+
+    fileprivate static let log = Logger(category: "grid")
+
+    /// Dragging across the background draws a rectangle that picks out every shot it touches;
+    /// ⇧ or ⌘ adds to what is already picked out. Drags that start on a tile are left alone.
+    #if os(macOS)
+    private var marqueeDrag: some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(LayoutTracker.space))
+            .onChanged { drag in
+                if session.marquee == nil {
+                    if let id = session.tile(at: drag.startLocation) {
+                        Self.log.debug("Drag-select not started: began on \(id, privacy: .public)")
+                        return
+                    }
+                    let flags = NSEvent.modifierFlags
+                    session.beginMarquee(additive: flags.contains(.shift) || flags.contains(.command))
+                }
+                session.updateMarquee(CGRect(
+                    x: min(drag.startLocation.x, drag.location.x),
+                    y: min(drag.startLocation.y, drag.location.y),
+                    width: abs(drag.location.x - drag.startLocation.x),
+                    height: abs(drag.location.y - drag.startLocation.y)
+                ))
+            }
+            .onEnded { _ in session.endMarquee() }
+    }
+    #endif
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width - 2 * Self.inset
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(session.hint(of: session.tab))
+                                .font(.detail)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                            Spacer(minLength: 12)
+                            if session.changedInTab > 0, !isCaptionHidden { RefreshTab(session: session) }
+                        }
+                        // As tall as with the button, so it coming and going moves no row.
+                        .frame(minHeight: 32)
+                        grid
+                    }
+                    .padding(.horizontal, Self.inset)
+                    .padding(.top, 12)
+                    .padding(.bottom, Self.inset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    #if os(iOS)
+                    .gesture(SelectSweep(session: session, isEnabled: session.isPicking && session.past == nil && session.tab != .onNAS))
+                    .gesture(PointerMarquee(session: session))
+                    .onTapGesture { if !session.isPicking { session.clearHighlight() } }
+                    #endif
+                    .coordinateSpace(.named(LayoutTracker.content))
+                }
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { session.layout.scroll = $1 }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 30 } action: { isCaptionHidden = $1 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.viewport = $0 }
+                #if os(macOS)
+                .contentShape(Rectangle())
+                // Around the scroll view, so they also start below the last row.
+                .gesture(marqueeDrag)
+                .onTapGesture { session.clearHighlight() }
+                #endif
+                .overlay(alignment: .top) {
+                    // Scrolled down, it floats over the grid so it isn't missed.
+                    if session.changedInTab > 0, isCaptionHidden {
+                        RefreshTab(session: session)
+                            .padding(.leading, 14)
+                            .padding(.trailing, 6)
+                            .padding(.vertical, 5)
+                            .background(.regularMaterial, in: Capsule())
+                            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                            .padding(.top, 10)
+                    }
+                }
+                .onChange(of: session.focusedID) { _, id in
+                    // A sweep scrolls the grid itself, near the edges; following the cursor would
+                    // run away from the finger.
+                    guard let id, session.marquee == nil, !session.isSweeping else { return }
+                    // Instant, as in Finder: an animated scroll per key press piles up while an
+                    // arrow is held, and rows built mid-animation briefly flash stale layouts.
+                    scrollIntoView(id, proxy)
+                }
+                .onChange(of: session.scrollRequest) {
+                    // Only as far as needed, so a closing shot heads back to where it sat.
+                    guard let id = session.focusedID else {
+                        position.scrollTo(edge: .top)
+                        return
+                    }
+                    scrollIntoView(id, proxy)
+                }
+            }
+            // An empty grid would only flash before the card's shots arrive.
+            .opacity(session.loading == nil ? 1 : 0)
+            .onAppear {
+                session.gridWidth = width
+            }
+            .onChange(of: width) { _, width in session.gridWidth = width }
+            // VoiceOver goes along with the cursor: to the next shot once one is culled, with the
+            // arrow keys, and to the shot last viewed when full screen closes.
+            .onChange(of: session.focusedID) { speakFocusedShot() }
+            .onChange(of: session.sortingChanges) { speakFocusedShot() }
+            .onChange(of: session.fullScreenID) { _, id in if id == nil { speakFocusedShot() } }
+        }
+        .overlay {
+            if let loading = session.loading {
+                ProgressView(loadingMessage(loading))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var grid: some View {
+        Group {
+            if session.displayOrder.isEmpty {
+                Text(session.emptyHint)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .padding(.horizontal, 12)
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5])).foregroundStyle(.quaternary))
+            } else {
+                RowsView(rows: session.rows, spacing: CardSession.spacing) { item in
+                    let highlighted = session.highlighted
+                    let isHighlighted = highlighted.contains(item.id)
+                    let bucket = session.bucket(of: item)
+                    TileView(item: item, bucket: bucket, isFocused: isHighlighted, alreadyOnNAS: bucket == .onNAS ? [] : session.filesOnNAS(item), note: session.past?.notes[item.id], isPast: session.past != nil)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.tiles[item.id] = $0 }
+                        .id(item.id)
+                        // The full-screen image stands in for the tile while it is open.
+                        .opacity(session.fullScreenID == item.id ? 0 : 1)
+                        .modifier(TilePress(item: item, bucket: bucket, session: session))
+                        .modifier(ShotActions(item: item, bucket: bucket, session: session, isHighlighted: isHighlighted))
+                        .accessibilityFocused($spokenShot, equals: item.id)
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.grid = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.content)) } action: { session.layout.gridInContent = $0 }
+                .onDisappear {
+                    session.layout.grid = nil
+                    session.layout.gridInContent = nil
+                }
+            }
+        }
+    }
+}
+
+/// Says how many shots the Keepers or Rejects tab would show differently, as one culled there
+/// stays until the tab is shown again.
+private struct RefreshTab: View {
+    let session: CardSession
+
+    var body: some View {
+        let changed = session.changedInTab
+        HStack(spacing: 8) {
+            Text("\(changed) changed")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Button("Refresh", systemImage: "arrow.clockwise") { session.refreshTab() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Shows the tab's shots as they stand now")
+                .accessibilityLabel("Refresh, \(changed) changed")
+        }
+        .font(.callout)
+    }
+}
+
+extension CardSession {
+    /// A past import holds what it imported and what it rejected.
+    func title(of bucket: Bucket) -> String {
+        switch bucket {
+        case .selected: past == nil ? "Keepers" : "Imported"
+        case .rejected: "Rejects"
+        case .onNAS: "Already \(destination.locatedShort)"
+        }
+    }
+
+    func title(of tab: Tab) -> String {
+        tab.bucket.map(title(of:)) ?? "All"
+    }
+
+    private var selectedHint: String {
+        let destination = library.destination
+        #if TEST_MODE
+        if Sandbox.isTestMode { return "Test imports go to \(destination.testPlace)" }
+        #endif
+        return destination.importFolder.isEmpty ? "Imports to \(destination.phrase)" : "Imports to the \(destination.importFolder) folder \(destination.located)"
+    }
+
+    /// What the tab's shots are, or where they go, above them.
+    func hint(of tab: Tab) -> String {
+        guard let past else {
+            switch tab {
+            case .all: return "\(selectedHint) · Rejects are \(CardGridView.rejectedHint.lowercasedFirst)"
+            case .selected: return selectedHint
+            case .rejected: return CardGridView.rejectedHint
+            case .onNAS: return nasSummary
+            }
+        }
+        if tab == .rejected {
+            guard !past.rejected.isEmpty else { return "Nothing was rejected" }
+            let until = past.expires.map { " until \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? ""
+            return "Rejects are in the Rejected bin\(until) · Pick any to upload to \(library.destination.phrase)"
+        }
+        guard past.hiddenShots > 0 else { return past.located.capitalizedFirst }
+        #if os(macOS)
+        return destination.kind == .folder || past.wentToSeveral
+            ? "\(past.hiddenShots) not shown, as \(past.hiddenShots == 1 ? "it isn't" : "they aren't") \(past.located) right now"
+            : "Connect \(destination.phrase) to see \(past.hiddenShots == 1 ? "it" : "them")"
+        #else
+        return "\(past.located.capitalizedFirst) · \(past.hiddenShots) not shown, as this iPad's copies are gone"
+        #endif
+    }
+
+    /// "1.3 GB · Oct 2 – 12 · already backed up · view only"
+    private var nasSummary: String {
+        let shots = allShots(in: .onNAS)
+        let size = shots.reduce(0) { $0 + $1.totalSize }.formatted(.byteCount(style: .file))
+        let dates = shots.map(\.captureDate)
+        guard let first = dates.min(), let last = dates.max() else { return "Shots already \(destination.located) show here, view only" }
+        let range = (first..<max(last, first)).formatted(.interval.month(.abbreviated).day())
+        let backedUp = destination.copiesStayHere ? "" : " · already backed up"
+        return "\(size) · \(range)\(backedUp) · View only: these aren't imported or rejected"
+    }
+
+    /// What an empty tab says, which for Rejected is how to reject a shot.
+    var emptyHint: String {
+        switch tab {
+        case .all:
+            return count(of: .onNAS) > 0 ? "Every shot is already \(destination.located)" : "No shots"
+        case .selected:
+            return past == nil ? "Every shot is rejected" : "Nothing imported"
+        case .rejected:
+            guard past == nil else { return "Nothing was rejected" }
+            #if os(macOS)
+            return "Press X to reject a shot"
+            #else
+            return "Touch and hold a shot, or tap Select, to reject"
+            #endif
+        case .onNAS:
+            return "Nothing on this card is \(destination.located) yet"
+        }
+    }
+}
+
+private extension String {
+    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
+}
+
+extension CardGridView {
+    private func loadingMessage(_ loading: CardSession.Loading) -> String {
+        let card = session.source.map(CardScanner.name) ?? "card"
+        switch loading {
+        case .opening: return "Opening \(card)"
+        case .reading(let shots): return "Reading \(shots) \(shots == 1 ? "shot" : "shots")"
+        case .checkingNAS: return "Looking for shots already \(session.library.destination.located)"
+        case .openingPast(let card): return "Opening the import from \(card)"
+        }
+    }
+
+    private func speakFocusedShot() {
+        guard isVoiceOverOn, session.fullScreenID == nil, session.marquee == nil else { return }
+        Task {
+            // The shot may be in a row that's only now being scrolled to.
+            try? await Task.sleep(for: .milliseconds(100))
+            guard session.fullScreenID == nil else { return }
+            spokenShot = session.focusedID
+        }
+    }
+
+    /// Scrolls just far enough to show a shot's row, focus ring and all. Only up or down:
+    /// scrolling to the row's view also lined it up sideways for a frame.
+    private func scrollIntoView(_ id: MediaItem.ID, _ proxy: ScrollViewProxy) {
+        guard let grid = session.layout.gridInContent, let frame = session.rows.frame(of: id) else {
+            if let row = session.rowKey(for: id) { proxy.scrollTo(row) }
+            return
+        }
+        // The first row brings the hint above it back into view too.
+        if frame.minY == 0 {
+            position.scrollTo(edge: .top)
+            return
+        }
+        // All in the content's coordinates, in which the scroll view reports what it shows.
+        let scroll = session.layout.scroll
+        let top = grid.minY + frame.minY - Self.ringMargin
+        let bottom = grid.minY + frame.maxY + Self.ringMargin
+        // The insets cover the toolbar.
+        let visibleTop = scroll.visibleRect.minY + scroll.contentInsets.top
+        let visibleBottom = scroll.visibleRect.maxY - scroll.contentInsets.bottom
+        let delta = if top < visibleTop {
+            top - visibleTop
+        } else if bottom > visibleBottom {
+            // A row taller than the space shows its top.
+            min(bottom - visibleBottom, top - visibleTop)
+        } else {
+            0.0
+        }
+        // `scrollTo(y:)` counts from where the content rests, below the top inset, while
+        // `contentOffset` counts from the scroll view's top.
+        guard delta != 0 else { return }
+        position.scrollTo(y: scroll.contentOffset.y + scroll.contentInsets.top + delta)
+        // A held arrow can step again before the scroll view reports where it went.
+        session.layout.scroll.contentOffset.y += delta
+    }
+}
+
+/// Lays out justified rows lazily, so a card with thousands of shots only builds what is on screen.
+struct RowsView<Tile: View>: View {
+    let rows: JustifiedLayout
+    let spacing: CGFloat
+    @ViewBuilder let tile: (MediaItem) -> Tile
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: spacing) {
+            // Keyed by `CardSession.rowKey` so the grid can scroll to a row before it is built.
+            ForEach(rows.rows.map { (key: CardSession.rowKey($0.index), row: $0) }, id: \.key) { key, row in
+                HStack(spacing: spacing) {
+                    ForEach(Array(zip(row.items, row.frames)), id: \.0.id) { item, frame in
+                        tile(item).frame(width: frame.width, height: frame.height)
+                    }
+                }
+                .id(key)
+            }
+        }
+    }
+}

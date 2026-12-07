@@ -1,0 +1,37 @@
+name: Something went wrong
+description: A bug, a crash, or something Takeup did that it shouldn't have
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please don't paste your activity log or a card report here: they contain your file names and your NAS's address. Email them to support@takeupapp.com with this issue's number instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Takeup version
+      description: Settings → About
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and system version
+      placeholder: iPad Air (M3), iPadOS 26.2
+    validations:
+      required: true
+  - type: input
+    id: destination
+    attributes:
+      label: Where you import to
+      placeholder: Synology DS923+, an external SSD, a Dropbox folder…
+  - type: input
+    id: camera
+    attributes:
+      label: Camera

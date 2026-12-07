@@ -1,0 +1,10 @@
+name: An idea
+description: Something you'd like Takeup to do
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+      description: What you're trying to do, and how Takeup gets in the way today.
+    validations:
+      required: true

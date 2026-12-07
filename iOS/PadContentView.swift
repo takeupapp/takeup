@@ -1,0 +1,363 @@
+import GameController
+import SwiftUI
+
+/// The iPad's window: the Mac's grid and tabs with a touch toolbar. A card is picked from
+/// the Files folder picker, as iPadOS doesn't tell apps when one is inserted.
+struct PadContentView: View {
+    let model: AppModel
+    let access: CardAccess
+
+    @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var keyboardFocus: Bool
+    @State private var choosingCard = false
+    /// Also opened with ⌘, (see `TakeupPadApp`).
+    @Binding var showingSettings: Bool
+    @State private var cardReport = CardReportCopier()
+    @State private var refusal: CardAccess.Refusal?
+    @State private var removedCard: String?
+    @State private var removalMessage = ""
+    @State private var arrowRepeat: Task<Void, Never>?
+    @State private var statusBarHeight: CGFloat = 0
+    @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
+
+    private var session: CardSession { model.session }
+
+    /// iPadOS restoring the window can set this to true without drawing the panel, so only
+    /// Takeup's own buttons, which set `showsImports`, open it.
+    private var importsShown: Binding<Bool> {
+        Binding(get: { showsImports }, set: { if !$0 { showsImports = false } })
+    }
+
+    private var showingSetup: Bool { model.showsSetup && !showingSettings }
+
+    var body: some View {
+        ZStack {
+            NavigationStack {
+                CardWorkspace(session: session) {
+                    if let visit = SampleShots.visit {
+                        NoSampleCardView { open(visit.card) }
+                    } else {
+                        NoCardView(chooseCard: { choosingCard = true }, testCards: testCards, open: open)
+                    }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    StatusBar(session: session, library: model.library, importer: model.importer)
+                }
+                .toolbar { toolbar }
+                .navigationBarTitleDisplayMode(.inline)
+            }
+            // Outside the grid's navigation stack, so the panel is a column of its own with its own
+            // bar, and the grid's buttons stay over the grid.
+            .inspector(isPresented: importsShown) {
+                NavigationStack {
+                    ImportsPanel(importer: model.importer, openJob: session.past?.job) { model.openPast($0) }
+                        .navigationTitle("Imports")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .primaryAction) { ImportsToggle() }
+                        }
+                }
+                .inspectorColumnWidth(min: 260, ideal: 320, max: 420)
+            }
+            // Over the whole window, Imports panel included, as on the Mac.
+            if let item = session.item(session.fullScreenID) {
+                FullScreenView(session: session, item: item, bucket: session.bucket(of: item), alreadyOnNAS: session.filesOnNAS(item), topInset: statusBarHeight)
+                    .ignoresSafeArea()
+                    .zIndex(1)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { statusBarHeight = $0 }
+        .overlay { MarqueeView(session: session) }
+        .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { session.layout.windowOrigin = $0 }
+        .coordinateSpace(.named(LayoutTracker.space))
+        .background {
+            KeyboardFallback(isEnabled: !showingSettings && !showingSetup && model.plan == nil && !model.importer.isBusy && !choosingCard,
+                             windowHasKeyboard: keyboardFocus, onKey: fallbackKey)
+        }
+        .focusable()
+        .focused($keyboardFocus)
+        .focusEffectDisabled()
+        // Asking for the keyboard at launch can come before the window can take it; ask again on use.
+        .onChange(of: session.focusedID) { if !keyboardFocus { keyboardFocus = true } }
+        .onChange(of: session.fullScreenID) { if !keyboardFocus { keyboardFocus = true } }
+        // With a keyboard attached, the Mac's keys work too.
+        .onKeyPress(keys: CardSession.navigationKeys, phases: .all) { press in
+            handle(press)
+        }
+        .fileImporter(isPresented: $choosingCard, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let url):
+                pick(url)
+            case .failure(let error):
+                ActivityLog.note("card", "Folder picker closed: \(localized: error)")
+            }
+        }
+        .importFlow(model)
+        .cardReportAlert(cardReport)
+        .sheet(isPresented: $showingSettings) {
+            SettingsView(model: model)
+        }
+        .sheet(isPresented: Binding(get: { showingSetup }, set: { if !$0 { model.setupPutOff = true } })) {
+            OnboardingView(destinations: model.destinations, sync: model.sync) { model.setupPutOff = true }
+                .interactiveDismissDisabled()
+        }
+        .sharedNASPrompt(model, isBlocked: showingSettings || choosingCard)
+        .alert("\(removedCard ?? "The card") was removed", isPresented: Binding(get: { removedCard != nil }, set: { if !$0 { removedCard = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(removalMessage)
+        }
+        .alert(refusal?.title ?? "", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }), presenting: refusal) { _ in
+            Button("OK") {}
+        } message: { refusal in
+            Text(refusal.message)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else {
+                stopArrowRepeat()
+                return
+            }
+            if !showingSettings, !showingSetup { keyboardFocus = true }
+            closeIfRemoved()
+            Task { await model.refreshLibrary() }
+        }
+        // iPadOS doesn't tell apps when a card is pulled out, so look for it every so often.
+        .task(id: session.source) {
+            guard session.source != nil else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                if scenePhase == .active { closeIfRemoved() }
+            }
+        }
+        .task {
+            keyboardFocus = true
+            await model.startUp(opening: SampleShots.visit?.card ?? access.restore())
+            await model.watchFolder()
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Menu {
+                if let visit = SampleShots.visit {
+                    Button("Open Sample Card", systemImage: "sdcard") { open(visit.card) }
+                } else {
+                    Button("Open Card", systemImage: "sdcard") { choosingCard = true }
+                }
+                ForEach(testCards, id: \.self) { card in
+                    Button("Open \(card.lastPathComponent)", systemImage: "testtube.2") { open(card) }
+                }
+                if let card = session.card {
+                    Section { CardReportButtons(card: card, copier: cardReport) }
+                    Button("Close Card", systemImage: "xmark") {
+                        if let card = access.card { model.importer.cardClosed(card) }
+                        session.close()
+                        access.release()
+                    }
+                }
+            } label: {
+                // Spelled out: a toolbar shows a `Label` as its icon alone.
+                HStack(spacing: 6) {
+                    Image(systemName: session.past == nil ? "sdcard" : "clock.arrow.circlepath")
+                        .accessibilityHidden(true)
+                    Text(session.shownName ?? "No Card")
+                }
+            }
+            .accessibilityLabel(session.shownName.map { "\(session.past == nil ? "Card" : "Import from"), \($0)" } ?? "No Card")
+        }
+        ToolbarItem(placement: .principal) {
+            if session.source != nil { TabPicker(session: session) }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if session.source != nil, !session.isScanning {
+                if session.isPicking {
+                    pickingButtons
+                } else {
+                    SortMenu()
+                    // Shots already on the NAS are only there to look at.
+                    if session.tab != .onNAS {
+                        Button("Select") {
+                            session.clearHighlight()
+                            session.isPicking = true
+                        }
+                    }
+                    if session.past == nil { ImportButton(model: model) }
+                }
+            }
+            Menu {
+                Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+                    .disabled(!session.canUndo)
+                Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
+                    .disabled(!session.canRedo)
+                Divider()
+                Button("Settings", systemImage: "gear") { showingSettings = true }
+            } label: {
+                Label("More", systemImage: "ellipsis.circle")
+            }
+            // Over the panel while it's open.
+            if !showsImports { ImportsToggle() }
+        }
+    }
+
+    /// Select mode: act on the shots picked out, or leave. Each button counts the shots it would
+    /// change, so a mix of selected shots and rejects offers both.
+    @ViewBuilder
+    private var pickingButtons: some View {
+        let picked = session.displayOrder.filter { session.highlighted.contains($0.id) }
+        if session.past != nil {
+            let rejects = model.pickedRejects
+            Button("Upload \(rejects.count) to \(model.library.destination.displayName)") { model.recovering = rejects }
+                .disabled(rejects.isEmpty)
+        } else {
+            let rejects = picked.filter { session.bucket(of: $0) == .rejected }
+            let selected = picked.filter { session.bucket(of: $0) == .selected }
+            if !rejects.isEmpty {
+                Button("Keep \(rejects.count)") { markAndFinish(rejects, rejected: false) }
+            }
+            Button("Reject \(selected.count)") { markAndFinish(selected, rejected: true) }
+                .tint(.red)
+                .disabled(selected.isEmpty)
+        }
+        Button("Done") {
+            session.isPicking = false
+            session.clearHighlight()
+        }
+        .bold()
+    }
+
+    private func markAndFinish(_ shots: [MediaItem], rejected: Bool) {
+        session.mark(shots.map(\.id), rejected: rejected)
+        session.isPicking = false
+        session.clearHighlight()
+    }
+
+    /// The sandbox's, which the simulator can't pick from Files, and those Takeup made.
+    private var testCards: [URL] {
+        #if TEST_MODE
+        guard !SampleShots.isOn, let root = Sandbox.root else { return [] }
+        let contents = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        return contents.filter { $0.lastPathComponent.hasPrefix(Sandbox.cardPrefix) } + TestCards.shared.cards.compactMap(\.url)
+        #else
+        []
+        #endif
+    }
+
+    private func pick(_ url: URL) {
+        Task {
+            // Picking a card lets go of the one before it, which then can't be erased any more.
+            let before = access.card
+            defer {
+                if let before, access.card?.isSameCard(as: before) != true { model.importer.cardClosed(before) }
+            }
+            do throws(CardAccess.Refusal) {
+                try await access.use(url)
+            } catch {
+                refusal = error
+                return
+            }
+            if let card = access.card { await model.open(card) }
+        }
+    }
+
+    private func closeIfRemoved() {
+        guard session.isCardMissing, let source = session.card else { return }
+        let name = CardScanner.name(of: source)
+        let waited = model.importer.erasesWhenUploaded(source)
+        removalMessage = switch model.importer.step {
+        case .idle where waited: "It was removed before Takeup could erase it, so it won't be erased. Its import isn't affected."
+        // The import says what became of the card itself.
+        case .copying, .cleaning: ""
+        case .choosing: "Nothing on it was changed. Put it back in to choose whether to erase it."
+        default: "How you sorted it is kept for when you put it back in."
+        }
+        ActivityLog.note("card", "\(name) was removed (import: \(model.importer.step)), so it's being closed")
+        model.importer.cardRemoved(source)
+        session.close()
+        access.release()
+        ActivityLog.note("card", "Closed \(name)")
+        if !removalMessage.isEmpty { removedCard = name }
+    }
+
+    private func open(_ card: URL) {
+        Task { await model.open(card) }
+    }
+
+    /// A held arrow key didn't repeat on an M1 iPad Pro (iPadOS 27.2), so the app repeats it
+    /// itself, at about the Mac's default key repeat rate, until the key comes up.
+    private func handle(_ press: KeyPress) -> KeyPress.Result {
+        if let direction = CardSession.Direction(press.key) {
+            let extend = press.modifiers.contains(.shift)
+            switch press.phase {
+            case .down:
+                session.moveFocus(direction, extend: extend)
+                stopArrowRepeat()
+                let key = press.key
+                arrowRepeat = Task {
+                    try? await Task.sleep(for: .milliseconds(375))
+                    // The key-up can go missing, e.g. when the keyboard changes hands, so the
+                    // keyboard itself is asked whether the key is still down.
+                    while !Task.isCancelled, Self.isHeld(key) != false {
+                        session.moveFocus(direction, animated: false, extend: extend)
+                        try? await Task.sleep(for: .milliseconds(33))
+                    }
+                }
+            case .up:
+                stopArrowRepeat()
+            default:
+                break
+            }
+            return .handled
+        }
+        guard press.phase == .down else { return press.phase == .repeat ? .handled : .ignored }
+        return session.perform(press.key, command: press.modifiers.contains(.command)) ? .handled : .ignored
+    }
+
+    /// A key that reached `KeyboardFallback`, done as `handle` would, with the window then asked
+    /// to take the keyboard back so `handle` gets the keys once it has. A held arrow repeats
+    /// through the key command itself.
+    private func fallbackKey(_ key: KeyEquivalent, _ modifiers: UIKeyModifierFlags) {
+        if let direction = CardSession.Direction(key) {
+            session.moveFocus(direction, extend: modifiers.contains(.shift))
+        } else {
+            _ = session.perform(key, command: modifiers.contains(.command))
+        }
+        keyboardFocus = true
+    }
+
+    private static func isHeld(_ key: KeyEquivalent) -> Bool? {
+        let code: GCKeyCode = switch key {
+        case .leftArrow: .leftArrow
+        case .rightArrow: .rightArrow
+        case .upArrow: .upArrow
+        default: .downArrow
+        }
+        return GCKeyboard.coalesced?.keyboardInput?.button(forKeyCode: code)?.isPressed
+    }
+
+    private func stopArrowRepeat() {
+        arrowRepeat?.cancel()
+        arrowRepeat = nil
+    }
+}
+
+private struct NoCardView: View {
+    let chooseCard: () -> Void
+    let testCards: [URL]
+    let open: (URL) -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Open an SD Card", systemImage: "sdcard")
+        } description: {
+            Text("Plug in your card reader, then choose the card in Files.")
+        } actions: {
+            Button("Open Card", action: chooseCard)
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(.onAccent)
+            ForEach(testCards, id: \.self) { card in
+                Button("Open \(card.lastPathComponent)") { open(card) }
+            }
+        }
+    }
+}

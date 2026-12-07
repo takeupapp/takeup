@@ -1,0 +1,46 @@
+import Foundation
+import Synchronization
+
+/// Each shot's date, shape and length, remembered by file path and size, so a past import whose
+/// shots sit on the NAS opens without reading every one of them again. Only for as long as the file's
+/// modification date stays the same: cameras use names again, and some files are always of one size.
+nonisolated final class ShotMetadata: Sendable {
+    static var shared: ShotMetadata { perPlace.value }
+    private static let perPlace = PerPlace { ShotMetadata() }
+
+    struct Entry: Codable {
+        let modified: Date
+        /// Nil for a shot that goes by its file's date. Kept as the camera wrote it, as a point in
+        /// time would fall on another day once the device's time zone changes.
+        let exifDate: String?
+        let aspectRatio: Double
+        var duration: Double?
+    }
+
+    private let fileURL: URL
+    private let entries: Mutex<[String: Entry]>
+
+    /// A file saved before modification dates were kept doesn't decode, so its shots are read again.
+    init(fileURL: URL = AppPaths.support.appending(path: "shot-metadata.json")) {
+        self.fileURL = fileURL
+        entries = Mutex(JSONFile.read([String: Entry].self, from: fileURL) ?? [:])
+    }
+
+    func entry(for file: CardFile) -> Entry? {
+        guard let entry = entries.withLock({ $0[Self.key(file)] }), entry.modified == file.modified else { return nil }
+        return entry
+    }
+
+    func remember(_ item: MediaItem) {
+        guard let modified = item.displayFile.modified else { return }
+        let entry = Entry(modified: modified, exifDate: item.exifDate, aspectRatio: item.aspectRatio, duration: item.duration)
+        entries.withLock { $0[Self.key(item.displayFile)] = entry }
+    }
+
+    func save() {
+        let snapshot = entries.withLock { $0 }
+        try? JSONFile.write(snapshot, to: fileURL)
+    }
+
+    private static func key(_ file: CardFile) -> String { "\(file.url.path(percentEncoded: false))|\(file.size)" }
+}
