@@ -12,6 +12,8 @@ struct TileView: View {
     var note: String? = nil
     /// Whether it's shown as part of a finished import.
     var isPast = false
+    /// Marked to be added to Photos when it's imported.
+    var isForPhotos = false
 
     @State private var hovering = false
 
@@ -52,7 +54,7 @@ struct TileView: View {
     }
 
     private var spoken: SpokenShot {
-        SpokenShot(item: item, bucket: bucket, isPast: isPast, alreadyOnNAS: alreadyOnNAS, destination: destination)
+        SpokenShot(item: item, bucket: bucket, isPast: isPast, alreadyOnNAS: alreadyOnNAS, destination: destination, isForPhotos: isForPhotos)
     }
 
     /// The cursor's shot, or the one under the pointer, is shown in its true colour even when
@@ -74,6 +76,13 @@ struct TileView: View {
                         .foregroundStyle(.white, .tomato)
                         .shadow(color: .black.opacity(0.4), radius: 2)
                         .padding(6)
+                } else if isForPhotos {
+                    Label("Photos", systemImage: "photo.badge.plus")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white)
+                        .tileBadge()
+                        .padding(6)
+                        .help("Added to Photos once it's imported")
                 }
             }
             .overlay(alignment: .topLeading) {

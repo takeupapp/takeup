@@ -1,0 +1,164 @@
+import Foundation
+import Photos
+
+/// Settings → Photos: whether shots can be marked to be added to the Photos library as well as
+/// imported, and what of each goes. Off unless the user turns it on.
+nonisolated enum PhotosOption {
+    static let key = "addsToPhotos"
+    static let rawKey = "photosIncludesRaw"
+
+    static func isOn(in defaults: UserDefaults = Sandbox.defaults) -> Bool {
+        isAvailable && defaults.bool(forKey: key)
+    }
+
+    static func includesRaw(in defaults: UserDefaults = Sandbox.defaults) -> Bool {
+        defaults.bool(forKey: rawKey)
+    }
+
+    /// Test Mode's and the sample shots' imports never reach the real library.
+    static var isAvailable: Bool { !Sandbox.isTestMode && !SampleShots.isOn }
+}
+
+/// The shots of an import to add to Photos once they're on the destination, and how each went.
+nonisolated struct PhotosRequest: Codable, Equatable, Sendable {
+    /// `ImportRecord.Entry.shot` of each shot still to add.
+    var waiting: [String]
+    var includesRaw: Bool
+    /// The asset's `localIdentifier` in Photos, by shot.
+    var added: [String: String] = [:]
+    /// Why it couldn't be added, by shot.
+    var failed: [String: String] = [:]
+
+    mutating func settle(_ shot: String, added id: String) {
+        waiting.removeAll { $0 == shot }
+        added[shot] = id
+    }
+
+    mutating func settle(_ shot: String, failed reason: String) {
+        waiting.removeAll { $0 == shot }
+        failed[shot] = reason
+    }
+}
+
+/// One shot as Photos takes it: its picture or clip, and its RAW paired with the picture when asked
+/// for. The files go as they are and keep their names, so a copy synced back from Photos can be
+/// matched to the one on the destination.
+nonisolated struct PhotosAsset: Equatable, Sendable {
+    enum Role: Equatable, Sendable {
+        case photo, alternatePhoto, video
+
+        var resourceType: PHAssetResourceType {
+            switch self {
+            case .photo: .photo
+            case .alternatePhoto: .alternatePhoto
+            case .video: .video
+            }
+        }
+    }
+
+    struct Resource: Equatable, Sendable {
+        let url: URL
+        let name: String
+        let role: Role
+    }
+
+    let resources: [Resource]
+
+    /// Nil when nothing of the shot is a picture or clip Photos takes, as when only its edits or
+    /// a clip's proxy were imported.
+    init?(files: [(name: String, url: URL)], includesRaw: Bool) {
+        func ext(_ name: String) -> String { (name as NSString).pathExtension.lowercased() }
+        let media = files.filter { !CardScanner.isSideFile(ext($0.name)) }
+        if let clip = media.first(where: { CardScanner.videoExtensions.contains(ext($0.name)) }) {
+            resources = [Resource(url: clip.url, name: clip.name, role: .video)]
+            return
+        }
+        let raw = media.first { CardScanner.rawExtensions.contains(ext($0.name)) }
+        let picture = media.first { CardScanner.previewExtensions.contains(ext($0.name)) }
+        if let picture {
+            resources = [Resource(url: picture.url, name: picture.name, role: .photo)]
+                + (includesRaw ? raw.map { [Resource(url: $0.url, name: $0.name, role: .alternatePhoto)] } ?? [] : [])
+        } else if let raw {
+            resources = [Resource(url: raw.url, name: raw.name, role: .photo)]
+        } else {
+            return nil
+        }
+    }
+}
+
+nonisolated enum PhotosLibrary {
+    /// Adds a shot and returns its asset's `localIdentifier`.
+    typealias Adding = @Sendable (PhotosAsset) async throws -> String
+
+    struct NotAllowed: LocalizedError {
+        var errorDescription: String? {
+            "Takeup isn't allowed to add to Photos. Allow it in System Settings → Privacy & Security → Photos."
+        }
+    }
+
+    /// A sandbox run stands in for this device's own data, which its Photos library is part of.
+    struct Unavailable: LocalizedError {
+        var errorDescription: String? { "Shots aren't added to Photos in a sandbox." }
+    }
+
+    /// Add-only access: Takeup never sees what else is in the library.
+    static var isAllowed: Bool {
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        return status == .authorized || status == .limited
+    }
+
+    /// Asks for access if it hasn't been asked for yet. Whether it's allowed.
+    static func requestAccess() async -> Bool {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        return status == .authorized || status == .limited
+    }
+
+    @concurrent
+    static func add(_ asset: PhotosAsset) async throws -> String {
+        if Sandbox.root != nil { throw Unavailable() }
+        guard await requestAccess() else { throw NotAllowed() }
+        var id: String?
+        try PHPhotoLibrary.shared().performChangesAndWait {
+            let request = PHAssetCreationRequest.forAsset()
+            for resource in asset.resources {
+                let options = PHAssetResourceCreationOptions()
+                options.originalFilename = resource.name
+                request.addResource(with: resource.role.resourceType, fileURL: resource.url, options: options)
+            }
+            id = request.placeholderForCreatedAsset?.localIdentifier
+        }
+        return id ?? ""
+    }
+}
+
+extension ImportRecord {
+    /// Asks for the plan's marked shots to be added to Photos, those it copied anything of.
+    mutating func requestPhotos(of plan: ImportPlan) {
+        let shots = Set(entries.map(\.shot)).intersection(plan.photosShots)
+        photos = shots.isEmpty ? nil : PhotosRequest(waiting: shots.sorted(), includesRaw: plan.photosIncludesRaw)
+    }
+
+    /// The files of `shot` to add to Photos, once every one it has here is on the destination; nil
+    /// until then.
+    func photosFiles(of shot: String) -> [(name: String, url: URL)]? {
+        let files = entries.filter { $0.shot == shot && !CardScanner.isSideFile(($0.originalName as NSString).pathExtension.lowercased()) }
+        guard files.allSatisfy({ $0.state == .uploaded }) else { return nil }
+        return files.map { ($0.originalName, sourceURL(of: $0)) }
+    }
+}
+
+extension ImportRecord {
+    /// e.g. "4 added to Photos; 1 couldn't be: …", once it's done.
+    var photosNote: String? {
+        guard let photos, photos.waiting.isEmpty else { return nil }
+        let added = photos.added.count, failed = photos.failed.count
+        var parts: [String] = []
+        if added > 0 { parts.append("\(added) added to Photos.") }
+        if failed > 0, let reason = Set(photos.failed.values).count == 1 ? photos.failed.values.first : nil {
+            parts.append("\(failed) couldn't be added to Photos: \(reason)")
+        } else if failed > 0 {
+            parts.append("\(failed) couldn't be added to Photos. See the activity log for why.")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+}

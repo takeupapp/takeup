@@ -67,6 +67,7 @@ targets:
         NSLocalNetworkUsageDescription: Takeup copies your photos to your NAS and checks which ones are already there.
         NSLocationUsageDescription: Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.
         NSLocationWhenInUseUsageDescription: Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.
+        NSPhotoLibraryAddUsageDescription: Takeup adds the shots you choose to your Photos library once they're imported.
         NSBonjourServices:
           - _smb._tcp
         SUFeedURL: https://downloads.takeupapp.com/appcast.xml
@@ -125,6 +126,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: Takeup copies your photos to your NAS and checks which ones are already there.
         NSLocationWhenInUseUsageDescription: Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.
+        NSPhotoLibraryAddUsageDescription: Takeup adds the shots you choose to your Photos library once they're imported.
         BGTaskSchedulerPermittedIdentifiers:
           - com.keeganjones.Takeup.import
         UIBackgroundModes:

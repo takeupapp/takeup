@@ -218,6 +218,14 @@ struct PadContentView: View {
             Button("Reject \(selected.count)") { markAndFinish(selected, rejected: true) }
                 .tint(.red)
                 .disabled(selected.isEmpty)
+            if PhotosOption.isOn(), !selected.isEmpty {
+                let adds = !selected.allSatisfy(session.isForPhotos)
+                Button(adds ? "Add \(selected.count) to Photos" : "Don't Add \(selected.count) to Photos") {
+                    session.markForPhotos(selected.map(\.id), adds)
+                    session.isPicking = false
+                    session.clearHighlight()
+                }
+            }
         }
         Button("Done") {
             session.isPicking = false

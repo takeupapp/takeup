@@ -116,6 +116,8 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
     /// The card its files are uploaded from, when this device had no room to copy them first. Nothing
     /// is staged then, so the card has to stay in until they're all uploaded.
     var readsCard: URL?
+    /// Shots to add to Photos once they're on the destination. Nil when none were marked.
+    var photos: PhotosRequest?
 
     /// Whether anything may have been deleted from its card.
     var mayHaveErased: Bool { card == .erased || card == .partlyErased || eraseStarted == true }
@@ -133,6 +135,8 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
     var totalBytes: Int64 { entries.reduce(0) { $0 + $1.size } }
     var uploadedBytes: Int64 { entries.filter { $0.state != .staged }.reduce(0) { $0 + $1.size } }
     var hasStaged: Bool { entries.contains { $0.state == .staged } }
+    /// Shots still to add to Photos, which keep it from finishing, as their copies here may be erased with it.
+    var waitsForPhotos: Bool { photos?.waiting.isEmpty == false }
     /// The folders it went into at `destination`, e.g. `Camera/2026/11`.
     var folders: [String] { Array(Set(entries.filter { $0.sentTo == nil }.map(\.folder))).sorted() }
 

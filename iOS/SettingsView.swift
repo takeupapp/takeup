@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage(EraseMode.key) private var eraseMode = EraseMode.default
+    @AppStorage(PhotosOption.key) private var addsToPhotos = false
     #if TEST_MODE
     @AppStorage(Sandbox.testModeKey) private var testMode = false
     #endif
@@ -53,6 +54,14 @@ struct SettingsView: View {
                             .navigationTitle("After Importing")
                     } label: {
                         row("After Importing", systemImage: "sdcard", detail: eraseMode.title) { EmptyView() }
+                    }
+                    if PhotosOption.isAvailable {
+                        NavigationLink {
+                            Form { PhotosSection() }
+                                .navigationTitle("Photos")
+                        } label: {
+                            row("Photos", systemImage: "photo.on.rectangle", detail: addsToPhotos ? "On" : "Off") { EmptyView() }
+                        }
                     }
                 }
                 Section {

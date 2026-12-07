@@ -62,6 +62,11 @@ struct ImportPlanView: View {
                     }
                     #endif
                 }
+                if !plan.photosShots.isEmpty || plan.photosSkipped > 0 {
+                    SummaryRow(icon: "photo.badge.plus", tint: .lake,
+                               title: plan.photosShots.isEmpty ? "Nothing added to Photos" : "\(plan.photosShots.count) \(plan.photosShots.count == 1 ? "shot" : "shots") also added to Photos",
+                               details: photosDetails)
+                }
                 if !plan.skipped.isEmpty {
                     SummaryRow(icon: "checkmark.circle.fill", tint: .fern,
                                title: "\(plan.skipped.count) \(plan.skipped.count == 1 ? "file is" : "files are") already \(plan.destination.located)",
@@ -122,6 +127,17 @@ struct ImportPlanView: View {
         let destination = plan.destination
         guard destination.kind == .smb else { return "Copies to \(destination.folder?.place ?? destination.phrase)" }
         return destination.importFolder.isEmpty ? "Uploads to the “\(destination.smb.share(testMode: Sandbox.isTestMode))” share" : "Uploads to the “\(destination.importFolder)” folder"
+    }
+
+    private var photosDetails: [String] {
+        var details: [String] = []
+        if !plan.photosShots.isEmpty {
+            details.append("Once \(plan.photosShots.count == 1 ? "it's" : "they're") \(plan.destination.located)\(plan.photosIncludesRaw ? ", with RAW files paired" : "")")
+        }
+        if plan.photosSkipped > 0 {
+            details.append("\(plan.photosSkipped) marked \(plan.photosSkipped == 1 ? "shot is" : "shots are") already \(plan.destination.located), so \(plan.photosSkipped == 1 ? "isn't" : "aren't") added")
+        }
+        return details
     }
 
     private var rejectDetails: [String] {

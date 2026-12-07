@@ -156,6 +156,8 @@ struct FullScreenView: View {
         return fitted
     }
 
+    private var canMarkForPhotos: Bool { session.past == nil && bucket == .selected && PhotosOption.isOn() }
+
     /// A past import's reject that's still in the Rejected bin.
     private var canRecover: Bool { bucket == .rejected && session.past?.bin != nil }
 
@@ -185,6 +187,9 @@ struct FullScreenView: View {
             } else if canRecover {
                 KeyHint(key: "X", label: "upload to \(session.library.destination.displayName)")
             }
+            if canMarkForPhotos {
+                KeyHint(key: "P", label: session.isForPhotos(item) ? "don't add to Photos" : "add to Photos")
+            }
             if item.kind == .video { KeyHint(key: "K", label: "play") }
             KeyHint(key: "← →", label: "next")
             KeyHint(key: "space", label: "close")
@@ -195,6 +200,14 @@ struct FullScreenView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(bucket == .rejected ? .lake : .red)
+                if canMarkForPhotos {
+                    let isForPhotos = session.isForPhotos(item)
+                    Button(isForPhotos ? "In Photos" : "Photos", systemImage: isForPhotos ? "checkmark.circle.fill" : "photo.badge.plus") {
+                        session.togglePhotos()
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(isForPhotos ? "Don't Add to Photos" : "Add to Photos")
+                }
             } else if canRecover {
                 Button("Upload to \(session.library.destination.displayName)", systemImage: "arrow.up.circle") { session.toggleRejected() }
                     .buttonStyle(.bordered)

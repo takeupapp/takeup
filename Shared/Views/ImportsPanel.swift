@@ -177,7 +177,7 @@ private struct InProgressSection: View {
 
     private func notes(on job: ImportRecord) -> [String] {
         let card = job.erasesWhenUploaded ? "Erases the card once uploaded. Leave it in until then."
-            : job.readsCard != nil && job.hasStaged ? "Uploads straight from the card. Leave it in until then."
+            : job.readsCard != nil && (job.hasStaged || job.waitsForPhotos) ? "Uploads straight from the card. Leave it in until then."
             : job.notErased?.explanation
         return [importer.exportNote(for: [job.id]), job.unreadNote, job.earlierNote, card].compactMap(\.self)
     }
@@ -186,6 +186,9 @@ private struct InProgressSection: View {
         let shots = "\(job.shots) \(job.shots == 1 ? "shot" : "shots")"
         let sent = importer.uploadedBytes(of: job).formatted(.byteCount(style: .file, spellsOutZero: false))
         let total = job.totalBytes.formatted(.byteCount(style: .file))
+        if !job.hasStaged, job.waitsForPhotos {
+            return "\(shots) · Adding to Photos"
+        }
         if !job.hasStaged {
             return "\(shots) · \((job.destination ?? NAS.destination).sent)"
         }
@@ -291,6 +294,14 @@ private struct HistoryRow: View {
         case .left: parts.append("Card left as is")
         case nil:
             if job.erasesWhenUploaded { parts.append(erasing ? "Checking and erasing the card" : "Waiting to erase the card") }
+        }
+        if let photos = job.photos {
+            if !photos.failed.isEmpty {
+                parts.append("\(photos.failed.count) not added to Photos")
+                urgent = true
+            } else if !photos.added.isEmpty {
+                parts.append("\(photos.added.count) added to Photos")
+            }
         }
         if job.rejectedShots > 0 {
             let count = "\(job.rejectedShots) \(job.rejectedShots == 1 ? "reject" : "rejects")"

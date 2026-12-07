@@ -31,6 +31,7 @@ final class CardSession {
 
     let library: NASIndex
     let rejects: RejectMemory
+    let photos: PhotosPicks
     /// The destination in use, except in tests.
     @ObservationIgnored private let target: () -> NAS.Target
     /// How long a card waits for the NAS check before it's shown anyway. A cold check takes a
@@ -154,11 +155,12 @@ final class CardSession {
     var destination: Destination { past?.destination ?? library.destination }
 
     init(
-        library: NASIndex, rejects: RejectMemory, checkPatience: Duration = .seconds(10), copier: CopyAhead = .shared,
-        target: @escaping () -> NAS.Target = { [live = NAS.live] in live.current }
+        library: NASIndex, rejects: RejectMemory, photos: PhotosPicks = PhotosPicks(), checkPatience: Duration = .seconds(10),
+        copier: CopyAhead = .shared, target: @escaping () -> NAS.Target = { [live = NAS.live] in live.current }
     ) {
         self.library = library
         self.rejects = rejects
+        self.photos = photos
         self.checkPatience = checkPatience
         self.copier = copier
         self.target = target
@@ -760,6 +762,36 @@ final class CardSession {
         let what = moved.count == 1 ? moved[0].stem : "\(moved.count) shots"
         Announcer.say(bucket == .rejected ? "\(what) rejected" : "\(what) kept", .important)
         sortingChanges += 1
+    }
+
+    // MARK: Photos
+
+    /// Whether `item` is to be added to Photos when it's imported. Only selected shots can be, and
+    /// only while Settings allow it.
+    func isForPhotos(_ item: MediaItem) -> Bool {
+        past == nil && PhotosOption.isOn() && bucket(of: item) == .selected && photos.contains(item)
+    }
+
+    /// P: marks what X would flip to be added to Photos, or unmarks it if it all is already. Rejects
+    /// and shots already imported are left alone.
+    func togglePhotos() {
+        guard past == nil, PhotosOption.isOn() else { return }
+        let picked = viewedID == nil ? displayOrder.filter { highlighted.contains($0.id) } : []
+        let targets = (picked.isEmpty ? item(viewedID ?? focusedID).map { [$0] } ?? [] : picked).filter { bucket(of: $0) == .selected }
+        guard !targets.isEmpty else { return }
+        markForPhotos(targets.map(\.id), !targets.allSatisfy(isForPhotos))
+    }
+
+    func markForPhotos(_ ids: [MediaItem.ID], _ picked: Bool) {
+        let changing = ids.compactMap(item).filter { bucket(of: $0) == .selected && photos.contains($0) != picked }
+        guard !changing.isEmpty else { return }
+        photos.set(changing, picked: picked)
+        let what = changing.count == 1 ? changing[0].stem : "\(changing.count) shots"
+        Announcer.say(picked ? "\(what) to be added to Photos" : "\(what) not added to Photos", .important)
+        undoHistory.register(picked ? "Add to Photos" : "Don't Add to Photos") { [weak self] in
+            self?.markForPhotos(changing.map(\.id), !picked)
+        }
+        refreshUndoState()
     }
 
     // MARK: Undo

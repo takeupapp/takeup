@@ -14,15 +14,18 @@ extension CardSession.Direction {
 
 extension CardSession {
     /// The keys a window handles: the arrows (see `moveFocus`) and those `perform` takes.
-    static let navigationKeys: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow, .space, "x", "k", "a", .escape]
+    static let navigationKeys: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow, .space, "x", "p", "k", "a", .escape]
 
-    /// Space, X, K, ⌘A and Escape, as both apps take them. Whether the key did anything.
+    /// Space, X, P, K, ⌘A and Escape, as both apps take them. Whether the key did anything.
     func perform(_ key: KeyEquivalent, command: Bool) -> Bool {
         switch key {
         case .space:
             toggleFullScreen()
         case "x":
             toggleRejected()
+        case "p":
+            guard !command, PhotosOption.isOn() else { return false }
+            togglePhotos()
         case "k":
             // Space would be the natural key, but it opens and closes full screen, as in Finder.
             return togglePlayback()

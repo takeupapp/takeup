@@ -7,6 +7,7 @@ struct SpokenShot {
     var isPast = false
     var alreadyOnNAS: [CardFile] = []
     let destination: Destination
+    var isForPhotos = false
 
     /// e.g. "DSCF0412, photo, HIF and RAF", or "DSC_0107, video, MOV, 14 seconds".
     var name: String {
@@ -30,6 +31,7 @@ struct SpokenShot {
                 ? "\(present) already \(destination.located), only \(missing) will import"
                 : "\(present) stays \(destination.located)")
         }
+        if isForPhotos { parts.append("To be added to Photos") }
         return parts.joined(separator: ", ")
     }
 
@@ -61,6 +63,7 @@ struct ShotActions: ViewModifier {
             }
             .accessibilityActions {
                 if let moveTitle { Button(moveTitle, action: move) }
+                if let photosTitle { Button(photosTitle, action: togglePhotos) }
                 Button("View") {
                     session.isPicking = false
                     session.highlightOnly(item.id)
@@ -86,6 +89,18 @@ struct ShotActions: ViewModifier {
         }
         guard bucket != .onNAS else { return nil }
         return session.wouldReject(shots) ? "Reject\(count)" : "Keep\(count)"
+    }
+
+    private var photosTitle: String? {
+        guard session.past == nil, bucket == .selected, PhotosOption.isOn() else { return nil }
+        let shots = shots.filter { session.bucket(of: $0) == .selected }
+        let count = shots.count > 1 ? " \(shots.count) Shots" : ""
+        return shots.allSatisfy(session.isForPhotos) ? "Don't Add\(count) to Photos" : "Add\(count) to Photos"
+    }
+
+    private func togglePhotos() {
+        let shots = shots.filter { session.bucket(of: $0) == .selected }
+        session.markForPhotos(shots.map(\.id), !shots.allSatisfy(session.isForPhotos))
     }
 
     private func move() {
@@ -133,7 +148,8 @@ struct FullScreenShot: View {
     @State private var isAdjusting = false
 
     private var spoken: SpokenShot {
-        SpokenShot(item: item, bucket: bucket, isPast: session.past != nil, alreadyOnNAS: alreadyOnNAS, destination: session.destination)
+        SpokenShot(item: item, bucket: bucket, isPast: session.past != nil, alreadyOnNAS: alreadyOnNAS, destination: session.destination,
+                   isForPhotos: session.isForPhotos(item))
     }
 
     private var description: String {
@@ -160,6 +176,9 @@ struct FullScreenShot: View {
             #endif
             .accessibilityActions {
                 if let moveTitle { Button(moveTitle) { session.toggleRejected() } }
+                if session.past == nil, bucket == .selected, PhotosOption.isOn() {
+                    Button(session.isForPhotos(item) ? "Don't Add to Photos" : "Add to Photos") { session.togglePhotos() }
+                }
                 if item.kind == .video { Button("Play or Pause") { _ = session.togglePlayback() } }
                 #if os(macOS)
                 Button("Next Shot") { session.moveFocus(.right, animated: false) }

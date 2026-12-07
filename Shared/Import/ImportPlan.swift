@@ -40,6 +40,12 @@ struct ImportPlan: Identifiable {
     let cardShots: [[CardFile]]
     /// The NAS copy of each card file that isn't copied because the NAS has it.
     let nasCopies: [URL: String]
+    /// `MediaItem.shotPath` of each shot to add to Photos once it's imported: the ones marked that
+    /// have something to import.
+    let photosShots: Set<String>
+    /// Marked shots that aren't added, as everything of them is at the destination already.
+    let photosSkipped: Int
+    let photosIncludesRaw: Bool
 
     /// The files Erase Card relies on the NAS for, to be confirmed there before it does.
     var filesToConfirm: [NASCheck.Request] {
@@ -150,6 +156,10 @@ struct ImportPlan: Identifiable {
         nasFiles = onNAS.flatMap(\.files)
         cardShots = (selected + rejected + onNAS).map(\.files)
         nasCopies = session.nasCopies
+        let forPhotos = selected.filter(session.isForPhotos)
+        photosShots = Set(forPhotos.map(\.shotPath)).intersection(transfers.map(\.shot))
+        photosSkipped = forPhotos.count - photosShots.count
+        photosIncludesRaw = PhotosOption.includesRaw()
         copiedAheadBytes = CopyAhead.shared.copiedBytes(of: transfers.map(\.file) + rejected.flatMap(\.files))
         let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         macFreeBytes = values?.volumeAvailableCapacityForImportantUsage

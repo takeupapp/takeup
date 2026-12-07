@@ -195,6 +195,8 @@ final class Importer {
     @ObservationIgnored private let copyFile: Copying
     /// `CardEraser.delete`, except in tests.
     @ObservationIgnored private let deleteFiles: Deleting
+    /// `PhotosLibrary.add`, except in tests.
+    @ObservationIgnored private let addToPhotos: PhotosLibrary.Adding
     @ObservationIgnored private let copyAhead: CopyAhead
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// The copying or erasing of a card under way.
@@ -217,9 +219,11 @@ final class Importer {
         deleteFiles: @escaping Deleting = CardEraser.delete(_:from:volume:gone:),
         eraseSetting: @escaping () -> EraseMode = { .saved() },
         copyAhead: CopyAhead = .shared,
-        notify: @escaping (_ title: String, _ body: String) -> Void = Importer.postNotification
+        notify: @escaping (_ title: String, _ body: String) -> Void = Importer.postNotification,
+        addToPhotos: @escaping PhotosLibrary.Adding = PhotosLibrary.add
     ) {
         self.copyFile = copyFile
+        self.addToPhotos = addToPhotos
         self.deleteFiles = deleteFiles
         self.seesCards = seesCards
         self.eraseSetting = eraseSetting
@@ -513,6 +517,7 @@ final class Importer {
             }
             record.rejectedShots = setAside
             if setAside == 0 { record.rejectFolder = nil }
+            record.requestPhotos(of: plan)
             try record.finishStaging()
             // Saved only now, so the upload never starts on a half-copied card.
             try record.save()
@@ -560,6 +565,7 @@ final class Importer {
             let whole = record.entries.filter { !CardScanner.isSideFile(($0.originalName as NSString).pathExtension.lowercased()) }
             record.shots -= missed.subtracting(whole.map(\.shot)).count
         }
+        record.requestPhotos(of: plan)
         try record.save()
         try await record.settle()
         return record
@@ -1297,19 +1303,24 @@ final class Importer {
             for id in pending.map(\.id) {
                 if isRetired { return }
                 // Read afresh, as it may have been sent elsewhere while another was uploading.
-                guard let job = jobs.first(where: { $0.id == id }), job.hasStaged else { continue }
+                guard let job = jobs.first(where: { $0.id == id }), job.hasStaged || job.waitsForPhotos else { continue }
                 if let held = held[job.id], held.until > .now {
                     problems.append(held.problem)
                     continue
                 }
                 let target = self.target(job.destination)
-                guard !unreachable.contains(target.key) else { continue }
+                guard !job.hasStaged || !unreachable.contains(target.key) else { continue }
                 do {
-                    try await target.store.connectInBackground()
-                    guard isHeaded(id, to: job.destination) else { continue }
-                    Self.note("Uploading \(job.entries.filter { $0.state == .staged }.count) files from \(job.cardName) (\(job.id)) to \(target.key)")
-                    set(.uploading(job.id))
-                    try await send(job.id, to: target)
+                    if job.hasStaged {
+                        try await target.store.connectInBackground()
+                        guard isHeaded(id, to: job.destination) else { continue }
+                        Self.note("Uploading \(job.entries.filter { $0.state == .staged }.count) files from \(job.cardName) (\(job.id)) to \(target.key)")
+                        set(.uploading(job.id))
+                        try await send(job.id, to: target)
+                    } else if !job.isCardPresent {
+                        // Only adding to Photos is left, from the card.
+                        throw CardNeeded(cardName: job.cardName)
+                    }
                     reported = nil
                     held[job.id] = nil
                 } catch {
@@ -1327,6 +1338,7 @@ final class Importer {
                     }
                     noteStopped(problem, error)
                 }
+                await addShotsToPhotos(of: id)
             }
             await NASCheck.saveRemembered()
             finishUploaded()
@@ -1819,6 +1831,49 @@ final class Importer {
         )
     }
 
+    /// Adds each shot of the import marked for Photos whose files are all on the destination, from
+    /// the copies here or the card. One that can't be added is given up on, so the import can finish:
+    /// it's on the destination either way.
+    private func addShotsToPhotos(of id: ImportRecord.ID) async {
+        guard let job = jobs.first(where: { $0.id == id }), let request = job.photos, job.isCardPresent else { return }
+        for shot in request.waiting {
+            guard let current = jobs.first(where: { $0.id == id }), let files = current.photosFiles(of: shot) else { continue }
+            let name = (shot as NSString).lastPathComponent
+            guard let asset = PhotosAsset(files: files, includesRaw: request.includesRaw) else {
+                Self.problem("Not added to Photos, as nothing imported of it is a photo or video: \(name)")
+                settlePhotos(of: id) { $0.settle(shot, failed: "Nothing imported of it is a photo or video.") }
+                continue
+            }
+            do {
+                let asset = try await addToPhotos(asset)
+                Self.note("Added to Photos: \(name) (\(files.map(\.name).joined(separator: " + ")))")
+                settlePhotos(of: id) { $0.settle(shot, added: asset) }
+            } catch let refusal as PhotosLibrary.NotAllowed {
+                Self.problem("Couldn't add \(job.cardName)'s shots to Photos: \(refusal.localizedDescription)")
+                settlePhotos(of: id) { request in
+                    for shot in request.waiting { request.settle(shot, failed: refusal.localizedDescription) }
+                }
+                return
+            } catch {
+                Self.problem("Couldn't add \(name) to Photos: \(error)")
+                settlePhotos(of: id) { $0.settle(shot, failed: error.localizedDescription) }
+            }
+        }
+    }
+
+    private func settlePhotos(of id: ImportRecord.ID, _ change: (inout PhotosRequest) -> Void) {
+        do {
+            try update(id) { record in
+                guard var request = record.photos else { return }
+                change(&request)
+                record.photos = request
+            }
+        } catch {
+            // Added again after a relaunch, if it's still waiting then.
+            Self.problem("Couldn't save what was added to Photos: \(error)")
+        }
+    }
+
     @concurrent
     private static func remember(_ path: String, fingerprintOf staged: URL, at target: NAS.Target) async {
         await NASCheck.remember(path, fingerprintOf: staged, at: target)
@@ -1849,7 +1904,7 @@ final class Importer {
 
     /// A card was opened: any import waiting to upload from it goes on at once.
     func cardAvailable() {
-        let waiting = jobs.filter { $0.readsCard != nil && $0.hasStaged && held[$0.id] != nil && $0.isCardPresent }
+        let waiting = jobs.filter { $0.readsCard != nil && ($0.hasStaged || $0.waitsForPhotos) && held[$0.id] != nil && $0.isCardPresent }
         guard !waiting.isEmpty else { return }
         for job in waiting { held[job.id] = nil }
         nudge()
@@ -1995,7 +2050,7 @@ final class Importer {
 
     /// Finishes each import whose files are all on the NAS and checked.
     private func finishUploaded() {
-        for job in pendingJobs where !job.hasStaged {
+        for job in pendingJobs where !job.hasStaged && !job.waitsForPhotos {
             try? update(job.id) { $0.finished = .now }
             for path in job.recoveredFiles ?? [] {
                 try? FileManager.default.removeItem(at: RejectedBin.root.appending(path: path))
@@ -2004,7 +2059,8 @@ final class Importer {
             Self.note("Import from \(job.cardName) (\(job.id)) finished: every file is on the NAS and checked; copies on this \(Device.name) kept for \(Self.keptDays) days")
             // Uploading from the card was all that kept it in, unless it's to be erased.
             let removable = job.readsCard != nil && !job.erasesWhenUploaded ? "You can remove \(job.cardName) now." : nil
-            tell("Import from \(job.cardName) finished", ["\(job.shots) \(job.shots == 1 ? "shot is" : "shots are") \(job.located).", job.unreadNote.map { "\($0)." }, removable].compactMap(\.self).joined(separator: " "), onlyWhenAway: removable == nil)
+            let photosFailed = job.photos?.failed.count ?? 0
+            tell("Import from \(job.cardName) finished", ["\(job.shots) \(job.shots == 1 ? "shot is" : "shots are") \(job.located).", job.photosNote, job.unreadNote.map { "\($0)." }, removable].compactMap(\.self).joined(separator: " "), onlyWhenAway: removable == nil && photosFailed == 0)
         }
     }
 

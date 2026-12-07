@@ -110,6 +110,7 @@ private struct GeneralSettings: View {
                 }
             }
             EraseModeSection(destination: destinations.current)
+            PhotosSection()
             if let updater { UpdaterSettings(updater: updater) }
             ResetSection { dismiss() }
         }
