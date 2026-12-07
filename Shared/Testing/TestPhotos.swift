@@ -3,8 +3,8 @@ import Foundation
 import Synchronization
 
 /// Test Mode's Photos library: what would be added to Photos is copied to a folder of Test Mode's
-/// own instead, so a test import never reaches iCloud. Its shots would never match what nas-sync
-/// finds in the import folder, as they went to the test share, so they'd come back to the NAS twice.
+/// own instead, so a test import never reaches iCloud. A sync from Photos back to the NAS wouldn't
+/// find its shots in the import folder, as they went to the test share, so it would copy them again.
 /// It can be told to use the real library, until Takeup quits.
 @Observable
 final class TestPhotos {
