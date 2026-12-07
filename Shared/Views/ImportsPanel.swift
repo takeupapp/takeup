@@ -300,7 +300,7 @@ private struct HistoryRow: View {
                 parts.append("\(photos.failed.count) not added to Photos")
                 urgent = true
             } else if !photos.added.isEmpty {
-                parts.append("\(photos.added.count) added to Photos")
+                parts.append("\(photos.added.count) added to \(photos.addedTo)")
             }
         }
         if job.rejectedShots > 0 {

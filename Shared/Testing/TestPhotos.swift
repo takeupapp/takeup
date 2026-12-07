@@ -44,7 +44,7 @@ final class TestPhotos {
             try FileManager.default.copyItem(at: resource.url, to: shot.appending(path: "\(part)\(resource.name)"))
         }
         await shared.refresh()
-        return "test-\(id)"
+        return PhotosRequest.testPrefix + id
     }
 
     func refresh() async {

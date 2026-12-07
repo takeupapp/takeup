@@ -62,6 +62,9 @@ struct ImportPlanView: View {
                     }
                     #endif
                 }
+                if PhotosOption.isOn(), plan.shots > 0, plan.photosShots.isEmpty, plan.photosSkipped == 0 {
+                    SummaryRow(icon: "photo.badge.plus", tint: .secondary, title: "Nothing marked for Photos", details: [Self.photosHow])
+                }
                 if !plan.photosShots.isEmpty || plan.photosSkipped > 0 {
                     SummaryRow(icon: "photo.badge.plus", tint: .lake,
                                title: plan.photosShots.isEmpty ? "Nothing added to Photos" : "\(plan.photosShots.count) \(plan.photosShots.count == 1 ? "shot" : "shots") also added to Photos",
@@ -128,6 +131,12 @@ struct ImportPlanView: View {
         guard destination.kind == .smb else { return "Copies to \(destination.folder?.place ?? destination.phrase)" }
         return destination.importFolder.isEmpty ? "Uploads to the “\(destination.smb.share(testMode: Sandbox.isTestMode))” share" : "Uploads to the “\(destination.importFolder)” folder"
     }
+
+    #if os(macOS)
+    static let photosHow = "Press P on a shot in the grid or in full screen to add it to Photos"
+    #else
+    static let photosHow = "In Select mode, pick shots and tap Add to Photos"
+    #endif
 
     private var photosDetails: [String] {
         var details: [String] = []

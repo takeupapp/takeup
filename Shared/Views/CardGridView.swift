@@ -213,12 +213,23 @@ extension CardSession {
         return destination.importFolder.isEmpty ? "Imports to \(destination.phrase)" : "Imports to the \(destination.importFolder) folder \(destination.located)"
     }
 
+    private var photosHint: String? {
+        guard PhotosOption.isOn() else { return nil }
+        let marked = allShots(in: .selected).count(where: isForPhotos)
+        #if os(macOS)
+        let how = "press P to add a shot to Photos"
+        #else
+        let how = "select shots to add them to Photos"
+        #endif
+        return marked == 0 ? how.capitalizedFirst : "\(marked) to be added to Photos"
+    }
+
     /// What the tab's shots are, or where they go, above them.
     func hint(of tab: Tab) -> String {
         guard let past else {
             switch tab {
-            case .all: return "\(selectedHint) · Rejects are \(CardGridView.rejectedHint.lowercasedFirst)"
-            case .selected: return selectedHint
+            case .all: return ["\(selectedHint) · Rejects are \(CardGridView.rejectedHint.lowercasedFirst)", photosHint].compactMap(\.self).joined(separator: " · ")
+            case .selected: return [selectedHint, photosHint].compactMap(\.self).joined(separator: " · ")
             case .rejected: return CardGridView.rejectedHint
             case .onNAS: return nasSummary
             }

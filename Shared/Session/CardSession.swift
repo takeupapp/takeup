@@ -134,7 +134,7 @@ final class CardSession {
     static let closing = Animation.smooth(duration: 0.3)
     /// Bumped whenever shots are rejected or selected, which moves the cursor VoiceOver follows.
     private(set) var sortingChanges = 0
-    /// +1 when the user last stepped to the next shot in full screen, -1 for the previous one.
+    /// +1 when the user last moved forward through the shots, in the grid or full screen; -1 backward.
     private(set) var stepDirection = 1
     /// False while an arrow key is held, so the filmstrip keeps up instead of animating.
     private(set) var lastStepAnimated = true
@@ -739,7 +739,7 @@ final class CardSession {
         let changing = ids.compactMap(item).filter { bucket(of: $0) != .onNAS && bucket(of: $0) != target }
         guard !changing.isEmpty else { return }
         rejects.set(changing, rejected: rejected)
-        if viewedID == nil, ids.count == 1, let next = shot(after: ids[0]) {
+        if viewedID == nil, ids.count == 1, let next = shot(from: ids[0], step: stepDirection) {
             if isPicking {
                 // Only what's tapped is picked out.
                 focusedID = next
@@ -752,10 +752,12 @@ final class CardSession {
         registerUndo(changing.map(\.id), from: rejected ? .selected : .rejected, to: target)
     }
 
-    private func shot(after id: MediaItem.ID) -> MediaItem.ID? {
+    /// The next shot shown going `step`, which is the way the user last moved, so culling backwards
+    /// carries on backwards.
+    private func shot(from id: MediaItem.ID, step: Int) -> MediaItem.ID? {
         let shown = displayOrder
-        guard let index = shown.firstIndex(where: { $0.id == id }), index + 1 < shown.count else { return nil }
-        return shown[index + 1].id
+        guard let index = shown.firstIndex(where: { $0.id == id }), shown.indices.contains(index + step) else { return nil }
+        return shown[index + step].id
     }
 
     private func announceMove(of moved: [MediaItem], to bucket: Bucket) {
@@ -871,6 +873,7 @@ final class CardSession {
             return
         }
         let start = focusedID
+        stepDirection = direction == .left || direction == .up ? -1 : 1
         switch direction {
         case .left:
             if index > 0 { focusedID = shots[index - 1].id }

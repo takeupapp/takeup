@@ -30,6 +30,18 @@ struct CardSessionTests {
         #expect(session.playbackToggles == 0)
     }
 
+    @Test func rejectingMovesOnTheWayTheUserWasGoing() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[4])
+        session.moveFocus(.left)
+        #expect(session.focusedID == order[3])
+        _ = session.perform("x", command: false)
+        #expect(session.focusedID == order[2])
+        session.moveFocus(.right)
+        _ = session.perform("x", command: false)
+        #expect(session.focusedID == order[4])
+    }
+
     @Test func shiftClickPicksOutTheRange() async throws {
         let (session, order) = try await makeSession()
         session.click(order[1], modifiers: [])

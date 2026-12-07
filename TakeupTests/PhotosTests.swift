@@ -193,7 +193,7 @@ struct TestPhotosTests {
         await TestPhotos.shared.empty()
         let id = try await TestPhotos.add(try asset())
         #expect(id.hasPrefix("test-"))
-        let shot = TestPhotos.folder.appending(path: String(id.dropFirst("test-".count)))
+        let shot = TestPhotos.folder.appending(path: String(id.dropFirst(PhotosRequest.testPrefix.count)))
         let names = try FileManager.default.contentsOfDirectory(atPath: shot.path(percentEncoded: false)).sorted()
         #expect(names == ["DSCF0001.HIF", "RAW DSCF0001.RAF"])
         #expect(TestPhotos.shared.shots == 1)

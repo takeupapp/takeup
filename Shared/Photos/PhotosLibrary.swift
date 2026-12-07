@@ -30,6 +30,14 @@ nonisolated struct PhotosRequest: Codable, Equatable, Sendable {
     /// Why it couldn't be added, by shot.
     var failed: [String: String] = [:]
 
+    /// Test Mode's stand-in for Photos names what it added this way (see `TestPhotos`).
+    static let testPrefix = "test-"
+
+    /// Where the shots added went, e.g. "Photos".
+    var addedTo: String {
+        added.values.allSatisfy { $0.hasPrefix(Self.testPrefix) } ? "Test Mode's Photos folder" : "Photos"
+    }
+
     mutating func settle(_ shot: String, added id: String) {
         waiting.removeAll { $0 == shot }
         added[shot] = id
@@ -161,7 +169,7 @@ extension ImportRecord {
         guard let photos, photos.waiting.isEmpty else { return nil }
         let added = photos.added.count, failed = photos.failed.count
         var parts: [String] = []
-        if added > 0 { parts.append("\(added) added to Photos.") }
+        if added > 0 { parts.append("\(added) added to \(photos.addedTo).") }
         if failed > 0, let reason = Set(photos.failed.values).count == 1 ? photos.failed.values.first : nil {
             parts.append("\(failed) couldn't be added to Photos: \(reason)")
         } else if failed > 0 {

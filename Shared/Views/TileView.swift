@@ -57,9 +57,9 @@ struct TileView: View {
         SpokenShot(item: item, bucket: bucket, isPast: isPast, alreadyOnNAS: alreadyOnNAS, destination: destination, isForPhotos: isForPhotos)
     }
 
-    /// The cursor's shot, or the one under the pointer, is shown in its true colour even when
-    /// rejected, so it can be judged against its neighbours.
-    private var isLifted: Bool { isFocused || hovering }
+    /// The shot under the pointer is shown in its true colour even when rejected, so it can be
+    /// judged against its neighbours. The cursor's stays shaded, so moving onto a reject still shows it.
+    private var isLifted: Bool { hovering }
 
     var body: some View {
         ShotThumbnail(item: item)
