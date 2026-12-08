@@ -5,7 +5,10 @@
 #
 # Needs, once per Mac:
 #   - a Developer ID Application certificate in the login keychain
-#   - notary credentials saved as takeup-notary: xcrun notarytool store-credentials takeup-notary
+#   - an App Store Connect API key for notarization: AuthKey_<key ID>.p8 in
+#     ~/.appstoreconnect/private_keys, and ~/.appstoreconnect/takeup.env setting ASC_KEY_ID and
+#     ASC_ISSUER_ID. A key file, not a keychain profile, because a profile saved from Terminal isn't
+#     always readable by scripts started elsewhere.
 #   - Sparkle's private key in the login keychain (generate_keys), and its public key set as
 #     SPARKLE_PUBLIC_ED_KEY in project.yml
 #   - the Sentry CLI, signed in (see Tools/upload-dsyms.sh)
@@ -25,6 +28,8 @@ trap 'exit 1' HUP INT TERM
 
 cd $project
 restore
+source ~/.appstoreconnect/takeup.env
+notary=(--key ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8 --key-id $ASC_KEY_ID --issuer $ASC_ISSUER_ID)
 changes=$(git status --porcelain)
 if [[ -n $changes ]]; then
     echo "Commit everything first, as crash reports are read against the tagged commit:" >&2
@@ -79,10 +84,10 @@ ln -s /Applications $build/dmg/Applications
 hdiutil create -volname Takeup -srcfolder $build/dmg -fs HFS+ -format UDZO $dmg
 codesign --sign "Developer ID Application" --timestamp $dmg
 echo "Waiting for notarization…"
-notarized=$(xcrun notarytool submit $dmg --wait --keychain-profile takeup-notary --output-format json)
+notarized=$(xcrun notarytool submit $dmg --wait $notary --output-format json)
 if [[ $(plutil -extract status raw - <<< $notarized) != Accepted ]]; then
     echo "Notarization failed: $notarized" >&2
-    echo "Apple's log: xcrun notarytool log $(plutil -extract id raw - <<< $notarized) --keychain-profile takeup-notary" >&2
+    echo "Apple's log: xcrun notarytool log $(plutil -extract id raw - <<< $notarized) ${notary[*]}" >&2
     exit 1
 fi
 xcrun stapler staple $dmg
