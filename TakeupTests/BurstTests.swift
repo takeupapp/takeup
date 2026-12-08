@@ -1,0 +1,271 @@
+import Foundation
+import ImageIO
+import SwiftUI
+import Testing
+import UniformTypeIdentifiers
+@testable import Takeup
+
+struct BurstGroupingTests {
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func shot(_ stem: String, _ seconds: Double, folder: String = "100MSDCF", kind: MediaKind = .photo, dated: Bool = true) -> MediaItem {
+        let file = CardFile(url: URL(filePath: "/card/DCIM/\(folder)/\(stem).\(kind == .photo ? "JPG" : "MP4")"), size: 1)
+        return MediaItem(id: "/DCIM/\(folder)/\(stem)", stem: stem, files: [file], kind: kind, captureDate: start.addingTimeInterval(seconds),
+                         displayFile: file, aspectRatio: 1.5, exifDate: dated ? "2023:11:14 22:13:20" : nil)
+    }
+
+    private func stems(_ bursts: [[MediaItem]]) -> [[String]] { bursts.map { $0.map(\.stem) } }
+
+    @Test func framesASecondApartMakeABurstAndALongerGapEndsIt() {
+        let shots = [shot("A1", 0), shot("A2", 0), shot("A3", 1), shot("A4", 2), shot("B1", 4), shot("B2", 5), shot("B3", 5)]
+        #expect(stems(Bursts.group(shots.shuffled())) == [["A1", "A2", "A3", "A4"], ["B1", "B2", "B3"]])
+    }
+
+    @Test func twoFramesAreNotABurst() {
+        #expect(Bursts.group([shot("A1", 0), shot("A2", 1), shot("B1", 10)]).isEmpty)
+    }
+
+    @Test func framesInTheSameSecondGoByTheirNumbers() {
+        let shots = [shot("DSC00003", 0), shot("DSC00001", 0), shot("DSC00002", 0)]
+        #expect(stems(Bursts.group(shots)) == [["DSC00001", "DSC00002", "DSC00003"]])
+    }
+
+    /// Two cameras' folders, shooting at the same moments.
+    @Test func aBurstStaysInItsFolder() {
+        let shots = [shot("A1", 0), shot("B1", 0, folder: "101MSDCF"), shot("A2", 1), shot("B2", 1, folder: "101MSDCF"),
+                     shot("A3", 1), shot("B3", 2, folder: "101MSDCF")]
+        #expect(stems(Bursts.group(shots)) == [["A1", "A2", "A3"], ["B1", "B2", "B3"]])
+    }
+
+    @Test func onlyPhotosTheCameraDatedAreFrames() {
+        let clip = [shot("A1", 0), shot("A2", 0), shot("A3", 1, kind: .video), shot("A4", 1), shot("A5", 1)]
+        #expect(Bursts.group(clip).isEmpty)
+        let undated = [shot("A1", 0), shot("A2", 0, dated: false), shot("A3", 1)]
+        #expect(Bursts.group(undated).isEmpty)
+    }
+
+    @Test func eachFrameKnowsItsPlace() throws {
+        let index = BurstIndex(Bursts.group([shot("A1", 0), shot("A2", 0), shot("A3", 1), shot("S1", 9)]))
+        let place = try #require(index.place(of: "/DCIM/100MSDCF/A2"))
+        #expect(place.position == 2)
+        #expect(place.count == 3)
+        #expect(place.id == "/DCIM/100MSDCF/A1")
+        #expect(index.place(of: "/DCIM/100MSDCF/S1") == nil)
+    }
+}
+
+/// A card of camera-dated photos: DSC00001–4 a burst, DSC00005 on its own, DSC00006–8 a burst.
+@MainActor
+func makeBurstCard() async throws -> (CardSession, ids: [MediaItem.ID]) {
+    let root = URL.testFolder.appending(path: "bursts-\(UUID().uuidString)")
+    let folder = root.appending(path: "DCIM/100MSDCF")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let taken = ["12:00:00", "12:00:00", "12:00:01", "12:00:02", "12:00:10", "12:00:20", "12:00:20", "12:00:21"]
+    for (n, time) in taken.enumerated() {
+        try burstPhoto(taken: "2026:11:01 \(time)").write(to: folder.appending(path: "DSC0000\(n + 1).JPG"))
+    }
+    let session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: root.appending(path: "rejects.json")))
+    await session.open(root)
+    session.shotOrder = ShotOrder(key: .captureDate, ascending: true)
+    return (session, session.displayOrder.map(\.id))
+}
+
+private func burstPhoto(taken: String) throws -> Data {
+    let context = try #require(CGContext(data: nil, width: 30, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let data = NSMutableData()
+    let destination = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
+    let exif = [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: taken]] as CFDictionary
+    CGImageDestinationAddImage(destination, try #require(context.makeImage()), exif)
+    try #require(CGImageDestinationFinalize(destination))
+    return data as Data
+}
+
+@MainActor
+struct BurstSessionTests {
+    private func rejected(_ session: CardSession) -> Set<MediaItem.ID> {
+        Set(session.allShots(in: .rejected).map(\.id))
+    }
+
+    @Test func burstsShowOnlyInCaptureDateOrderAndCanBeHidden() async throws {
+        let (session, ids) = try await makeBurstCard()
+        #expect(session.burst(of: ids[1])?.position == 2)
+        #expect(session.burst(of: ids[1])?.count == 4)
+        #expect(session.burst(of: ids[4]) == nil)
+        #expect(session.burst(of: ids[7])?.position == 3)
+
+        session.shotOrder = ShotOrder(key: .captureDate, ascending: false)
+        #expect(session.burst(of: ids[1])?.position == 2)
+        session.shotOrder = ShotOrder(key: .fileName, ascending: true)
+        #expect(session.burst(of: ids[1]) == nil)
+        #expect(!session.perform("b", command: false))
+
+        session.shotOrder = ShotOrder(key: .captureDate, ascending: true)
+        session.showsBursts = false
+        #expect(session.burst(of: ids[1]) == nil)
+    }
+
+    @Test func bKeepsTheShotRejectsTheRestOfItsBurstAndMovesOn() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.highlightOnly(ids[1])
+        #expect(session.perform("b", command: false))
+        #expect(rejected(session) == [ids[0], ids[2], ids[3]])
+        // Past the burst, to the next shot to judge.
+        #expect(session.focusedID == ids[4])
+        #expect(session.highlighted == [ids[4]])
+        #expect(session.displayOrder.map(\.id) == ids)
+    }
+
+    @Test func bMovesOnTheWayTheUserWasGoing() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.highlightOnly(ids[3])
+        session.moveFocus(.left)
+        #expect(session.perform("b", command: false))
+        #expect(rejected(session) == [ids[0], ids[1], ids[3]])
+        // Nothing is before the burst, so the cursor stays on the keeper.
+        #expect(session.focusedID == ids[2])
+
+        session.highlightOnly(ids[7])
+        session.moveFocus(.left)
+        #expect(session.perform("b", command: false))
+        #expect(session.focusedID == ids[4])
+    }
+
+    @Test func bKeepsAFrameThatWasRejected() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.mark([ids[5]], rejected: true)
+        session.highlightOnly(ids[5])
+        session.keepOnlyThis()
+        #expect(rejected(session) == [ids[6], ids[7]])
+    }
+
+    @Test func keepingOnlySeveralKeepsThemAll() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.click(ids[1], modifiers: [])
+        session.click(ids[2], modifiers: .command)
+        session.click(ids[4], modifiers: .command)
+        #expect(session.perform("b", command: false))
+        #expect(rejected(session) == [ids[0], ids[3]])
+        // Several stay picked out, as with X.
+        #expect(session.highlighted == [ids[1], ids[2], ids[4]])
+    }
+
+    @Test func bOnAShotInNoBurstDoesNothing() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.highlightOnly(ids[4])
+        #expect(!session.perform("b", command: false))
+        #expect(rejected(session).isEmpty)
+        #expect(session.focusedID == ids[4])
+    }
+
+    @Test func keepOnlyThisIsUndoneAndRedoneAsOneStep() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.mark([ids[1]], rejected: true)
+        session.highlightOnly(ids[1])
+        session.keepOnlyThis()
+        #expect(session.undoTitle == "Undo Keep Only This")
+
+        session.undo()
+        #expect(rejected(session) == [ids[1]])
+        #expect(session.highlighted == Set(ids[0...3]))
+        #expect(session.undoTitle == "Undo Reject")
+
+        session.redo()
+        #expect(rejected(session) == [ids[0], ids[2], ids[3]])
+        #expect(session.undoTitle == "Undo Keep Only This")
+        session.undo()
+        session.undo()
+        #expect(rejected(session).isEmpty)
+    }
+
+    @Test func shiftBPicksOutTheBurstForXToReject() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.highlightOnly(ids[6])
+        #expect(session.perform("B", command: false, shift: true))
+        #expect(session.highlighted == Set(ids[5...7]))
+        #expect(session.focusedID == ids[6])
+        session.toggleRejected()
+        #expect(rejected(session) == Set(ids[5...7]))
+    }
+
+    @Test func bInFullScreenMovesPastTheBurst() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.highlightOnly(ids[2])
+        session.toggleFullScreen()
+        #expect(session.perform("b", command: false))
+        #expect(session.fullScreenID == ids[4])
+        #expect(rejected(session) == [ids[0], ids[1], ids[3]])
+        // ⇧B picks out shots in the grid, not in full screen.
+        session.showInFullScreen(ids[6])
+        #expect(!session.perform("B", command: false, shift: true))
+    }
+
+    @Test func shiftXRejectsAndMovesOnEvenInFullScreen() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.highlightOnly(ids[0])
+        session.toggleFullScreen()
+        #expect(session.perform("X", command: false, shift: true))
+        #expect(rejected(session) == [ids[0]])
+        #expect(session.fullScreenID == ids[1])
+        // Plain X still stays, so the verdict can be seen to land.
+        _ = session.perform("x", command: false)
+        #expect(session.fullScreenID == ids[1])
+        // ⇧X never keeps a reject.
+        #expect(session.perform("X", command: false, shift: true))
+        #expect(rejected(session) == [ids[0], ids[1]])
+        #expect(session.fullScreenID == ids[2])
+    }
+
+    @Test func shiftXInTheGridMovesOnPastAReject() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.mark([ids[4]], rejected: true)
+        session.highlightOnly(ids[4])
+        #expect(session.perform("X", command: false, shift: true))
+        #expect(rejected(session) == [ids[4]])
+        #expect(session.focusedID == ids[5])
+    }
+
+    /// The Rejects tab shows DSC00001 and 3; DSC00002 and 4 are keepers it hides.
+    @Test func nothingIsDoneToAFrameTheTabHides() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.mark([ids[0], ids[2]], rejected: true)
+        session.tab = .rejected
+        // A frame's place doesn't change with the tab.
+        #expect(session.burst(of: ids[2])?.position == 3)
+        #expect(session.burst(of: ids[2])?.count == 4)
+        session.highlightOnly(ids[0])
+        session.keepOnlyThis()
+        #expect(rejected(session) == [ids[2]])
+    }
+
+    @Test func theLineJoinsFramesSideBySide() async throws {
+        let (session, ids) = try await makeBurstCard()
+        session.gridWidth = 10_000
+        #expect(session.burstBand(of: ids[0]) == BurstBand(position: 1, count: 4, joinsLeading: false, joinsTrailing: true))
+        #expect(session.burstBand(of: ids[1]) == BurstBand(position: 2, count: 4, joinsLeading: true, joinsTrailing: true))
+        #expect(session.burstBand(of: ids[3]) == BurstBand(position: 4, count: 4, joinsLeading: true, joinsTrailing: false))
+        #expect(session.burstBand(of: ids[4]) == nil)
+        #expect(session.burstBand(of: ids[5])?.joinsLeading == false)
+    }
+}
+
+@MainActor
+struct BurstAccessibilityTests {
+    @Test func aFrameSaysItsPlaceAndCanBeKeptAlone() async throws {
+        let (session, ids) = try await makeBurstCard()
+        let window = try await AccessibleWindow(CardWorkspace(session: session) { EmptyView() }.coordinateSpace(.named(LayoutTracker.space)))
+        defer { window.close() }
+        let stem = try #require(session.item(ids[1])).stem
+        #expect(try window.find(stem).value?.contains("Burst, 2 of 4") == true)
+        #expect(try window.find(try #require(session.item(ids[4])).stem).value?.contains("Burst") == false)
+
+        try await window.perform("Keep Only This in Burst", on: stem)
+        #expect(Set(session.allShots(in: .rejected).map(\.id)) == [ids[0], ids[2], ids[3]])
+        try await window.perform("Reject Burst", on: stem)
+        #expect(Set(session.allShots(in: .rejected).map(\.id)) == Set(ids[0...3]))
+        try await window.perform("Keep Burst", on: stem)
+        #expect(session.allShots(in: .rejected).isEmpty)
+        try await window.perform("Select Burst", on: stem)
+        #expect(session.highlighted == Set(ids[0...3]))
+    }
+}

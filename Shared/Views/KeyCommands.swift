@@ -13,16 +13,20 @@ extension CardSession.Direction {
 }
 
 extension CardSession {
-    /// The keys a window handles: the arrows (see `moveFocus`) and those `perform` takes.
-    static let navigationKeys: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow, .space, "x", "p", "k", "a", .escape]
+    /// The keys a window handles: the arrows (see `moveFocus`) and those `perform` takes. With ⇧
+    /// a letter can arrive as a capital.
+    static let navigationKeys: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow, .space, "x", "X", "b", "B", "p", "k", "a", .escape]
 
-    /// Space, X, P, K, ⌘A and Escape, as both apps take them. Whether the key did anything.
-    func perform(_ key: KeyEquivalent, command: Bool) -> Bool {
-        switch key {
+    /// Space, X, ⇧X, B, ⇧B, P, K, ⌘A and Escape, as both apps take them. Whether the key did anything.
+    func perform(_ key: KeyEquivalent, command: Bool, shift: Bool = false) -> Bool {
+        switch key == "X" ? "x" : key == "B" ? "b" : key {
         case .space:
             toggleFullScreen()
         case "x":
-            toggleRejected()
+            if shift { rejectAndMoveOn() } else { toggleRejected() }
+        case "b":
+            guard !command else { return false }
+            return shift ? highlightBurst() : keepOnlyThis()
         case "p":
             guard !command, PhotosOption.isOn() else { return false }
             togglePhotos()

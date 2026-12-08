@@ -178,7 +178,7 @@ struct ContentView: View {
             return .handled
         }
         if repeating { return .handled }
-        return session.perform(press.key, command: press.modifiers.contains(.command)) ? .handled : .ignored
+        return session.perform(press.key, command: press.modifiers.contains(.command), shift: press.modifiers.contains(.shift)) ? .handled : .ignored
     }
 }
 

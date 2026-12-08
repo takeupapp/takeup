@@ -58,8 +58,8 @@ struct KeyboardFallback: UIViewControllerRepresentable {
         override var keyCommands: [UIKeyCommand]? {
             guard isEnabled else { return nil }
             let arrows = [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow]
-            let plain = (arrows + [UIKeyCommand.inputEscape, " ", "x", "k"]).map { ($0, UIKeyModifierFlags()) }
-            let modified = arrows.map { ($0, UIKeyModifierFlags.shift) } + [("a", .command)]
+            let plain = (arrows + [UIKeyCommand.inputEscape, " ", "x", "b", "k"]).map { ($0, UIKeyModifierFlags()) }
+            let modified = (arrows + ["x", "b"]).map { ($0, UIKeyModifierFlags.shift) } + [("a", .command)]
             return (plain + modified).map { input, modifiers in
                 let command = UIKeyCommand(input: input, modifierFlags: modifiers, action: #selector(pressed))
                 command.wantsPriorityOverSystemBehavior = true

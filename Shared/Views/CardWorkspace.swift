@@ -6,6 +6,7 @@ struct CardWorkspace<Placeholder: View>: View {
     @ViewBuilder let placeholder: Placeholder
 
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
+    @AppStorage(Bursts.shownKey) private var showsBursts = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,6 +32,7 @@ struct CardWorkspace<Placeholder: View>: View {
         }
         .environment(\.destination, session.destination)
         .onChange(of: order, initial: true) { session.shotOrder = order }
+        .onChange(of: showsBursts, initial: true) { session.showsBursts = showsBursts }
         .onChange(of: session.loading) { old, loading in
             if let news = news(of: loading, after: old) { Announcer.say(news) }
         }
@@ -85,9 +87,11 @@ struct TabPicker: View {
     }
 }
 
-/// The grid's order, as in Finder: by capture date, name, type or size, either way round.
+/// The grid's order, as in Finder: by capture date, name, type or size, either way round; and
+/// whether bursts are shown, which only capture date keeps together.
 struct SortMenu: View {
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
+    @AppStorage(Bursts.shownKey) private var showsBursts = true
 
     var body: some View {
         Menu {
@@ -100,6 +104,11 @@ struct SortMenu: View {
                 Text("Descending").tag(false)
             }
             .pickerStyle(.inline)
+            Section {
+                Toggle("Show Bursts", isOn: $showsBursts)
+                    .disabled(order.key != .captureDate)
+                    .help("Marks shots taken in quick succession. Only when sorted by capture date.")
+            }
         } label: {
             Label("Sort", systemImage: "arrow.up.arrow.down")
         }

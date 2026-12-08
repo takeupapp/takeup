@@ -156,6 +156,8 @@ struct FullScreenView: View {
         return fitted
     }
 
+    private var burst: BurstIndex.Place? { session.burst(of: item.id) }
+
     private var canMarkForPhotos: Bool { session.past == nil && bucket == .selected && PhotosOption.isOn() }
 
     /// A past import's reject that's still in the Rejected bin.
@@ -179,11 +181,18 @@ struct FullScreenView: View {
             .accessibilityLabel(pillText.localizedCapitalized)
             Text("\(item.stem) · \(item.label)")
             Text(item.captureDate.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary).layoutPriority(-1)
+            if let burst {
+                Label("Burst · \(burst.position) of \(burst.count)", systemImage: "photo.stack")
+                    .monospacedDigit()
+                    .layoutPriority(-1)
+            }
             if let partialNote { Text(partialNote).foregroundStyle(.fern).lineLimit(2) }
             Spacer()
             #if os(macOS)
             if bucket != .onNAS, session.past == nil {
                 KeyHint(key: "X", label: bucket == .rejected ? "un-reject" : "reject")
+                KeyHint(key: "⇧X", label: "reject and next")
+                if burst != nil { KeyHint(key: "B", label: "keep only this") }
             } else if canRecover {
                 KeyHint(key: "X", label: "upload to \(session.library.destination.displayName)")
             }
@@ -200,6 +209,11 @@ struct FullScreenView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(bucket == .rejected ? .lake : .red)
+                if burst != nil {
+                    Button("Keep Only This", systemImage: "checkmark.rectangle.stack") { session.keepOnlyThis() }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Keep Only This in Burst")
+                }
                 if canMarkForPhotos {
                     let isForPhotos = session.isForPhotos(item)
                     Button(isForPhotos ? "In Photos" : "Photos", systemImage: isForPhotos ? "checkmark.circle.fill" : "photo.badge.plus") {

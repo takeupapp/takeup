@@ -63,6 +63,9 @@ struct ShotActions: ViewModifier {
             }
             .accessibilityActions {
                 if let moveTitle { Button(moveTitle, action: move) }
+                if session.past == nil, bucket != .onNAS, session.burst(of: item.id) != nil {
+                    BurstButtons(item: item, session: session)
+                }
                 if let photosTitle { Button(photosTitle, action: togglePhotos) }
                 Button("View") {
                     session.isPicking = false
@@ -155,7 +158,8 @@ struct FullScreenShot: View {
     private var description: String {
         let shots = session.fullScreenShots
         let place = shots.firstIndex(of: item).map { "\($0 + 1) of \(shots.count)" }
-        return [spoken.name, spoken.standing, item.captureDate.formatted(date: .long, time: .shortened), place]
+        let burst = session.burst(of: item.id).map { "burst, \($0.position) of \($0.count)" }
+        return [spoken.name, spoken.standing, burst, item.captureDate.formatted(date: .long, time: .shortened), place]
             .compactMap(\.self).joined(separator: ", ")
     }
 
@@ -176,6 +180,9 @@ struct FullScreenShot: View {
             #endif
             .accessibilityActions {
                 if let moveTitle { Button(moveTitle) { session.toggleRejected() } }
+                if session.past == nil, bucket != .onNAS, session.burst(of: item.id) != nil {
+                    Button("Keep Only This in Burst") { session.keepOnlyThis() }
+                }
                 if session.past == nil, bucket == .selected, PhotosOption.isOn() {
                     Button(session.isForPhotos(item) ? "Don't Add to Photos" : "Add to Photos") { session.togglePhotos() }
                 }

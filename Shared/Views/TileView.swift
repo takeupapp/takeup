@@ -14,6 +14,8 @@ struct TileView: View {
     var isPast = false
     /// Marked to be added to Photos when it's imported.
     var isForPhotos = false
+    /// Its place in a burst, while the grid shows bursts.
+    var burst: BurstBand? = nil
 
     @State private var hovering = false
 
@@ -34,6 +36,20 @@ struct TileView: View {
                 .font(.caption2)
                 .foregroundStyle(.white)
                 .tileBadge(in: RoundedRectangle(cornerRadius: 4))
+        }
+    }
+
+    /// "3 of 8", where the name shows.
+    @ViewBuilder
+    private var burstPlace: some View {
+        if let burst, hovering || isFocused {
+            Label("\(burst.position) of \(burst.count)", systemImage: "photo.stack")
+                .labelStyle(.titleAndIcon)
+                .font(.caption2.weight(.medium))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .tileBadge()
+                .help("Burst: \(burst.count) shots taken in quick succession")
         }
     }
 
@@ -111,17 +127,25 @@ struct TileView: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .bottom, spacing: 4) {
                         name
+                        burstPlace
                         Spacer(minLength: 0)
                         badge
                     }
                     VStack(spacing: 4) {
                         name.frame(maxWidth: .infinity, alignment: .leading)
-                        badge.frame(maxWidth: .infinity, alignment: .trailing)
+                        HStack(alignment: .bottom, spacing: 4) {
+                            burstPlace
+                            Spacer(minLength: 0)
+                            badge
+                        }
                     }
                 }
                 .padding(6)
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(alignment: .bottom) {
+                if let burst { BurstLine(band: burst) }
+            }
             .overlay {
                 if isFocused {
                     RoundedRectangle(cornerRadius: cornerRadius + 4)
@@ -133,7 +157,8 @@ struct TileView: View {
             .accessibilityElement()
             .accessibilityLabel(spoken.name)
             // Not `.isSelected`, which would call a highlighted reject "selected".
-            .accessibilityValue([spoken.standing, note, isFocused ? "Highlighted" : nil].compactMap(\.self).joined(separator: ", "))
+            .accessibilityValue([spoken.standing, burst.map { "Burst, \($0.position) of \($0.count)" }, note, isFocused ? "Highlighted" : nil]
+                .compactMap(\.self).joined(separator: ", "))
             .accessibilityIdentifier(item.stem)
             // As an image too, so VoiceOver can describe it.
             .accessibilityAddTraits([.isButton, .isImage])
@@ -169,6 +194,40 @@ struct RejectMark: View {
         }
         .background(Color.rejectShade.opacity(0.72))
         .allowsHitTesting(false)
+    }
+}
+
+/// A shot's place in a burst, as the grid draws it.
+struct BurstBand: Equatable {
+    let position: Int
+    let count: Int
+    /// Whether the shots either side of it in its row are frames of the same burst.
+    let joinsLeading: Bool
+    let joinsTrailing: Bool
+}
+
+/// The line under a burst's frames, reaching across the gaps between them so a burst reads as one
+/// run: a shape, so it doesn't depend on telling colours apart.
+private struct BurstLine: View {
+    let band: BurstBand
+
+    /// Below the focus ring, which reaches 5 points past the tile, and clear of the next row's.
+    private static let gap: CGFloat = 9
+    private static let thickness: CGFloat = 3
+
+    var body: some View {
+        let reach = CardSession.spacing / 2
+        let leading = band.joinsLeading ? 0 : Self.thickness / 2
+        let trailing = band.joinsTrailing ? 0 : Self.thickness / 2
+        UnevenRoundedRectangle(topLeadingRadius: leading, bottomLeadingRadius: leading,
+                               bottomTrailingRadius: trailing, topTrailingRadius: trailing)
+            .fill(.secondary)
+            .frame(height: Self.thickness)
+            .padding(.leading, band.joinsLeading ? -reach : 0)
+            .padding(.trailing, band.joinsTrailing ? -reach : 0)
+            .offset(y: Self.gap + Self.thickness)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

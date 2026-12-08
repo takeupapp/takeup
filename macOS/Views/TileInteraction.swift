@@ -20,6 +20,13 @@ struct TilePress: ViewModifier {
                     session.handleClick(on: item.id)
                 }
         )
+        .contextMenu {
+            ShotMenu(item: item, bucket: bucket, session: session)
+            Button("View", systemImage: "arrow.up.left.and.arrow.down.right") {
+                session.highlightOnly(item.id)
+                session.toggleFullScreen()
+            }
+        }
     }
 }
 
