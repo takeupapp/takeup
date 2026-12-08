@@ -1,4 +1,3 @@
-import ServiceManagement
 import Sparkle
 import SwiftUI
 
@@ -83,49 +82,21 @@ struct SettingsView: View {
     }
 }
 
-/// Opening at login, and what happens to a card after importing it.
+/// Waiting for cards, and what happens to a card after importing it.
 private struct GeneralSettings: View {
     let destinations: Destinations
     let updater: SPUUpdater?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var error: String?
-    /// The switch is being put back after an error, not turned by the user.
-    @State private var isPuttingBack = false
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Open at login", isOn: $opensAtLogin)
-                    .onChange(of: opensAtLogin) { _, on in
-                        if isPuttingBack { isPuttingBack = false } else { apply(on) }
-                    }
-            } footer: {
-                VStack(alignment: .leading) {
-                    Text("Takeup opens when you log in and finishes any uploads that were interrupted by quitting or shutting down.")
-                    if let error {
-                        Text(error).foregroundStyle(.red)
-                    }
-                }
-            }
+            CardWaitingSection(waiting: .shared)
             EraseModeSection(destination: destinations.current)
             PhotosSection()
             if let updater { UpdaterSettings(updater: updater) }
             ResetSection { dismiss() }
         }
         .formStyle(.grouped)
-    }
-
-    private func apply(_ on: Bool) {
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
-            let isOn = SMAppService.mainApp.status == .enabled
-            isPuttingBack = isOn != on
-            opensAtLogin = isOn
-        }
     }
 }
