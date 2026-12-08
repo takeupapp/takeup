@@ -62,13 +62,16 @@ if [[ ! -f $app/Contents/embedded.provisionprofile ]] || ! codesign -d --entitle
     echo "The app isn't signed for iCloud Keychain: it needs a Developer ID profile with Keychain Sharing." >&2
     exit 1
 fi
-existing=($releases/*-$build_number.dmg(N))
-if (( $#existing )); then
-    echo "Build $build_number is already in release/; raise CURRENT_PROJECT_VERSION in project.yml." >&2
+# Downloads are cached as never changing, and Sparkle tells updates apart by build number.
+name=Takeup-$version.dmg
+if [[ -f $releases/$name ]]; then
+    echo "$version is already in release/; raise MARKETING_VERSION in project.yml." >&2
     exit 1
 fi
-
-name=Takeup-$version-$build_number.dmg
+if [[ -f $releases/appcast.xml ]] && grep -q "<sparkle:version>$build_number</sparkle:version>" $releases/appcast.xml; then
+    echo "Build $build_number is already in release/appcast.xml; raise CURRENT_PROJECT_VERSION in project.yml." >&2
+    exit 1
+fi
 dmg=$build/$name
 mkdir -p $build/dmg
 ditto $app $build/dmg/Takeup.app
@@ -90,7 +93,7 @@ mkdir -p $next
 if [[ -d $releases ]]; then ditto $releases $next; fi
 mv $dmg $next/$name
 # A crash report can be matched to source only with the dSYMs of the very build it came from.
-symbols=dSYMs/$version-$build_number
+symbols=dSYMs/$version
 mkdir -p $next/$symbols
 ditto $build/Takeup.xcarchive/dSYMs $next/$symbols
 
@@ -108,6 +111,6 @@ Its dSYMs are in $releases/$symbols. Keep them, to read crash reports.
 Still to do:
   1. Try the DMG on a Mac that has never run Takeup.
   2. Publish it: Tools/publish-mac.sh
-  3. Tag the commit: git tag v$version-$build_number
-  4. Raise CURRENT_PROJECT_VERSION in project.yml for the next build.
+  3. Tag the commit: git tag v$version
+  4. Raise MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.yml for the next release.
 END
