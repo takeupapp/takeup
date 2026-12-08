@@ -380,7 +380,7 @@ private struct Filmstrip: View {
                 }
                 .padding(.horizontal, geometry.size.width / 2)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .scrollPosition($position)
             .scrollTargetBehavior(CentreSnapping(centres: centres))
             .onScrollPhaseChange { _, newPhase in phase = newPhase }
