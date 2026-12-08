@@ -11,7 +11,7 @@ struct SettingsView: View {
     @AppStorage(EraseMode.key) private var eraseMode = EraseMode.default
     @AppStorage(PhotosOption.key) private var addsToPhotos = false
     @AppStorage(PhotosOption.everyKey) private var addsEveryKeeper = false
-    @AppStorage(PhotosOption.rawKey) private var includesRaw = false
+    @AppStorage(PhotosOption.rawKey) private var includesRaw = PhotosOption.includesRawByDefault
     #if TEST_MODE
     @AppStorage(Sandbox.testModeKey) private var testMode = false
     #endif

@@ -8,7 +8,7 @@ struct PhotosSection: View {
 
     @AppStorage(PhotosOption.key) private var isOn = false
     @AppStorage(PhotosOption.everyKey) private var addsEvery = false
-    @AppStorage(PhotosOption.rawKey) private var includesRaw = false
+    @AppStorage(PhotosOption.rawKey) private var includesRaw = PhotosOption.includesRawByDefault
     @State private var refused = false
 
     private var isDestination: Bool { destination.kind == .photos }

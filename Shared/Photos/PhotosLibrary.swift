@@ -28,8 +28,12 @@ nonisolated enum PhotosOption {
         shots(in: defaults) == .marked
     }
 
+    /// On unless turned off: without its RAW file, a RAW and JPEG shot is never wholly copied, so
+    /// erasing the card leaves it there.
+    static let includesRawByDefault = true
+
     static func includesRaw(in defaults: UserDefaults = Sandbox.defaults) -> Bool {
-        defaults.bool(forKey: rawKey)
+        defaults.object(forKey: rawKey) as? Bool ?? includesRawByDefault
     }
 
     /// The sample shots' imports never reach the library. Test Mode's go to `TestPhotos` instead,

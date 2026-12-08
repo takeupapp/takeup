@@ -53,6 +53,13 @@ struct PhotosDestinationTests {
         #expect(PhotosOption.shots(to: photos, in: defaults) == nil)
     }
 
+    @Test func rawFilesGoToPhotosUnlessTurnedOff() throws {
+        let defaults = try UserDefaults.forTesting()
+        #expect(PhotosOption.includesRaw(in: defaults))
+        defaults.set(false, forKey: PhotosOption.rawKey)
+        #expect(!PhotosOption.includesRaw(in: defaults))
+    }
+
     @Test func theStoreListsOnlyWhatTakeupAddedAndNeverConfirmsIt() async throws {
         func entry(_ name: String, _ size: Int64) -> ImportRecord.Entry {
             ImportRecord.Entry(shot: "/CARD/DCIM/100_FUJI/\((name as NSString).deletingPathExtension)", folder: "", originalName: name, size: size, hash: "", state: .uploaded)
@@ -179,6 +186,7 @@ struct PhotosDestinationImportTests {
 
     @Test func withoutRawFilesEachShotIsItsPictureAndTheRawStaysOnTheCard() async throws {
         Sandbox.defaults.set(false, forKey: PhotosOption.rawKey)
+        defer { Sandbox.defaults.removeObject(forKey: PhotosOption.rawKey) }
         var plan = ImportPlan(session: await session(), target: target)
         plan.macFreeBytes = 100_000_000_000
         #expect(plan.transfers.map(\.file.url.lastPathComponent).sorted() == ["DSCF0001.JPG", "DSCF0002.JPG"])
