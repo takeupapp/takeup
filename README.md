@@ -2,9 +2,9 @@
 
 # Takeup
 
-Takeup sorts the shots on a camera card, copies only the keepers to your NAS or a folder, checks
-every copy by reading it back, and erases the card only when it can prove a shot is safe. It's free,
-for iPad and Mac.
+Takeup sorts the shots on a camera card, copies only the keepers to your NAS, a folder or your
+Photos library, checks every copy, and erases the card only when it can prove a shot is safe. It's
+free, for iPad and Mac.
 
 - Website, support and privacy policy: [takeupapp.com](https://takeupapp.com)
 - Questions and bug reports: [Issues](../../issues), or [support@takeupapp.com](mailto:support@takeupapp.com)

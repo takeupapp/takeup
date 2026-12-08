@@ -35,7 +35,7 @@ struct WelcomeStep: View {
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         point("hand.thumbsdown", "Sort before you copy", "Reject the misses as you look. Rejects wait on this \(Device.name) for \(RejectedBin.keepDays) days in case you change your mind.")
-                        point("folder", "Filed for you", "In folders by date, on your NAS, a drive or your cloud storage.")
+                        point("folder", "Filed for you", "In folders by date on your NAS, a drive or your cloud storage, or straight into Photos.")
                         point("checkmark.shield", "Every copy checked", "Each copy is read back before it counts. A card is erased only if you ask, once its shots are safe.")
                         point("bolt", "Less waiting", "Takeup copies the card to this \(Device.name) while you sort, so importing doesn't wait on it.")
                     }
