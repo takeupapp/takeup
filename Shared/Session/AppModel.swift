@@ -32,7 +32,11 @@ final class AppModel {
     @ObservationIgnored var keepRunning: (_ title: String) -> Void = { _ in }
 
     /// Asking the destination about itself, before its plan is shown.
-    @ObservationIgnored private var planning: (card: URL?, key: String, task: Task<Void, Never>)?
+    @ObservationIgnored private var planning: (card: URL?, key: String, task: Task<Void, Never>)? {
+        didSet { isPlanning = planning != nil }
+    }
+    /// Import was pressed, and the destination is being asked about itself, which can take seconds.
+    private(set) var isPlanning = false
     /// Except in tests.
     @ObservationIgnored var askPlace: (NAS.Target, URL?) async -> ImportPlan.Place = { await ImportPlan.Place.ask($0, card: $1) }
     /// Recovering rejects, which copies and records them as an import does.

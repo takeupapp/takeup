@@ -127,13 +127,33 @@ struct ImportsToggle: View {
 struct ImportButton: View {
     let model: AppModel
 
+    /// Shown once asking the destination takes long enough to notice, as a NAS can take seconds.
+    @State private var showsWait = false
+
     var body: some View {
         if model.canImport {
-            Button("Import") { model.planImport() }
-                .buttonStyle(.borderedProminent)
-                .foregroundStyle(.onAccent)
-                .help("Shows a summary of the import before anything happens")
-                .accessibilityValue(model.importSummary)
+            Button {
+                model.planImport()
+            } label: {
+                Text("Import")
+                    .opacity(showsWait ? 0 : 1)
+                    .overlay {
+                        if showsWait { ProgressView().controlSize(.small) }
+                    }
+            }
+            .buttonStyle(.borderedProminent)
+            .foregroundStyle(.onAccent)
+            .help(showsWait ? "Checking \(model.library.destination.phrase)" : "Shows a summary of the import before anything happens")
+            .accessibilityLabel("Import")
+            .accessibilityValue(showsWait ? "Checking \(model.library.destination.phrase)" : model.importSummary)
+            .task(id: model.isPlanning) {
+                guard model.isPlanning else {
+                    showsWait = false
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { showsWait = model.isPlanning }
+            }
         } else {
             // A disabled prominent button still looks pressable.
             Button("Import") {}
