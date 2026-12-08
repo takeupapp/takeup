@@ -67,7 +67,7 @@ final class AppHost {
     private static let resetKeys: [String] = {
         var keys = [EraseMode.key, ImportsPanel.isShownKey]
         #if os(iOS)
-        keys.append(CardAccess.bookmarkKey)
+        keys += [CardAccess.bookmarkKey, CardAccess.pickedFromKey]
         #else
         keys.append(SettingsView.paneKey)
         #endif

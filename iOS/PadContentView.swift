@@ -92,6 +92,7 @@ struct PadContentView: View {
                 ActivityLog.note("card", "Folder picker closed: \(localized: error)")
             }
         }
+        .fileDialogDefaultDirectory(access.pickerStart)
         .importFlow(model)
         .cardReportAlert(cardReport)
         .sheet(isPresented: $showingSettings) {
@@ -119,19 +120,21 @@ struct PadContentView: View {
             }
             if !showingSettings, !showingSetup { keyboardFocus = true }
             closeIfRemoved()
+            Task { await reopenRemembered() }
             Task { await model.refreshLibrary() }
         }
-        // iPadOS doesn't tell apps when a card is pulled out, so look for it every so often.
+        // iPadOS doesn't tell apps when a card is pulled out or put in, so look every so often.
         .task(id: session.source) {
-            guard session.source != nil else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                if scenePhase == .active { closeIfRemoved() }
+                guard scenePhase == .active else { continue }
+                if session.source != nil { closeIfRemoved() } else { await reopenRemembered() }
             }
         }
         .task {
             keyboardFocus = true
-            await model.startUp(opening: SampleShots.visit?.card ?? access.restore())
+            let card = if let visit = SampleShots.visit { visit.card } else { await access.restore() }
+            await model.startUp(opening: card)
             await model.watchFolder()
         }
     }
@@ -153,7 +156,7 @@ struct PadContentView: View {
                     Button("Close Card", systemImage: "xmark") {
                         if let card = access.card { model.importer.cardClosed(card) }
                         session.close()
-                        access.release()
+                        access.close()
                     }
                 }
             } label: {
@@ -291,6 +294,19 @@ struct PadContentView: View {
         Task { await model.open(card) }
     }
 
+    /// Opens the card picked last time once it's back in the reader, as after it was pulled out
+    /// to take more shots. A card closed with Close Card isn't.
+    private func reopenRemembered() async {
+        guard session.source == nil, session.loading == nil, !choosingCard, access.remembersCard,
+              let card = await access.restore(quietly: true) else { return }
+        // Something else was opened meanwhile.
+        guard session.source == nil else {
+            access.release()
+            return
+        }
+        await model.open(card)
+    }
+
     /// A held arrow key didn't repeat on an M1 iPad Pro (iPadOS 27.2), so the app repeats it
     /// itself, at about the Mac's default key repeat rate, until the key comes up.
     private func handle(_ press: KeyPress) -> KeyPress.Result {
@@ -358,7 +374,7 @@ private struct NoCardView: View {
         ContentUnavailableView {
             Label("Open an SD Card", systemImage: "sdcard")
         } description: {
-            Text("Plug in your card reader, then choose the card in Files.")
+            Text("Plug in your card reader, then choose the card. Takeup opens it again by itself whenever it's back in.")
         } actions: {
             Button("Open Card", action: chooseCard)
                 .buttonStyle(.borderedProminent)
