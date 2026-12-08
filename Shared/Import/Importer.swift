@@ -8,8 +8,8 @@ import Synchronization
 import UserNotifications
 
 /// Carries out imports. A card's picks are copied to this Mac and checked, and once they are
-/// the user decides what happens to the card. Uploads to the NAS happen behind that, one import
-/// after another, so the next card can be sorted while the last one is still uploading.
+/// the card is left, erased or ejected as the user chose. Uploads to the NAS happen behind that,
+/// one import after another, so the next card can be sorted while the last one is still uploading.
 @Observable
 final class Importer {
     /// The card being imported now.
@@ -71,6 +71,16 @@ final class Importer {
     struct ErasedCard: Equatable {
         let id = UUID()
         let card: URL
+    }
+
+    /// The card Takeup is done with last: copied and left, or erased. Nothing it holds is needed any
+    /// more, so it can be removed, if it isn't ejected already.
+    private(set) var doneCard: DoneCard?
+
+    struct DoneCard: Equatable {
+        let card: URL
+        let name: String
+        let isEjected: Bool
     }
 
     private(set) var activity: Activity = .idle
@@ -197,6 +207,11 @@ final class Importer {
     @ObservationIgnored private let deleteFiles: Deleting
     /// `PhotosLibrary.add`, except in tests.
     @ObservationIgnored private let addToPhotos: PhotosLibrary.Adding
+    @ObservationIgnored private let ejectsCard: () -> Bool
+    /// Ejects a card and says whether it did, as one that's a folder can't be; throws if it can't be.
+    typealias Ejecting = @MainActor (_ card: URL) throws -> Bool
+    /// `ejectVolume(_:)`, except in tests.
+    @ObservationIgnored private let ejectCard: Ejecting
     @ObservationIgnored private let copyAhead: CopyAhead
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// The copying or erasing of a card under way.
@@ -220,10 +235,14 @@ final class Importer {
         eraseSetting: @escaping () -> EraseMode = { .saved() },
         copyAhead: CopyAhead = .shared,
         notify: @escaping (_ title: String, _ body: String) -> Void = Importer.postNotification,
-        addToPhotos: @escaping PhotosLibrary.Adding = PhotosLibrary.add
+        addToPhotos: @escaping PhotosLibrary.Adding = PhotosLibrary.add,
+        ejectsCard: @escaping () -> Bool = { EjectOption.isOn() },
+        eject: @escaping Ejecting = Importer.ejectVolume(_:)
     ) {
         self.copyFile = copyFile
         self.addToPhotos = addToPhotos
+        self.ejectsCard = ejectsCard
+        self.ejectCard = eject
         self.deleteFiles = deleteFiles
         self.seesCards = seesCards
         self.eraseSetting = eraseSetting
@@ -333,8 +352,9 @@ final class Importer {
 
     // MARK: Copying to this Mac
 
-    /// With `asks` off, Import was the go-ahead for `eraseMode`, so the card is erased as chosen
-    /// once it's copied, unless some files couldn't be read; then it's asked about.
+    /// With `asks` off, Import was the go-ahead for `eraseMode`, so the card is erased or left as
+    /// chosen once it's copied, unless some files couldn't be read; then it's asked about. One whose
+    /// shots are uploaded from it waits to be told it's left in.
     func start(_ plan: ImportPlan, eraseMode: EraseMode, asks: Bool = true) {
         guard step == .idle, !isRetired, let card = plan.card, SampleShots.allows(card) else { return }
         if isRemovingTestFiles {
@@ -366,6 +386,7 @@ final class Importer {
         testCleaner?.dismissReports()
         #endif
         couldNotSaveChoice = false
+        doneCard = nil
         choice = CardChoice(card: card, volume: plan.visit.volume, shots: plan.cardShots, filesToConfirm: plan.filesToConfirm, destination: plan.destination)
         readsCard = plan.readsCard
         // Nothing is ever only on this device, so nothing can be erased before it's uploaded.
@@ -408,7 +429,9 @@ final class Importer {
                     step = .choosing
                     if !asks, record.unread == nil {
                         switch self.eraseMode {
-                        case .never: break
+                        // Uploading from the card keeps it in, which the user is told before it's left.
+                        case .never where readsCard: break
+                        case .never: finish(.leave)
                         case .now: finish(.eraseNow)
                         case .afterUpload: finish(.eraseWhenUploaded)
                         }
@@ -722,8 +745,9 @@ final class Importer {
 
     // MARK: The card
 
-    /// Ejects the card, or erases what's safe to and then ejects it, or leaves it in the reader to
-    /// be erased once the upload is done, as the user chose.
+    /// Leaves the card, or erases what's safe to, or leaves it in the reader to be erased once the
+    /// upload is done, as the user chose. A card that's left, or erased with nothing left on it, is
+    /// ejected if `ejectsCard`.
     func finish(_ action: CardAction) {
         guard step == .choosing, !isRetired, let choice else { return }
         let card = choice.card
@@ -749,7 +773,7 @@ final class Importer {
             done()
             nudge()
         case .leave:
-            Self.note("Ejecting \(CardScanner.name(of: card)) without erasing it")
+            Self.note("Done with \(CardScanner.name(of: card)) without erasing it")
             record(currentJob?.eraseStarted == true ? .partlyErased : .left, kept: nil)
             eject(card)
         case .eraseNow:
@@ -942,30 +966,49 @@ final class Importer {
         }
     }
 
+    /// Ends the card's part of the import. It's ejected if `ejectsCard`, unless erasing left shots on
+    /// it, which it's then opened again to show.
     private func eject(_ card: URL, after report: EraseReport? = nil) {
         var news = report.map { "\(Self.outcome(of: $0, on: cardName, startedBefore: currentJob?.eraseStarted == true).title). " } ?? ""
-        #if os(macOS)
-        if (try? card.resourceValues(forKeys: [.isVolumeKey]).isVolume) == true {
+        let keepsShots = report.map { !$0.kept.isEmpty } ?? false
+        var isEjected = false
+        if !keepsShots, ejectsCard() {
             do {
-                try NSWorkspace.shared.unmountAndEjectDevice(at: card)
+                isEjected = try ejectCard(card)
             } catch {
                 Self.problem("Couldn't eject \(CardScanner.name(of: card)): \(error)")
-                step = .failed("The card couldn't be ejected: \(error.localizedDescription)")
+                step = .failed("\(news)\(cardName) couldn't be ejected: \(error.localizedDescription)")
                 return
             }
+        }
+        if isEjected {
             Self.note("Ejected \(CardScanner.name(of: card))")
             news += "\(cardName) is ejected. You can remove it now."
         } else {
-            Self.note("Done with \(CardScanner.name(of: card))")
+            Self.note("Done with \(CardScanner.name(of: card)), which is left in\(keepsShots ? " with shots still on it" : "")")
+            #if os(iOS)
+            news += "You can remove \(cardName) now."
+            #endif
         }
-        #else
-        // iPadOS has no ejecting; the card can simply be pulled out.
-        Self.note("Done with \(CardScanner.name(of: card))")
-        news += "You can remove \(cardName) now."
-        #endif
+        doneCard = DoneCard(card: card, name: cardName, isEjected: isEjected)
         Announcer.say(news, .important)
         done()
     }
+
+    /// Unmounts and ejects `card` if it's a volume of its own; false if it isn't, as with a folder.
+    static func ejectVolume(_ card: URL) throws -> Bool {
+        #if os(macOS)
+        guard (try? card.resourceValues(forKeys: [.isVolumeKey]).isVolume) == true else { return false }
+        try NSWorkspace.shared.unmountAndEjectDevice(at: card)
+        return true
+        #else
+        // iPadOS has no ejecting; the card can simply be pulled out.
+        return false
+        #endif
+    }
+
+    /// Takeup is done with no card now, as one has been opened since.
+    func forgetDoneCard() { doneCard = nil }
 
     /// Closes the card's part of the import; the upload carries on.
     func dismiss() { done() }
@@ -2194,16 +2237,32 @@ final class Importer {
             let report = EraseReport(erasedShots: deletion.erasedShots, kept: verdict.kept + deletion.kept, failed: deletion.failed, interrupted: deletion.interrupted)
             saveErased(job.id, report)
             Self.note("\(job.cardName) after its upload: \(report.erasedShots) shots erased, \(report.kept.count) left on it, \(report.failed.count) files couldn't be deleted\(report.interrupted ? ", and it was removed partway" : "")")
-            erasedCard = ErasedCard(card: erase.card)
-            announce(report, for: job)
+            let isEjected = !report.interrupted && report.failed.isEmpty && report.kept.isEmpty && ejectErased(erase.card, of: job)
+            // What's left is shown while it's still in.
+            if !isEjected { erasedCard = ErasedCard(card: erase.card) }
+            if !report.interrupted { doneCard = DoneCard(card: erase.card, name: job.cardName, isEjected: isEjected) }
+            announce(report, for: job, isEjected: isEjected)
         }
         return problems
     }
 
-    private func announce(_ report: EraseReport, for job: ImportRecord) {
+    /// Ejects a card erased after its upload, if `ejectsCard`. True if it did.
+    private func ejectErased(_ card: URL, of job: ImportRecord) -> Bool {
+        guard ejectsCard() else { return false }
+        do {
+            guard try ejectCard(card) else { return false }
+            Self.note("Ejected \(job.cardName), erased after its upload")
+            return true
+        } catch {
+            Self.problem("Couldn't eject \(job.cardName) after erasing it: \(error)")
+            tell("\(job.cardName) couldn't be ejected", "It was erased, but couldn't be ejected: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func announce(_ report: EraseReport, for job: ImportRecord, isEjected: Bool) {
         #if os(macOS)
-        // It's still to be ejected.
-        let removable: String? = nil
+        let removable: String? = isEjected ? "You can remove it now." : nil
         #else
         let removable: String? = "You can remove \(job.cardName) now."
         #endif
@@ -2213,7 +2272,7 @@ final class Importer {
             tell("\(job.cardName) was only partly erased", "\(report.failed.count) \(report.failed.count == 1 ? "file" : "files") couldn't be deleted from it.", spoken: removable)
         } else {
             let outcome = Self.outcome(of: report, on: job.cardName, startedBefore: jobs.first { $0.id == job.id }?.eraseStarted == true)
-            tell(outcome.title, outcome.detail, onlyWhenAway: report.kept.isEmpty, spoken: removable)
+            tell(outcome.title, isEjected ? "\(outcome.detail) It's ejected." : outcome.detail, onlyWhenAway: report.kept.isEmpty, spoken: removable)
         }
     }
 

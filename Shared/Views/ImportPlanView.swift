@@ -101,7 +101,7 @@ struct ImportPlanView: View {
 
             Spacer(minLength: 20)
 
-            EraseModePicker(destination: plan.destination, allowsNow: !plan.readsCard)
+            EraseModePicker(destination: plan.destination, readsCard: plan.readsCard)
                 .padding(.horizontal, 28)
                 .padding(.bottom, 16)
         }

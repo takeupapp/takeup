@@ -216,12 +216,13 @@ extension ImporterEraseTests {
         #expect(try Data(contentsOf: #require(files.first)) == Bench.bytes(2))
     }
 
-    @Test func importingAsksBeforeErasingACardThatCouldNotAllBeRead() async throws {
+    /// Left or erased, the card isn't done with until the user has seen what's still only on it.
+    @Test(arguments: [EraseMode.now, .never]) func importingAsksAboutACardThatCouldNotAllBeRead(mode: EraseMode) async throws {
         let importer = importer()
         try allow(0, shot(2))
         let session = CardSession(library: NASIndex(), rejects: rejects)
         await session.open(card)
-        importer.start(ImportPlan(session: session), eraseMode: .now, asks: false)
+        importer.start(ImportPlan(session: session), eraseMode: mode, asks: false)
         try await until("the card is copied") { importer.step != .copying }
         #expect(importer.step == .choosing)
         #expect(importer.jobs.first?.unread == [name(2)])

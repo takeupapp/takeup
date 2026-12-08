@@ -98,8 +98,7 @@ struct PhotosImportTests {
             return "asset-1"
         })
         importer.start(plan, eraseMode: .never, asks: false)
-        try await until("the card is copied") { importer.step == .choosing }
-        importer.finish(.leave)
+        try await until("the card is copied") { importer.step == .idle }
         importer.startWorking()
         try await until("the import finishes") { importer.history.first?.isFinished == true }
 
@@ -117,8 +116,7 @@ struct PhotosImportTests {
             throw PhotosLibrary.NotAllowed()
         })
         importer.start(plan, eraseMode: .never, asks: false)
-        try await until("the card is copied") { importer.step == .choosing }
-        importer.finish(.leave)
+        try await until("the card is copied") { importer.step == .idle }
         importer.startWorking()
         try await until("the import finishes") { importer.history.first?.isFinished == true }
 

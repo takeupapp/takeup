@@ -17,7 +17,7 @@ struct ContentView: View {
                 if let visit = SampleShots.visit {
                     NoSampleCardView { Task { await model.open(visit.card) } }
                 } else {
-                    NoCardView(chooseFolder: { choosingFolder = true })
+                    NoCardView(ejected: model.importer.doneCard.flatMap { $0.isEjected ? $0.name : nil }, chooseFolder: { choosingFolder = true })
                 }
             }
             if let item = session.item(session.fullScreenID) {
@@ -175,13 +175,19 @@ struct ContentView: View {
 }
 
 private struct NoCardView: View {
+    /// The card Takeup ejected once it was done with it.
+    let ejected: String?
     let chooseFolder: () -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label("Insert an SD Card", systemImage: "sdcard")
+            if let ejected {
+                Label("\(ejected) is ejected", systemImage: "eject")
+            } else {
+                Label("Insert an SD Card", systemImage: "sdcard")
+            }
         } description: {
-            Text("Takeup opens a camera card as soon as it's inserted.")
+            Text(ejected == nil ? "Takeup opens a camera card as soon as it's inserted." : "You can remove it now. Takeup opens the next card as soon as it's inserted.")
         } actions: {
             Button("Open Folder…", action: chooseFolder)
         }

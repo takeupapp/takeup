@@ -51,14 +51,16 @@ private struct ImportFlow: ViewModifier {
             } message: {
                 Text(model.recoveryError ?? "")
             }
-            .onChange(of: session.card) {
+            .onChange(of: session.card) { _, card in
                 importer.cardAvailable()
+                if let card, importer.doneCard?.card.isSameCard(as: card) == false { importer.forgetDoneCard() }
             }
             .onChange(of: model.canOfferCardChoice) { _, can in
                 if can { model.offerCardChoice() }
             }
             .onChange(of: importer.step) { old, step in
-                if step == .choosing { showsImports = true }
+                // A card that's dealt with once it's copied goes straight past choosing.
+                if step == .choosing || old == .copying && (step == .idle || step == .cleaning) { showsImports = true }
                 model.keepErasing(from: old, to: step)
                 if step == .idle, old != .idle { Task { await model.reopenCardAfterImport() } }
             }
@@ -107,9 +109,9 @@ extension AppModel {
     }
 
     /// The iPad's background task ends while the user is asked about the card, if nothing is left to
-    /// upload, so erasing it, now or once uploaded, needs another.
+    /// upload, so erasing it, now or once uploaded, needs another. Import's go-ahead skips the asking.
     func keepErasing(from old: Importer.Step, to step: Importer.Step) {
-        guard step == .cleaning || (old == .choosing && step == .idle && importer.waitsToErase) else { return }
+        guard step == .cleaning || ((old == .choosing || old == .copying) && step == .idle && importer.waitsToErase) else { return }
         keepRunning("\(importer.pendingJobs.isEmpty ? "Erasing" : "Importing") \(importer.cardName)")
     }
 
