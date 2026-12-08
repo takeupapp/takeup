@@ -272,15 +272,18 @@ struct PadContentView: View {
         guard session.isCardMissing, let source = session.card else { return }
         let name = CardScanner.name(of: source)
         let waited = model.importer.erasesWhenUploaded(source)
+        let isDone = model.importer.doneCard?.card.isSameCard(as: source) == true
         removalMessage = switch model.importer.step {
         case .idle where waited: "It was removed before Takeup could erase it, so it won't be erased. Its import isn't affected."
-        // The import says what became of the card itself.
+        // The import says what became of the card itself, and one it's done with was told to be removed.
         case .copying, .cleaning: ""
+        case .idle where isDone: ""
         case .choosing: "Nothing on it was changed. Put it back in to choose whether to erase it."
         default: "How you sorted it is kept for when you put it back in."
         }
         ActivityLog.note("card", "\(name) was removed (import: \(model.importer.step)), so it's being closed")
         model.importer.cardRemoved(source)
+        if isDone { model.importer.forgetDoneCard() }
         session.close()
         access.release()
         ActivityLog.note("card", "Closed \(name)")

@@ -27,6 +27,7 @@ struct StatusBar: View {
                 }
                 .layoutPriority(-0.5)
                 copyAheadStatus
+                if let card = session.card { cardStatus(card) }
             }
             Spacer()
             if session.source != nil { hint }
@@ -101,6 +102,21 @@ struct StatusBar: View {
                 .help("Copying ahead stops with \(CopyAhead.freeSpaceFloor.formatted(.byteCount(style: .file))) left free on this \(Device.name). Import copies the rest, if there's room.")
         case .idle, .done:
             EmptyView()
+        }
+    }
+
+    /// Whether the card has to stay in, or can come out, once an import is done with it.
+    @ViewBuilder
+    private func cardStatus(_ card: URL) -> some View {
+        let name = CardScanner.name(of: card)
+        if importer.erasesWhenUploaded(card) {
+            Label("Leave \(name) in until it's erased", systemImage: "sdcard")
+        } else if importer.pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }) {
+            Label("Leave \(name) in until it's uploaded", systemImage: "sdcard")
+        } else if importer.step == .idle, let done = importer.doneCard, !done.isEjected, done.card.isSameCard(as: card) {
+            #if os(iOS)
+            Label("You can remove \(name)", systemImage: "checkmark.circle").foregroundStyle(.fern)
+            #endif
         }
     }
 
