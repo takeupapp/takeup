@@ -90,7 +90,7 @@ struct ImportsPanel: View {
     private func menu(for job: ImportRecord, isOpen: Bool) -> some View {
         Button("Show Shots") { if !isOpen { open(job) } }
         #if os(macOS)
-        if let folder = job.folders.first {
+        if let folder = job.folders.first, job.destination?.kind != .photos {
             let destination = job.destination ?? NAS.destination
             let store = NAS.target(for: destination).store
             Button(destination.kind == .smb ? "Show on \(destination.displayName)" : "Show in Finder") {
@@ -295,7 +295,7 @@ private struct HistoryRow: View {
         case nil:
             if job.erasesWhenUploaded { parts.append(erasing ? "Checking and erasing the card" : "Waiting to erase the card") }
         }
-        if let photos = job.photos {
+        if let photos = job.photos, job.destination?.kind != .photos {
             if !photos.failed.isEmpty {
                 parts.append("\(photos.failed.count) not added to Photos")
                 urgent = true

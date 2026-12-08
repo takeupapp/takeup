@@ -12,6 +12,7 @@ final class OnboardingFlow {
             switch kind {
             case .smb: [.welcome, .kind, .server, .signIn, .share, .folder, .layout, .away, .erase, .check]
             case .folder: [.welcome, .kind, .chooseFolder, .layout, .erase, .check]
+            case .photos: [.welcome, .kind, .erase, .check]
             }
         }
     }

@@ -240,6 +240,7 @@ extension CardSession {
             return "Rejects are in the Rejected bin\(until) · Pick any to upload to \(library.destination.phrase)"
         }
         guard past.hiddenShots > 0 else { return past.located.capitalizedFirst }
+        if destination.kind == .photos { return "\(past.located.capitalizedFirst) · \(past.hiddenShots) not shown, as this \(Device.name)'s copies are gone" }
         #if os(macOS)
         return destination.kind == .folder || past.wentToSeveral
             ? "\(past.hiddenShots) not shown, as \(past.hiddenShots == 1 ? "it isn't" : "they aren't") \(past.located) right now"
@@ -256,7 +257,8 @@ extension CardSession {
         let dates = shots.map(\.captureDate)
         guard let first = dates.min(), let last = dates.max() else { return "Shots already \(destination.located) show here, view only" }
         let range = (first..<max(last, first)).formatted(.interval.month(.abbreviated).day())
-        let backedUp = destination.copiesStayHere ? "" : " · already backed up"
+        // Takeup can't look in Photos, so it only knows what it added there itself.
+        let backedUp = destination.kind == .photos ? " · added by Takeup earlier" : destination.copiesStayHere ? "" : " · already backed up"
         return "\(size) · \(range)\(backedUp) · View only: these aren't imported or rejected"
     }
 

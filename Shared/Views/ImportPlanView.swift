@@ -49,16 +49,16 @@ struct ImportPlanView: View {
                     SummaryRow(icon: "arrow.up.circle.fill", tint: .lake,
                                title: uploadsTo,
                                details: [
-                                   plan.destination.layout.summary(example: plan.newestShotDate),
-                                   plan.readsCard ? "Uploaded straight from the card and checked" : "Copied to this \(Device.name) and checked first",
+                                   toPhotos ? (plan.photosIncludesRaw ? "RAW files paired with their JPEG or HEIF" : "Without RAW files") : plan.destination.layout.summary(example: plan.newestShotDate),
+                                   plan.readsCard ? (toPhotos ? "Added straight from the card" : "Uploaded straight from the card and checked") : "Copied to this \(Device.name) and checked first",
                                ])
                     #if TEST_MODE
                     if Sandbox.isTestMode {
                         SummaryRow(icon: "testtube.2", tint: .marigold, title: "Test Mode",
                                    details: [
-                                       "Goes to \(plan.destination.testPlace), and nothing else there is touched",
-                                       keepsTestFiles ? "Kept until you remove the test files" : "Removed again once it's uploaded and checked",
-                                   ] + TestFaults.shared.titles.map { "As set in Settings: \($0.lowercased())" })
+                                       toPhotos ? "Goes to Test Mode's own folder instead of Photos, unless set otherwise in Testing" : "Goes to \(plan.destination.testPlace), and nothing else there is touched",
+                                       toPhotos ? nil : keepsTestFiles ? "Kept until you remove the test files" : "Removed again once it's uploaded and checked",
+                                   ].compactMap(\.self) + TestFaults.shared.titles.map { "As set in Settings: \($0.lowercased())" })
                     }
                     #endif
                 }
@@ -73,7 +73,12 @@ struct ImportPlanView: View {
                 if !plan.skipped.isEmpty {
                     SummaryRow(icon: "checkmark.circle.fill", tint: .fern,
                                title: "\(plan.skipped.count) \(plan.skipped.count == 1 ? "file is" : "files are") already \(plan.destination.located)",
-                               details: ["Skipped, so nothing is stored twice"])
+                               details: [toPhotos ? "Takeup added them before, so they aren't added again" : "Skipped, so nothing is stored twice"])
+                }
+                if !plan.leftOut.isEmpty {
+                    SummaryRow(icon: "sdcard.fill", tint: .marigold,
+                               title: "\(plan.leftOut.count) \(plan.leftOut.count == 1 ? "file stays" : "files stay") on the card",
+                               details: leftOutDetails)
                 }
                 if plan.rejectedShots > 0 {
                     SummaryRow(icon: "xmark.bin.fill", tint: .secondary,
@@ -82,7 +87,7 @@ struct ImportPlanView: View {
                 }
                 if plan.readsCard, plan.hasRoomOnMac, plan.shots > 0 {
                     SummaryRow(icon: "sdcard.fill", tint: .marigold,
-                               title: "Keep the card in until it's uploaded",
+                               title: toPhotos ? "Keep the card in until its shots are added" : "Keep the card in until it's uploaded",
                                details: cardReadingDetails)
                 }
                 if !plan.hasRoomOnMac {
@@ -126,8 +131,11 @@ struct ImportPlanView: View {
         .background(.bar)
     }
 
+    private var toPhotos: Bool { plan.destination.kind == .photos }
+
     private var uploadsTo: String {
         let destination = plan.destination
+        if toPhotos { return "Adds each shot to Photos as one photo or video" }
         guard destination.kind == .smb else { return "Copies to \(destination.folder?.place ?? destination.phrase)" }
         return destination.importFolder.isEmpty ? "Uploads to the “\(destination.smb.share(testMode: Sandbox.isTestMode))” share" : "Uploads to the “\(destination.importFolder)” folder"
     }
@@ -140,6 +148,9 @@ struct ImportPlanView: View {
 
     private var photosDetails: [String] {
         var details: [String] = []
+        if plan.photosTakesEvery {
+            details.append("Every keeper, as set in Settings → Photos")
+        }
         if !plan.photosShots.isEmpty {
             details.append("Once \(plan.photosShots.count == 1 ? "it's" : "they're") \(plan.destination.located)\(plan.photosIncludesRaw ? ", with RAW files paired" : "")")
         }
@@ -151,6 +162,22 @@ struct ImportPlanView: View {
         if plan.photosSkipped > 0 {
             details.append("\(plan.photosSkipped) marked \(plan.photosSkipped == 1 ? "shot is" : "shots are") already \(plan.destination.located), so \(plan.photosSkipped == 1 ? "isn't" : "aren't") added")
         }
+        return details
+    }
+
+    private var leftOutDetails: [String] {
+        let files = plan.leftOut
+        var details: [String] = []
+        if !plan.photosIncludesRaw, files.contains(where: { CardScanner.rawExtensions.contains($0.ext) }) {
+            details.append("RAW files, as Include RAW Files is off in Settings → Photos")
+        }
+        if files.contains(where: { CardScanner.isSideFile($0.ext) }) {
+            details.append("Edits, voice memos and clips' extras, which Photos doesn't take")
+        }
+        if plan.skipped.contains(where: { skipped in files.contains { $0.shotPath == skipped.shotPath } }) {
+            details.append("The rest of shots already partly in Photos")
+        }
+        details.append("Their shots stay on the card when it's erased, as these files have no copy anywhere else")
         return details
     }
 
@@ -168,6 +195,12 @@ struct ImportPlanView: View {
     private var cardReadingDetails: [String] {
         let required = plan.macBytesRequired.formatted(.byteCount(style: .file))
         let free = (plan.macFreeBytes ?? 0).formatted(.byteCount(style: .file))
+        if toPhotos {
+            return [
+                "This \(Device.name) has \(free) free, not the \(required) it takes to copy the import here first, so shots are added to Photos straight from the card.",
+                "Leave the card in until they're all added. If it's removed, adding waits until it's back. The card isn't erased, as Takeup can't check what it adds to Photos without copies of its own.",
+            ]
+        }
         return [
             "This \(Device.name) has \(free) free, not the \(required) it takes to copy the import here first, so shots are uploaded straight from the card.",
             "Leave the card in until uploading finishes. If it's removed, uploading waits until it's back. The card can only be erased once its shots are uploaded and checked.",

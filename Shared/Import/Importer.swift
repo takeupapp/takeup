@@ -418,7 +418,10 @@ final class Importer {
                     try await readsCard ? fingerprint(plan, from: card) : stage(plan, from: card)
                 }
                 let confirmed = await Concurrently.value(of: precheck, within: Self.checkPatience) ?? [:]
-                shotsStaying = Self.staying(plan.cardShots, needing: plan.filesToConfirm, confirmed: confirmed)
+                // Nothing in Photos can be confirmed, and what an import to Photos leaves out has no copy.
+                let leftOut = plan.leftOut.map { NASCheck.Request(file: $0, candidates: []) }
+                shotsStaying = Self.staying(plan.cardShots, needing: plan.filesToConfirm + leftOut,
+                                            confirmed: target(plan.destination).store.canReadBack ? confirmed : [:])
                 choice?.basis = Self.basis(of: plan, on: card, imported: record)
                 noteUnread(record.unread ?? [], of: plan, on: card)
                 importedShots = record.shots
@@ -1164,7 +1167,8 @@ final class Importer {
         shotsOnCard = shots.count
         importedShots = job.shots
         rejectedShots = shots.count { $0.contains { basis[$0.url] == .rejected } }
-        shotsStaying = Self.staying(shots, needing: needing.filter { $0.candidates.isEmpty }, confirmed: [:])
+        let confirms = target(current).store.canReadBack
+        shotsStaying = Self.staying(shots, needing: needing.filter { $0.candidates.isEmpty || !confirms }, confirmed: [:])
         currentJobID = job.id
         Self.note("Asking again what happens to \(name), as its import (\(job.id)) ended before that was decided; \(needing.count) files rely on the NAS")
         step = .choosing
@@ -1359,7 +1363,11 @@ final class Importer {
                         guard isHeaded(id, to: job.destination) else { continue }
                         Self.note("Uploading \(job.entries.filter { $0.state == .staged }.count) files from \(job.cardName) (\(job.id)) to \(target.key)")
                         set(.uploading(job.id))
-                        try await send(job.id, to: target)
+                        if target.store is PhotosStore {
+                            try await addToLibrary(job.id, at: target)
+                        } else {
+                            try await send(job.id, to: target)
+                        }
                     } else if !job.isCardPresent {
                         // Only adding to Photos is left, from the card.
                         throw CardNeeded(cardName: job.cardName)
@@ -1428,10 +1436,11 @@ final class Importer {
         var errorDescription: String? { "This import can't be sent there anymore." }
     }
 
-    /// The destination in use, when `job` is headed elsewhere and has files that aren't there yet.
+    /// The destination in use, when `job` is headed elsewhere and has files that aren't there yet. Not
+    /// Photos, as what goes there was chosen when the import was copied.
     func alternative(for job: ImportRecord) -> Destination? {
         guard !SampleShots.isOn, !isRetired, job.hasStaged, job.id != currentJobID,
-              destinationInUse.isConfigured, let destination = job.destination,
+              destinationInUse.isConfigured, destinationInUse.kind != .photos, let destination = job.destination,
               target(destination).key != target(destinationInUse).key
         else { return nil }
         return destinationInUse
@@ -1871,6 +1880,73 @@ final class Importer {
         throw UploadProblem.FilesFailed(
             files: failed.map { job.entries[$0.index].originalName }, destination: target.destination,
             reason: await UploadProblem.classify(first.error, at: target)
+        )
+    }
+
+    /// A shot of an import to Photos whose files aren't what its asset would be made of.
+    struct NotTaken: NeedsUser {
+        let name: String
+        var errorDescription: String? { "Photos doesn't take \(name) as it was imported." }
+    }
+
+    /// Adds each shot of an import headed for Photos as one asset, from the copies here or the card.
+    /// Its files count as there once Photos has taken it, which is all that can be known, as Takeup
+    /// can't read the library back. A shot that fails is tried again later; the rest go on. Stops when
+    /// the import is sent elsewhere, once the shot in hand is added or has failed.
+    private func addToLibrary(_ id: ImportRecord.ID, at target: NAS.Target) async throws {
+        guard let job = jobs.first(where: { $0.id == id }) else { return }
+        if !job.isCardPresent { throw CardNeeded(cardName: job.cardName) }
+        let shots = Dictionary(grouping: job.entries.indices) { job.entries[$0].shot }
+        var failed: [(names: [String], error: any Error)] = []
+        for (shot, indices) in shots.sorted(by: { $0.key < $1.key }) {
+            guard isHeaded(id, to: job.destination), let current = jobs.first(where: { $0.id == id }) else { return }
+            let staged = indices.filter { current.entries[$0].state == .staged && current.entries[$0].sentTo == nil }
+            guard !staged.isEmpty else { continue }
+            let name = (shot as NSString).lastPathComponent
+            let files = staged.map { (name: current.entries[$0].originalName, url: current.sourceURL(of: current.entries[$0])) }
+            // The plan imported only what goes into the asset, RAW files included only when chosen then.
+            guard let asset = PhotosAsset(files: files, includesRaw: true), asset.resources.count == files.count else {
+                Self.problem("Not added to Photos, as its files aren't what Photos takes: \(name) (\(files.map(\.name).joined(separator: " + ")))")
+                failed.append((files.map(\.name), NotTaken(name: name)))
+                continue
+            }
+            let added: String
+            do {
+                added = try await ActivityLog.timed("upload", "Adding \(name) to Photos", expected: .seconds(60)) {
+                    try await self.addToPhotos(asset)
+                }
+            } catch let refusal as PhotosLibrary.NotAllowed {
+                throw refusal
+            } catch {
+                if !job.isCardPresent { throw CardNeeded(cardName: job.cardName) }
+                Self.problem("Couldn't add \(name) to Photos: \(error)")
+                failed.append((files.map(\.name), error))
+                continue
+            }
+            Self.note("Added to Photos: \(name) (\(files.map(\.name).joined(separator: " + ")))")
+            do {
+                try update(id) { record in
+                    for index in staged {
+                        record.entries[index].state = .uploaded
+                        if record.destination != job.destination {
+                            // The rest was sent elsewhere meanwhile.
+                            record.entries[index].folder = current.entries[index].folder
+                            record.entries[index].sentTo = record.earlierDestinations?.lastIndex { $0 == job.destination }
+                        }
+                    }
+                    var photos = record.photos ?? PhotosRequest(waiting: [], includesRaw: true)
+                    photos.settle(shot, added: added)
+                    record.photos = photos
+                }
+            } catch {
+                // Saved again later. After quitting before then, it would be added again.
+                Self.problem("Couldn't save that \(name) was added to Photos: \(error)")
+            }
+        }
+        guard let first = failed.first else { return }
+        throw UploadProblem.FilesFailed(
+            files: failed.flatMap(\.names), destination: target.destination,
+            reason: UploadProblem.classify(first.error, at: target.destination)
         )
     }
 

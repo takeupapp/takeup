@@ -37,7 +37,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Takeup adds the shots you choose to your Photos library once they're imported.</string>
+	<string>Takeup adds your shots to your Photos library when you import to Photos or choose to add them.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>

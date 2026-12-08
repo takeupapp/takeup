@@ -8,6 +8,7 @@ nonisolated extension Destination {
         return switch kind {
         case .smb: "NAS"
         case .folder: folder?.name ?? "Folder"
+        case .photos: "Photos"
         }
     }
 
@@ -17,6 +18,7 @@ nonisolated extension Destination {
         return switch kind {
         case .smb: "the NAS"
         case .folder: folder?.phrase ?? "the folder"
+        case .photos: "Photos"
         }
     }
 
@@ -33,20 +35,34 @@ nonisolated extension Destination {
         switch kind {
         case .smb: "on"
         case .folder: folder?.named == .drive ? "on" : "in"
+        case .photos: "in"
         }
     }
 
-    /// "Uploading to the NAS" or "Copying to Dropbox": into a folder is all Takeup puts a file, and
-    /// a cloud service's upload is still to come.
+    /// "Uploading to the NAS", "Copying to Dropbox" or "Adding to Photos": into a folder is all Takeup
+    /// puts a file, and a cloud service's upload is still to come.
     var sending: String { "\(sendingVerb) to \(phrase)" }
-    var sendingVerb: String { kind == .smb ? "Uploading" : "Copying" }
-    var sent: String { "\(kind == .smb ? "Uploaded" : "Copied") to \(phrase)" }
+    var sendingVerb: String {
+        switch kind {
+        case .smb: "Uploading"
+        case .folder: "Copying"
+        case .photos: "Adding"
+        }
+    }
+    var sent: String {
+        switch kind {
+        case .smb: "Uploaded to \(phrase)"
+        case .folder: "Copied to \(phrase)"
+        case .photos: "Added to \(phrase)"
+        }
+    }
 
     /// The cloud service whose app does the uploading from here on.
     var cloudService: CloudService? { kind == .folder ? folder?.service : nil }
 
-    /// Copies there are on this device, or only known to be; see `NASStore.copiesStayHere`.
-    var copiesStayHere: Bool { kind == .folder && folder?.copiesStayHere == true }
+    /// Copies there are on this device, or only known to be; see `NASStore.copiesStayHere`. Whether
+    /// iCloud Photos has sent on what was added to Photos can't be told.
+    var copiesStayHere: Bool { kind == .photos || kind == .folder && folder?.copiesStayHere == true }
 
     /// How a synced folder gets anywhere else, e.g. " (through the Dropbox app)"; empty for others.
     var throughNote: String { cloudService.map { " (through \($0.uploader))" } ?? "" }
@@ -70,12 +86,15 @@ nonisolated extension Destination {
             return address.isEmpty ? phrase : "\(phrase) at \(address)"
         case .folder:
             return place.isEmpty || place == phrase ? phrase : "\(phrase) (\(place))"
+        case .photos:
+            return phrase
         }
     }
 
     // MARK: When uploading stops
 
     var waitingMessage: String {
+        if kind == .photos { return "Waiting for Photos. Adding carries on once it's ready." }
         guard kind == .folder else { return "Waiting for \(phrase). Uploading carries on once it's reachable." }
         return switch folder?.storage {
         case .drive: "Waiting for \(phrase). Plug it in and uploading carries on. If it's plugged in already, choose its folder again in Settings, then send the import there from Imports."
@@ -85,14 +104,15 @@ nonisolated extension Destination {
     }
 
     var damagedMessage: String {
-        kind == .smb
+        if kind == .photos { return "Some shots keep failing to be added to Photos. Takeup will keep trying." }
+        return kind == .smb
             ? "Files keep arriving damaged \(located). Check its disks and the network cable; uploading will keep trying."
             : "Files keep arriving damaged \(located). Check the drive and its cable; uploading will keep trying."
     }
 
     var fullMessage: String {
         switch folder?.storage {
-        case .device? where kind == .folder, .cloud? where kind == .folder:
+        case _ where kind == .photos, .device? where kind == .folder, .cloud? where kind == .folder:
             "There's no room left for \(phrase). Free up space on this \(Device.name) and uploading will carry on."
         default:
             "\(sentenceStart) is full. Free up space on it and uploading will carry on."
@@ -103,6 +123,7 @@ nonisolated extension Destination {
         switch kind {
         case .smb: "Takeup isn't allowed to write to \(importFolder.isEmpty ? phrase : "the \(importFolder) folder \(located)"). Check the share's permissions."
         case .folder: "Takeup can't write to \(phrase). Check that it isn't locked or read-only, and that you're allowed to change it."
+        case .photos: PhotosLibrary.NotAllowed().localizedDescription
         }
     }
 }
@@ -113,7 +134,8 @@ nonisolated extension String {
 
 nonisolated extension Destination {
     var symbol: String {
-        switch folder?.storage {
+        if kind == .photos { return "photo.on.rectangle" }
+        return switch folder?.storage {
         case .cloud? where kind == .folder: "cloud"
         case .drive? where kind == .folder: "externaldrive"
         case _ where kind == .folder: "folder"
@@ -151,6 +173,9 @@ nonisolated extension EraseMode {
                 : destination.copiesStayHere ? "once your shots are somewhere besides this \(Device.name) too"
                 : "once you've seen your shots \(destination.located)"
             return "Every shot stays on the card. Erase it in the camera \(seen)."
+        case .afterUpload where destination.kind == .photos:
+            // Takeup can't read Photos back, so what's checked is its own copy of each shot.
+            return "Shots are erased from the card once they're added to Photos, and the copies Takeup made on this \(Device.name) are checked against the card. Leave the card in until then; a card removed sooner isn't erased. \(destination.onlyHereNote)"
         case .afterUpload:
             let begins = "Shots are erased from the card once they're \(destination.copiesStayHere ? "copied" : "uploaded") and checked \(destination.located). Leave the card in until then; a card removed sooner isn't erased."
             return destination.copiesStayHere ? "\(begins) \(destination.onlyHereNote)" : begins
@@ -165,8 +190,16 @@ nonisolated extension EraseMode {
 }
 
 nonisolated extension Destination {
+    /// What's true of Photos as the destination, said wherever it's chosen.
+    static var photosNote: String {
+        "Each shot is added as one photo or video, with its RAW file paired if you choose that in Settings → Photos. Takeup can only add to Photos, not see what's there, so it only knows the shots it added itself."
+    }
+
     /// What erasing a card would leave, when the destination's copies are on this device.
     var onlyHereNote: String {
+        if kind == .photos {
+            return "The only copy is then in Photos on this \(Device.name) until iCloud Photos has sent it, if it's on, and Takeup can't tell when that is."
+        }
         if let service = cloudService {
             return "The only copy is then on this \(Device.name) until \(service.uploader) has sent it, and Takeup can't tell when that is."
         }

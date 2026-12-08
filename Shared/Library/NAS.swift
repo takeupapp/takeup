@@ -82,7 +82,8 @@ nonisolated enum NAS {
 
     private static func inTestMode(_ store: any NASStore, _ destination: Destination, testMode: Bool) -> any NASStore {
         #if TEST_MODE
-        guard testMode else { return store }
+        // Test Mode's imports go to its own stand-in for Photos (`TestPhotos`) instead.
+        guard testMode, !(store is PhotosStore) else { return store }
         // What can't be cleaned up after isn't written to.
         guard let store = store as? any TestFilesStore else { return UnsetNAS() }
         return TestStore(store, for: destination)
@@ -101,6 +102,7 @@ nonisolated enum NAS {
             guard let place = destination.folder else { return UnsetNAS() }
             return FolderStore(place: place)
         }
+        if destination.kind == .photos { return PhotosStore(testMode: testMode) }
         let settings = destination.smb
         let share = settings.share(testMode: testMode)
         guard !share.trimmingCharacters(in: .whitespaces).isEmpty else { return UnsetNAS() }

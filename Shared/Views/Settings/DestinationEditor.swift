@@ -44,15 +44,16 @@ final class DestinationEditor {
         #if TEST_MODE
         candidate.testsVisibly = destinations.current.testsVisibly
         #endif
-        if draft.kind == .folder {
+        if draft.kind != .smb {
             // Kept for switching back, less anything half typed.
             candidate.smb = destinations.current.smb
+            if draft.kind == .photos { candidate.folder = destinations.current.folder }
             return candidate.trimmed
         }
         candidate.folder = destinations.current.folder
         let current = destinations.current.smb
         var network = current
-        if destinations.current.kind == .folder, let offered, draft.trimmed.isSameServer(as: Destination(smb: offered)) { network = offered }
+        if destinations.current.kind != .smb, let offered, draft.trimmed.isSameServer(as: Destination(smb: offered)) { network = offered }
         candidate.smb.homeNetwork = network.homeNetwork
         candidate.smb.awayAddress = network.awayAddress
         candidate.smb.testShare = current.testShare
@@ -69,14 +70,14 @@ final class DestinationEditor {
 
     private var typedPassword: String { draft.kind == .smb ? password : "" }
 
-    /// Switches between a NAS and a folder, each called by its own name.
+    /// Switches between a NAS, a folder and Photos, each called by its own name.
     func choose(_ kind: Destination.Kind) {
         guard kind != draft.kind else { return }
         offered = nil
         draft.kind = kind
         draft.name = kind == destinations.current.kind ? destinations.current.name : ""
-        // Coming back from a folder, this device's own NAS may have been left behind by the others'.
-        guard kind == .smb, destinations.current.kind == .folder, let sync, sync.isOn, let shared = sync.shared, let nas = shared.nas else { return }
+        // Coming back from a folder or Photos, this device's own NAS may have been left behind by the others'.
+        guard kind == .smb, destinations.current.kind != .smb, let sync, sync.isOn, let shared = sync.shared, let nas = shared.nas else { return }
         let own = draft
         draft = draft.adopting(nas)
         // This device may know how to reach it where the others don't.

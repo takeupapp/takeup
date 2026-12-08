@@ -8,7 +8,7 @@ struct CheckStep: View {
     var body: some View {
         OnboardingPage(
             title: "Check",
-            message: "Takeup makes sure it can \(flow.draft.kind == .smb ? "reach" : "open") \(flow.draft.trimmed.place.isEmpty ? "the share" : flow.draft.trimmed.place), and writes and deletes a small hidden file there.",
+            message: message,
             action: flow.check.isRunning ? "Checking…" : flow.isChecked ? "Start Using Takeup" : flow.check.hasRun ? "Check Again" : "Check",
             canContinue: flow.check.hasRun || flow.canCheck,
             isWorking: flow.check.isRunning,
@@ -47,5 +47,11 @@ struct CheckStep: View {
         }
         .announces(flow.refusal)
         .task { if !flow.isChecked, flow.canCheck { await flow.runCheck() } }
+    }
+
+    private var message: String {
+        let draft = flow.draft.trimmed
+        if draft.kind == .photos { return "Takeup asks to add to Photos. It never asks to see what's there." }
+        return "Takeup makes sure it can \(draft.kind == .smb ? "reach" : "open") \(draft.place.isEmpty ? "the share" : draft.place), and writes and deletes a small hidden file there."
     }
 }

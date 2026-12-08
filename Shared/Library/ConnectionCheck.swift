@@ -9,12 +9,13 @@ import Observation
 @Observable
 final class ConnectionCheck {
     enum Step: Identifiable, Sendable {
-        case reach, signIn, openFolder, write, space
+        case reach, signIn, openFolder, write, space, allowPhotos
 
         static func steps(for kind: Destination.Kind) -> [Step] {
             switch kind {
             case .smb: [.reach, .signIn, .openFolder, .write]
             case .folder: [.openFolder, .write, .space]
+            case .photos: [.allowPhotos]
             }
         }
 
@@ -27,6 +28,7 @@ final class ConnectionCheck {
             case .openFolder: "Open the folder"
             case .write: "Write a test file"
             case .space: "Check for space"
+            case .allowPhotos: "Allow adding to Photos"
             }
         }
     }
