@@ -7,15 +7,8 @@ final class VolumeWatcher {
     /// Camera cards this mode leaves alone: test cards outside Test Mode, real ones inside it.
     /// Always empty without `TEST_MODE`.
     private(set) var otherModeCards: [URL] = []
-    /// A card inserted while the app is running, so the window can switch to it. Each insertion
-    /// is distinct: the same card inserted again has the same URL, which alone wouldn't register
-    /// as a change.
-    struct Insertion: Equatable {
-        let id = UUID()
-        let card: URL
-    }
-
-    private(set) var lastInserted: Insertion?
+    /// Told of each camera card inserted while the app is running, with or without a window.
+    @ObservationIgnored var onInsert: (URL) -> Void = { _ in }
     /// Counts volumes mounted, unmounted and renamed, cards or not, as the NAS's share is one too.
     private(set) var mountChanges = 0
 
@@ -34,7 +27,7 @@ final class VolumeWatcher {
                 if let url { self?.renames.mounted(url) }
                 self?.refresh()
                 self?.mountChanges += 1
-                if let url, self?.cards.contains(where: { $0.isSameCard(as: url) }) == true { self?.lastInserted = Insertion(card: url) }
+                if let url, let self, self.cards.contains(where: { $0.isSameCard(as: url) }) { self.onInsert(url) }
             }
         })
         observers.append(center.addObserver(forName: NSWorkspace.didRenameVolumeNotification, object: nil, queue: .main) { [weak self] note in

@@ -1,18 +1,80 @@
 import AppKit
 
-/// Keeps the app running while there's uploading to do, whether or not its window is open.
+/// Keeps the app running while there's uploading to do, whether or not its window is open, and
+/// while it waits for cards (`CardWaiting`).
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var host = AppHost { [weak self] model in
         model.importer.onIdle = { self?.quitIfWindowless() }
     }
     private(set) lazy var undo = EditUndo(session: { [host] in host.model.session })
+    let volumes = VolumeWatcher()
+    let arrivals = CardArrivals()
+    let mainWindow = MainWindow()
     private var importer: Importer { host.model.importer }
+    private var waiting: CardWaiting { .shared }
+
+    /// Read once, as it decides whether SwiftUI opens the window at launch; see `openWindowAtLaunch`.
+    static let waitedForCardsAtLaunch = CardWaiting.shared.isOn
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ErrorReporting.start()
         ActivityLog.noteLaunch()
         Diagnostics.shared.start()
         importer.startWorking()
+        volumes.onInsert = { [weak self] in self?.cardInserted($0) }
+        openWindowAtLaunch()
+    }
+
+    /// While Takeup waits for cards, SwiftUI leaves the window closed at launch and it's opened
+    /// here, unless Takeup was opened at login with no card in.
+    private func openWindowAtLaunch() {
+        guard Self.waitedForCardsAtLaunch else { return }
+        if CardWaiting.startsWindowless(isOn: true, launchedAtLogin: CardWaiting.launchedAtLogin(), hasCard: !volumes.cards.isEmpty) {
+            ActivityLog.note("app", "Opened at login to wait for cards")
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            mainWindow.show()
+        }
+    }
+
+    /// Opened again, as from Finder, while no window is open.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows, mainWindow.canOpen { mainWindow.show() }
+        return true
+    }
+
+    /// It may have been turned off in System Settings meanwhile.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        waiting.refresh()
+    }
+
+    private func cardInserted(_ card: URL) {
+        waiting.refresh()
+        let model = host.model
+        let state = CardArrivals.State(isWindowOpen: mainWindow.isOpen, isImporting: model.isImporting, waitsForCards: waiting.isOn)
+        let response = arrivals.arrived(card, state)
+        let name = CardScanner.name(of: card)
+        switch response {
+        case .open where mainWindow.isOpen:
+            mainWindow.bringForward()
+            Task { await model.open(card) }
+        case .open:
+            mainWindow.bringForward()
+        case .wait:
+            ActivityLog.note("card", "\(name) was inserted while importing, so it opens once the import is done with")
+            Announcer.say("\(name) opens once this import is done.")
+            if !mainWindow.isOpen { mainWindow.bringForward() }
+        case .ignore:
+            break
+        }
+    }
+
+    /// Opens the card that came while importing or with the window closed, unless it's open already.
+    func openWaitingCard() {
+        let model = host.model
+        guard let card = arrivals.takeWaiting(isImporting: model.isImporting, cards: volumes.cards),
+              model.session.source?.isSameCard(as: card) != true else { return }
+        Task { await model.open(card) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -20,7 +82,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !importer.hasUnsentWork && !importer.hasUnsaved && !importer.hasTestFilesToRemove
+        if waiting.isOn {
+            // In the menu bar alone, out of the Dock and the app switcher.
+            NSApp.setActivationPolicy(.accessory)
+            return false
+        }
+        return !importer.hasUnsentWork && !importer.hasUnsaved && !importer.hasTestFilesToRemove
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -61,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Once everything is done, an app whose window was closed has nothing left to do.
     private func quitIfWindowless() {
-        guard importer.canQuitUnasked, !Self.hasWindow(NSApp.windows, isHidden: NSApp.isHidden) else { return }
+        guard importer.canQuitUnasked, !waiting.isOn, !Self.hasWindow(NSApp.windows, isHidden: NSApp.isHidden) else { return }
         NSApp.terminate(nil)
     }
 

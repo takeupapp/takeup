@@ -3,7 +3,6 @@ import SwiftUI
 
 @main
 struct TakeupApp: App {
-    @State private var volumes = VolumeWatcher()
     /// Owns the window's model, as uploading carries on with the window closed.
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     private let updaterController = Updates.makeController()
@@ -11,13 +10,15 @@ struct TakeupApp: App {
     private var model: AppModel { delegate.host.model }
 
     var body: some Scene {
-        Window("Takeup", id: "main") {
-            HostedView(host: delegate.host) { ContentView(model: $0, volumes: volumes) }
+        Window("Takeup", id: MainWindow.id) {
+            HostedView(host: delegate.host) { ContentView(model: $0, volumes: delegate.volumes, arrivals: delegate.arrivals, mainWindow: delegate.mainWindow, openWaitingCard: delegate.openWaitingCard) }
                 .frame(minWidth: 720, minHeight: 520)
                 .undoesCard(with: delegate.undo)
         }
         .defaultSize(width: 1180, height: 820)
         .windowToolbarStyle(.unified(showsTitle: false))
+        // The app delegate opens it, or not, once it knows whether Takeup was opened at login.
+        .defaultLaunchBehavior(AppDelegate.waitedForCardsAtLaunch ? .suppressed : .automatic)
         .commands {
             if let updaterController {
                 CommandGroup(after: .appInfo) {
@@ -27,12 +28,11 @@ struct TakeupApp: App {
             UndoCommands(undo: delegate.undo)
         }
 
-        MenuBarExtra(isInserted: .constant(model.importer.showsInMenuBar)) {
-            UploadsMenu(importer: model.importer)
+        MenuBarExtra(isInserted: .constant(model.importer.showsInMenuBar || CardWaiting.shared.isOn)) {
+            UploadsMenu(importer: model.importer, waitsForCards: CardWaiting.shared.isOn)
                 .defaultAppStorage(Sandbox.defaults)
         } label: {
-            Label("Takeup Uploads", systemImage: model.importer.menuBarSymbol)
-                .accessibilityLabel("Takeup, \(model.importer.headline)")
+            MenuBarLabel(importer: model.importer, mainWindow: delegate.mainWindow)
         }
         .menuBarExtraStyle(.window)
 
