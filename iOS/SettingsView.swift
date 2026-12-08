@@ -10,12 +10,20 @@ struct SettingsView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage(EraseMode.key) private var eraseMode = EraseMode.default
     @AppStorage(PhotosOption.key) private var addsToPhotos = false
+    @AppStorage(PhotosOption.everyKey) private var addsEveryKeeper = false
+    @AppStorage(PhotosOption.rawKey) private var includesRaw = false
     #if TEST_MODE
     @AppStorage(Sandbox.testModeKey) private var testMode = false
     #endif
 
     private var destinations: Destinations { model.destinations }
     private var destination: Destination { destinations.current }
+
+    private var photosSummary: String {
+        if destination.kind == .photos { return includesRaw ? "With RAW Files" : "Without RAW Files" }
+        guard addsToPhotos else { return "Off" }
+        return addsEveryKeeper ? "Every Keeper" : "Marked Shots"
+    }
 
     var body: some View {
         NavigationStack {
@@ -57,10 +65,10 @@ struct SettingsView: View {
                     }
                     if PhotosOption.isAvailable {
                         NavigationLink {
-                            Form { PhotosSection() }
+                            Form { PhotosSection(destination: destination) }
                                 .navigationTitle("Photos")
                         } label: {
-                            row("Photos", systemImage: "photo.on.rectangle", detail: addsToPhotos ? "On" : "Off") { EmptyView() }
+                            row("Photos", systemImage: "photo.on.rectangle", detail: photosSummary) { EmptyView() }
                         }
                     }
                 }

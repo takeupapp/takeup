@@ -32,15 +32,16 @@ struct DestinationSettings: View {
                     Picker("Imports go to", selection: Binding(get: { editor.draft.kind }, set: { editor.choose($0) })) {
                         Text("A NAS").tag(Destination.Kind.smb)
                         Text("A folder").tag(Destination.Kind.folder)
+                        Text("Photos").tag(Destination.Kind.photos)
                     }
                 }
                 .disabled(blockedReason != nil || editor.check.isRunning)
-                if !isFolder, sync.isAvailable {
+                if isNAS, sync.isAvailable {
                     SharedNASSection(sync: sync)
                         .disabled(blockedReason != nil || editor.check.isRunning)
                 }
                 #if TEST_MODE
-                if !isFolder, Sandbox.isTestMode {
+                if isNAS, Sandbox.isTestMode {
                     Section {
                         Toggle("Same on all my devices", isOn: .constant(false))
                     } footer: {
@@ -49,24 +50,34 @@ struct DestinationSettings: View {
                     .disabled(true)
                 }
                 #endif
-                Section {
-                    SettingsField("Name", text: $editor.draft.name, prompt: isFolder ? editor.draft.folder?.name ?? "Optional" : "NAS")
-                        .onSubmit { applyName() }
-                    if isFolder {
-                        FolderFields(folder: $editor.draft.folder, openCard: editor.destinations.openCard)
-                    } else {
-                        ServerFields(settings: $editor.draft.smb, password: $editor.password, shareNote: shareNote)
+                if isPhotos {
+                    Section {
+                        Label("The Photos library on this \(Device.name)", systemImage: "photo.on.rectangle")
+                    } header: {
+                        Text("Photos")
+                    } footer: {
+                        Text(Destination.photosNote)
                     }
-                } header: {
-                    Text(isFolder ? "Folder" : "NAS")
-                } footer: {
-                    if isFolder {
-                        Text(editor.draft.folder?.note ?? "Choose a folder on an external drive, or in the folder your Dropbox, Google Drive, OneDrive or iCloud Drive app keeps.")
-                    } else {
-                        Text("Changes here are used once Connect checks that Takeup can reach the folder and write to it.")
+                } else {
+                    Section {
+                        SettingsField("Name", text: $editor.draft.name, prompt: isFolder ? editor.draft.folder?.name ?? "Optional" : "NAS")
+                            .onSubmit { applyName() }
+                        if isFolder {
+                            FolderFields(folder: $editor.draft.folder, openCard: editor.destinations.openCard)
+                        } else {
+                            ServerFields(settings: $editor.draft.smb, password: $editor.password, shareNote: shareNote)
+                        }
+                    } header: {
+                        Text(isFolder ? "Folder" : "NAS")
+                    } footer: {
+                        if isFolder {
+                            Text(editor.draft.folder?.note ?? "Choose a folder on an external drive, or in the folder your Dropbox, Google Drive, OneDrive or iCloud Drive app keeps.")
+                        } else {
+                            Text("Changes here are used once Connect checks that Takeup can reach the folder and write to it.")
+                        }
                     }
+                    .disabled(blockedReason != nil || editor.check.isRunning)
                 }
-                .disabled(blockedReason != nil || editor.check.isRunning)
                 Section {
                     Button {
                         Task { await editor.connect() }
@@ -88,23 +99,25 @@ struct DestinationSettings: View {
                         Text(refusal).font(.callout).foregroundStyle(.red)
                     }
                 } header: {
-                    Text(isFolder ? "Check" : "Connection")
+                    Text(isNAS ? "Connection" : "Check")
                 } footer: {
                     if editor.needsConnect, !editor.check.isRunning, editor.destinations.current.isConfigured {
                         Text("Until then, imports go to \(editor.destinations.current.summary).")
                     }
                 }
-                Section {
-                    LayoutPicker(
-                        layout: Binding(get: { editor.draft.layout }, set: { layout in editor.applyAtOnce { $0.layout = layout } }),
-                        folder: editor.draft.trimmed.place
-                    )
-                } header: {
-                    Text("Folder Layout")
-                } footer: {
-                    Text("Changing the layout files new imports differently. Shots already in the import folder stay where they are and are still recognized.")
+                if !isPhotos {
+                    Section {
+                        LayoutPicker(
+                            layout: Binding(get: { editor.draft.layout }, set: { layout in editor.applyAtOnce { $0.layout = layout } }),
+                            folder: editor.draft.trimmed.place
+                        )
+                    } header: {
+                        Text("Folder Layout")
+                    } footer: {
+                        Text("Changing the layout files new imports differently. Shots already in the import folder stay where they are and are still recognized.")
+                    }
+                    .disabled(blockedReason != nil || editor.check.isRunning)
                 }
-                .disabled(blockedReason != nil || editor.check.isRunning)
             }
             .formStyle(.grouped)
             // The steps run below the fields, out of sight on a short sheet.
@@ -133,8 +146,11 @@ struct DestinationSettings: View {
     }
 
     private var isFolder: Bool { editor.draft.kind == .folder }
+    private var isPhotos: Bool { editor.draft.kind == .photos }
+    private var isNAS: Bool { editor.draft.kind == .smb }
 
     private var action: String {
+        if isPhotos { return editor.needsConnect ? "Use Photos" : "Check Access" }
         if isFolder { return editor.needsConnect ? "Use This Folder" : "Check Folder" }
         return editor.needsConnect ? "Connect" : "Check Connection"
     }

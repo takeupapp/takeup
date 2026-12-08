@@ -43,7 +43,7 @@
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>Takeup copies your photos to the folder you choose and checks which ones are already there.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Takeup adds the shots you choose to your Photos library once they're imported.</string>
+	<string>Takeup adds your shots to your Photos library when you import to Photos or choose to add them.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Takeup reads photos and videos from your camera's SD card, and copies them to a drive if you choose one.</string>
 	<key>SUEnableAutomaticChecks</key>

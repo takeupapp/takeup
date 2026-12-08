@@ -21,7 +21,7 @@ struct NetworkSettings: View {
 
     var body: some View {
         Group {
-            if destinations.current.kind == .folder {
+            if destinations.current.kind != .smb {
                 Form {
                     Section {
                         Text("Imports go to \(destinations.current.summary), which needs no network settings.")
