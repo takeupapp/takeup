@@ -240,8 +240,8 @@ struct PhotosDestinationImportTests {
         let added = AddedAssets()
         let importer = importer(added: added, failing: true)
         importer.start(plan, eraseMode: .never, asks: false)
-        try await until("the card is copied") { importer.step == .choosing }
-        importer.finish(.leave)
+        // Import was the go-ahead to leave the card, so it's done with once copied.
+        try await until("the card is copied") { importer.step == .idle && !importer.jobs.isEmpty }
         importer.startWorking()
         try await until("adding stops") { if case .stopped = importer.activity { true } else { false } }
 
@@ -259,8 +259,8 @@ struct PhotosDestinationImportTests {
         let added = AddedAssets()
         let importer = importer(added: added)
         importer.start(plan, eraseMode: .never, asks: false)
-        try await until("the card is copied") { importer.step == .choosing }
-        importer.finish(.leave)
+        // Import was the go-ahead to leave the card, so it's done with once copied.
+        try await until("the card is copied") { importer.step == .idle && !importer.jobs.isEmpty }
         importer.startWorking()
         try await until("the import finishes") { importer.history.first?.isFinished == true }
 
@@ -301,8 +301,8 @@ struct PhotosDestinationImportTests {
             return "asset-1"
         })
         importer.start(plan, eraseMode: .never, asks: false)
-        try await until("the card is copied") { importer.step == .choosing }
-        importer.finish(.leave)
+        // Import was the go-ahead to leave the card, so it's done with once copied.
+        try await until("the card is copied") { importer.step == .idle && !importer.jobs.isEmpty }
         importer.startWorking()
         try await until("the import finishes") { importer.history.first?.isFinished == true }
         #expect(added.sorted == [["DSCF0001.JPG"]])
