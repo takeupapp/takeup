@@ -24,9 +24,6 @@ struct OnboardingView: View {
                     case .share: ShareStep(flow: flow)
                     case .folder: FolderStep(flow: flow)
                     case .chooseFolder: ChooseFolderStep(flow: flow)
-                    case .layout: LayoutStep(flow: flow)
-                    case .away: AwayStep(flow: flow)
-                    case .erase: EraseStep(flow: flow)
                     case .check: CheckStep(flow: flow, close: close)
                     }
                 }
