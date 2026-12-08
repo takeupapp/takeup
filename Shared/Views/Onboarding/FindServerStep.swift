@@ -3,6 +3,8 @@ import SwiftUI
 /// The NASes advertising themselves nearby, or an address typed in for one that doesn't.
 struct FindServerStep: View {
     @Bindable var flow: OnboardingFlow
+    /// Looking has gone on long enough that a NAS that answers would have.
+    @State private var hasLookedAWhile = false
 
     var body: some View {
         OnboardingPage(
@@ -25,7 +27,8 @@ struct FindServerStep: View {
                     if flow.browser.servers.isEmpty {
                         HStack {
                             ProgressView().controlSize(.small).accessibilityHidden(true)
-                            Text("Looking…").foregroundStyle(.secondary)
+                            Text(hasLookedAWhile ? "Still looking. If your NAS doesn't appear, type its address below." : "Looking…")
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -64,5 +67,9 @@ struct FindServerStep: View {
             }
         }
         .onAppear { flow.browser.start() }
+        .task {
+            try? await Task.sleep(for: .seconds(8))
+            hasLookedAWhile = true
+        }
     }
 }

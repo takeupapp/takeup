@@ -68,8 +68,10 @@ struct StatusBar: View {
 
     @ViewBuilder
     private var nasStatus: some View {
-        if session.isCheckingNAS {
-            Label("Checking the card against \(library.destination.phrase)", systemImage: "arrow.triangle.2.circlepath")
+        if !library.destination.isConfigured, !NAS.usesSandboxFolder {
+            Label("Imports not set up yet", systemImage: "circle.dashed")
+        } else if session.isCheckingNAS {
+            Label("Looking for shots already \(library.destination.located)", systemImage: "arrow.triangle.2.circlepath")
         } else {
             libraryStatus
         }
@@ -79,13 +81,13 @@ struct StatusBar: View {
     private var libraryStatus: some View {
         switch library.status {
         case .refreshing:
-            Label("Updating the index of \(library.destination.phrase)", systemImage: "arrow.triangle.2.circlepath")
+            Label("Checking what's \(library.destination.located)", systemImage: "arrow.triangle.2.circlepath")
         case .ready:
             Label("\(library.destination.displayName) connected", systemImage: "circle.fill").foregroundStyle(.fern)
         case .notConnected:
             Label("\(library.destination.displayName) not connected", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.marigold)
         case .idle:
-            Label(updatedText.map { "\(library.destination.displayName) index from \($0)" } ?? "\(library.destination.displayName) not checked yet", systemImage: "circle")
+            Label(updatedText.map { "\(library.destination.displayName) checked \($0)" } ?? "\(library.destination.displayName) not checked yet", systemImage: "circle")
         }
     }
 

@@ -6,13 +6,15 @@ import Observation
 @Observable
 final class OnboardingFlow {
     enum Step: Hashable {
-        case welcome, kind, server, signIn, share, folder, chooseFolder, layout, away, erase, check
+        case welcome, kind, server, signIn, share, folder, chooseFolder, check
 
+        /// The filing and the card's fate have defaults most people keep, so the check step shows
+        /// them to change rather than each taking a step.
         static func steps(for kind: Destination.Kind) -> [Step] {
             switch kind {
-            case .smb: [.welcome, .kind, .server, .signIn, .share, .folder, .layout, .away, .erase, .check]
-            case .folder: [.welcome, .kind, .chooseFolder, .layout, .erase, .check]
-            case .photos: [.welcome, .kind, .erase, .check]
+            case .smb: [.welcome, .kind, .server, .signIn, .share, .folder, .check]
+            case .folder: [.welcome, .kind, .chooseFolder, .check]
+            case .photos: [.welcome, .kind, .check]
             }
         }
     }
@@ -28,7 +30,7 @@ final class OnboardingFlow {
     /// Steps shown after Welcome, as a navigation path.
     var path: [Step] = []
     var draft: Destination {
-        didSet { if draft.trimmed != oldValue.trimmed { check.reset() } }
+        didSet { if Self.checkedPart(draft) != Self.checkedPart(oldValue) { check.reset() } }
     }
     var password = "" {
         didSet { check.reset() }
@@ -37,14 +39,22 @@ final class OnboardingFlow {
     let check = ConnectionCheck()
 
     /// The shares to choose from, once signed in.
-    private(set) var shares: [NASShare] = []
+    var shares: [NASShare] = []
     private(set) var isSigningIn = false
     private(set) var signInProblem: String?
     /// What the last check was of, so nothing else is applied on the strength of it.
     private var checked: (draft: Destination, password: String)?
 
     /// Whether what's entered now has passed the check.
-    var isChecked: Bool { check.passed && checked?.draft == draft.trimmed && checked?.password == password }
+    var isChecked: Bool { check.passed && checked?.draft == Self.checkedPart(draft) && checked?.password == password }
+
+    /// What the check depends on: how shots are filed doesn't change whether they can be written,
+    /// so it can still be chosen once the check has passed.
+    private static func checkedPart(_ destination: Destination) -> Destination {
+        var destination = destination.trimmed
+        destination.layout = .standard
+        return destination
+    }
 
     /// Why the destination couldn't be applied after the check passed.
     private(set) var refusal: String?
@@ -66,7 +76,13 @@ final class OnboardingFlow {
         guard step == path.last ?? .welcome else { return }
         let steps = Step.steps(for: draft.kind)
         guard let index = steps.firstIndex(of: step), index + 1 < steps.count else { return }
-        path.append(steps[index + 1])
+        var following = steps[index + 1]
+        // Nothing to choose, as when the Mac's own sign-in window was just used to pick it.
+        if following == .share, shares.count == 1 {
+            choose(shares[0])
+            following = .folder
+        }
+        path.append(following)
     }
 
     /// Goes straight to the check with another device's NAS.
@@ -186,7 +202,7 @@ final class OnboardingFlow {
     func runCheck() async {
         guard !check.isRunning else { return }
         refusal = nil
-        checked = (draft.trimmed, password)
+        checked = (Self.checkedPart(draft), password)
         await check.run(DestinationProbe(draft, password: password, testMode: testMode), for: draft.kind)
         if check.failedToSignIn { wasRefused = true }
     }

@@ -21,7 +21,10 @@ struct ContentView: View {
                 if let visit = SampleShots.visit {
                     NoSampleCardView { Task { await model.open(visit.card) } }
                 } else {
-                    NoCardView(ejected: model.importer.doneCard.flatMap { $0.isEjected ? $0.name : nil }, chooseFolder: { choosingFolder = true })
+                    NoCardView(ejected: model.importer.doneCard.flatMap { $0.isEjected ? $0.name : nil },
+                               destination: model.destinations.needsSetup ? nil : model.destinations.current,
+                               chooseFolder: { choosingFolder = true },
+                               setUp: { model.setupPutOff = false })
                 }
             }
             if let item = session.item(session.fullScreenID) {
@@ -185,18 +188,27 @@ struct ContentView: View {
 private struct NoCardView: View {
     /// The card Takeup ejected once it was done with it.
     let ejected: String?
+    /// Where imports go; nil until that's set up.
+    let destination: Destination?
     let chooseFolder: () -> Void
+    let setUp: () -> Void
 
     var body: some View {
         ContentUnavailableView {
             if let ejected {
                 Label("\(ejected) is ejected", systemImage: "eject")
             } else {
-                Label("Insert an SD Card", systemImage: "sdcard")
+                Label("Insert a Camera Card", systemImage: "sdcard")
             }
         } description: {
-            Text(ejected == nil ? "Takeup opens a camera card as soon as it's inserted." : "You can remove it now. Takeup opens the next card as soon as it's inserted.")
+            Text((ejected == nil ? "Takeup opens it as soon as it's in. " : "You can remove it now. Takeup opens the next card as soon as it's in. ")
+                + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
         } actions: {
+            if destination == nil {
+                Button("Choose Where Imports Go…", action: setUp)
+                    .buttonStyle(.borderedProminent)
+                    .foregroundStyle(.onAccent)
+            }
             Button("Open Folder…", action: chooseFolder)
         }
     }

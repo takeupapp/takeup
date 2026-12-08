@@ -138,7 +138,37 @@ struct OnboardingFlowTests {
         flow.path = [.kind, .server, .signIn, .share, .folder]
         flow.next(after: .folder)
         flow.next(after: .folder)
-        #expect(flow.path == [.kind, .server, .signIn, .share, .folder, .layout])
+        #expect(flow.path == [.kind, .server, .signIn, .share, .folder, .check])
+    }
+
+    @Test func theOnlyShareIsChosenWithoutAsking() throws {
+        let flow = try flow()
+        flow.path = [.kind, .server, .signIn]
+        flow.shares = [NASShare(name: "Photos", comment: "")]
+        flow.next(after: .signIn)
+        #expect(flow.path == [.kind, .server, .signIn, .folder])
+        #expect(flow.settings.share == "Photos")
+    }
+
+    @Test func severalSharesAreOfferedToChooseFrom() throws {
+        let flow = try flow()
+        flow.path = [.kind, .server, .signIn]
+        flow.shares = [NASShare(name: "Photos", comment: ""), NASShare(name: "Video", comment: "")]
+        flow.next(after: .signIn)
+        #expect(flow.path == [.kind, .server, .signIn, .share])
+        #expect(flow.settings.share.isEmpty)
+    }
+
+    /// The layout is chosen on the check's own page, once it has passed.
+    @Test func choosingTheLayoutKeepsTheCheck() async throws {
+        let flow = try flow()
+        flow.draft.smb.homeAddress = "nas.local"
+        flow.draft.smb.share = "Photos"
+        #expect(await flow.check.run(FakeProbe()))
+        flow.draft.layout = ImportLayout(levels: [.date])
+        #expect(flow.check.passed)
+        flow.draft.smb.share = "Video"
+        #expect(!flow.check.passed)
     }
 
     @Test func signingInAfterGoingBackLeavesTheStepOnScreen() throws {

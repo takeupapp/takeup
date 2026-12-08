@@ -29,7 +29,7 @@ struct PhotosDestinationTests {
         renamed.layout = ImportLayout(levels: [.year])
         #expect(!renamed.needsCheck(replacing: photos, testMode: false))
         #expect(ConnectionCheck.Step.steps(for: .photos) == [.allowPhotos])
-        #expect(OnboardingFlow.Step.steps(for: .photos) == [.welcome, .kind, .erase, .check])
+        #expect(OnboardingFlow.Step.steps(for: .photos) == [.welcome, .kind, .check])
     }
 
     @Test func itsWordingSaysAdding() {
