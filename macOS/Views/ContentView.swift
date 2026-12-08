@@ -17,7 +17,9 @@ struct ContentView: View {
                 if let visit = SampleShots.visit {
                     NoSampleCardView { Task { await model.open(visit.card) } }
                 } else {
-                    NoCardView(chooseFolder: { choosingFolder = true })
+                    NoCardView(destination: model.destinations.needsSetup ? nil : model.destinations.current,
+                               chooseFolder: { choosingFolder = true },
+                               setUp: { model.setupPutOff = false })
                 }
             }
             if let item = session.item(session.fullScreenID) {
@@ -175,14 +177,23 @@ struct ContentView: View {
 }
 
 private struct NoCardView: View {
+    /// Where imports go; nil until that's set up.
+    let destination: Destination?
     let chooseFolder: () -> Void
+    let setUp: () -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label("Insert an SD Card", systemImage: "sdcard")
+            Label("Insert a Camera Card", systemImage: "sdcard")
         } description: {
-            Text("Takeup opens a camera card as soon as it's inserted.")
+            Text(destination.map { "Takeup opens it as soon as it's in. Pick the shots to keep, then import them to \($0.phrase)." }
+                ?? "Takeup opens it as soon as it's in. Choose where imports go before you import.")
         } actions: {
+            if destination == nil {
+                Button("Choose Where Imports Go…", action: setUp)
+                    .buttonStyle(.borderedProminent)
+                    .foregroundStyle(.onAccent)
+            }
             Button("Open Folder…", action: chooseFolder)
         }
     }

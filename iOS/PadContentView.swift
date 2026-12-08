@@ -37,7 +37,9 @@ struct PadContentView: View {
                     if let visit = SampleShots.visit {
                         NoSampleCardView { open(visit.card) }
                     } else {
-                        NoCardView(chooseCard: { choosingCard = true }, testCards: testCards, open: open)
+                        NoCardView(destination: model.destinations.needsSetup ? nil : model.destinations.current,
+                                   chooseCard: { choosingCard = true }, setUp: { model.setupPutOff = false },
+                                   testCards: testCards, open: open)
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -350,19 +352,26 @@ struct PadContentView: View {
 }
 
 private struct NoCardView: View {
+    /// Where imports go; nil until that's set up.
+    let destination: Destination?
     let chooseCard: () -> Void
+    let setUp: () -> Void
     let testCards: [URL]
     let open: (URL) -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label("Open an SD Card", systemImage: "sdcard")
+            Label("Open a Camera Card", systemImage: "sdcard")
         } description: {
-            Text("Plug in your card reader, then choose the card in Files.")
+            Text("Plug in a card reader with the card in it, tap Open Card, and choose the card in Files. "
+                 + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
         } actions: {
             Button("Open Card", action: chooseCard)
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(.onAccent)
+            if destination == nil {
+                Button("Choose Where Imports Go…", action: setUp)
+            }
             ForEach(testCards, id: \.self) { card in
                 Button("Open \(card.lastPathComponent)") { open(card) }
             }
