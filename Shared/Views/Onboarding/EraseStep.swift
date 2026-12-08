@@ -11,6 +11,9 @@ struct EraseStep: View {
             onContinue: { flow.next(after: .erase) }
         ) {
             EraseModeSection(destination: flow.draft)
+            #if os(macOS)
+            CardWaitingSection(waiting: .shared)
+            #endif
         }
     }
 }
