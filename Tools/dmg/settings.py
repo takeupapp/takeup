@@ -10,6 +10,8 @@ filesystem = "HFS+"
 files = [app]
 hide_extensions = [os.path.basename(app)]
 symlinks = {"Applications": "/Applications"}
+# The mounted disk shows Takeup's icon rather than a generic drive.
+icon = os.path.join(app, "Contents/Resources/AppIcon.icns")
 # background.png and background@2x.png, for Retina screens.
 background = "Tools/dmg/background.png"
 icon_size = 128
