@@ -102,6 +102,9 @@ final class CardSession {
             scrollRequest += 1
         }
     }
+    /// From the sort menu's setting. Bursts are shown only in capture-date order, the only one
+    /// that keeps their frames side by side.
+    var showsBursts = true
     /// The keyboard cursor: the shot arrows move from and full screen opens on.
     var focusedID: MediaItem.ID?
     /// Shots picked out in the grid by click, ⇧/⌘-click, ⇧-arrows or drag-select. Called
@@ -713,14 +716,34 @@ final class CardSession {
     /// on it. In a past import, rejects can only be selected again by uploading them from the
     /// Rejected bin, so X offers that.
     func toggleRejected() {
-        let picked = viewedID == nil ? displayOrder.filter { highlighted.contains($0.id) } : []
-        let targets = picked.isEmpty ? item(viewedID ?? focusedID).map { [$0] } ?? [] : picked
+        let targets = targets
         if let past {
             let rejects = targets.filter { bucket(of: $0) == .rejected }
             if past.bin != nil, !rejects.isEmpty { requestRecovery(rejects) }
             return
         }
         mark(targets.map(\.id), rejected: wouldReject(targets))
+    }
+
+    /// What a key acts on: the shot in full screen; in the grid, everything picked out, or the
+    /// cursor's shot when nothing is.
+    private var targets: [MediaItem] {
+        let picked = viewedID == nil ? displayOrder.filter { highlighted.contains($0.id) } : []
+        return picked.isEmpty ? item(viewedID ?? focusedID).map { [$0] } ?? [] : picked
+    }
+
+    /// ⇧X: rejects, never keeps, and moves on to the next shot, in full screen too, where X stays
+    /// so the verdict can be seen to land. As Lightroom's ⇧X does.
+    func rejectAndMoveOn() {
+        guard past == nil else { return }
+        let targets = targets.filter { bucket(of: $0) != .onNAS }
+        let changes = targets.contains { bucket(of: $0) == .selected }
+        if changes { mark(targets.map(\.id), rejected: true) }
+        if viewedID != nil {
+            stepFullScreen(stepDirection, animated: true)
+        } else if !changes, targets.count == 1, let next = shot(from: targets[0].id, step: stepDirection) {
+            moveCursor(to: next)
+        }
     }
 
     /// What flipping `shots` together does, as in Finder's and Lightroom's toggles: if any is
@@ -740,16 +763,21 @@ final class CardSession {
         guard !changing.isEmpty else { return }
         rejects.set(changing, rejected: rejected)
         if viewedID == nil, ids.count == 1, let next = shot(from: ids[0], step: stepDirection) {
-            if isPicking {
-                // Only what's tapped is picked out.
-                focusedID = next
-                anchorID = next
-            } else {
-                highlightOnly(next)
-            }
+            moveCursor(to: next)
         }
         announceMove(of: changing, to: target)
         registerUndo(changing.map(\.id), from: rejected ? .selected : .rejected, to: target)
+    }
+
+    /// Moves the grid's cursor on after culling.
+    private func moveCursor(to next: MediaItem.ID) {
+        if isPicking {
+            // Only what's tapped is picked out.
+            focusedID = next
+            anchorID = next
+        } else {
+            highlightOnly(next)
+        }
     }
 
     /// The next shot shown going `step`, which is the way the user last moved, so culling backwards
@@ -764,6 +792,138 @@ final class CardSession {
         let what = moved.count == 1 ? moved[0].stem : "\(moved.count) shots"
         Announcer.say(bucket == .rejected ? "\(what) rejected" : "\(what) kept", .important)
         sortingChanges += 1
+    }
+
+    // MARK: Bursts
+
+    @ObservationIgnored private var burstCache: (revision: Int, index: BurstIndex)?
+
+    /// Worked out from every shot up for culling, whichever tab is open, so a frame's place in its
+    /// burst doesn't change with the tab.
+    private var burstIndex: BurstIndex {
+        _ = (items, nasCopies, past)
+        if let burstCache, burstCache.revision == sortingRevision { return burstCache.index }
+        let index = past == nil ? BurstIndex(Bursts.group(items.filter { !isAlreadyThere($0) })) : BurstIndex()
+        burstCache = (sortingRevision, index)
+        return index
+    }
+
+    /// Whether the grid shows bursts, and offers what's done to them.
+    var showingBursts: Bool { showsBursts && shotOrder.key == .captureDate && past == nil }
+
+    /// A shot's place in its burst, while bursts are shown.
+    func burst(of id: MediaItem.ID?) -> BurstIndex.Place? {
+        showingBursts ? burstIndex.place(of: id) : nil
+    }
+
+    /// The frames of the bursts `ids` are in that the tab shows, in the grid's order.
+    func burstFrames(of ids: [MediaItem.ID]) -> [MediaItem] {
+        let bursts = Set(ids.compactMap { burst(of: $0)?.id })
+        guard !bursts.isEmpty else { return [] }
+        return displayOrder.filter { burst(of: $0.id).map { bursts.contains($0.id) } ?? false }
+    }
+
+    /// B: keeps what a key acts on and rejects the other frames of its burst, then moves on past
+    /// the burst, so one key settles a burst. Whether there was a burst to do it to.
+    @discardableResult
+    func keepOnlyThis() -> Bool {
+        let targets = targets
+        return keepOnly(targets.map(\.id), movingOn: targets.count == 1)
+    }
+
+    /// Keeps `ids` and rejects every other frame of their bursts the tab shows; shots in no burst
+    /// are left alone. Undone as one step.
+    @discardableResult
+    func keepOnly(_ ids: [MediaItem.ID], movingOn: Bool = false) -> Bool {
+        guard past == nil else { return false }
+        let chosen = Set(ids.filter { burst(of: $0) != nil })
+        let frames = burstFrames(of: Array(chosen))
+        guard !frames.isEmpty else { return false }
+        var verdicts: [MediaItem.ID: Bool] = [:]
+        for frame in frames where bucket(of: frame) != .onNAS {
+            let rejected = !chosen.contains(frame.id)
+            if (bucket(of: frame) == .rejected) != rejected { verdicts[frame.id] = rejected }
+        }
+        if !verdicts.isEmpty {
+            setVerdicts(verdicts)
+            announce(verdicts)
+            registerUndo(of: verdicts, as: chosen.count == 1 ? "Keep Only This" : "Keep Only These")
+        }
+        if movingOn { moveOn(past: frames.map(\.id)) }
+        return true
+    }
+
+    /// ⇧B: picks out every frame of the bursts of what's picked out, or of the cursor's shot, to
+    /// be rejected or viewed together. Not in full screen, which steps through what it opened with.
+    @discardableResult
+    func highlightBurst() -> Bool {
+        guard viewedID == nil else { return false }
+        return highlightBurst(of: targets.map(\.id))
+    }
+
+    @discardableResult
+    func highlightBurst(of ids: [MediaItem.ID]) -> Bool {
+        let frames = burstFrames(of: ids).map(\.id)
+        guard !frames.isEmpty else { return false }
+        #if os(iOS)
+        // Picking out shots on the iPad happens in Select mode.
+        isPicking = true
+        #endif
+        highlighted.formUnion(frames)
+        if focusedID.map({ !highlighted.contains($0) }) ?? true { focusedID = frames[0] }
+        anchorID = frames[0]
+        return true
+    }
+
+    /// To the first shot beyond `frames` the way the user was going, in full screen or the grid.
+    private func moveOn(past frames: [MediaItem.ID]) {
+        let order = viewedID == nil ? displayOrder.map(\.id) : fullScreenOrder
+        let indices = frames.compactMap(order.firstIndex(of:))
+        guard let first = indices.min(), let last = indices.max() else { return }
+        let next = stepDirection < 0 ? first - 1 : last + 1
+        guard order.indices.contains(next) else { return }
+        if viewedID != nil {
+            showInFullScreen(order[next])
+        } else {
+            moveCursor(to: order[next])
+        }
+    }
+
+    private func setVerdicts(_ verdicts: [MediaItem.ID: Bool]) {
+        let rejecting = verdicts.filter(\.value).keys.compactMap(item)
+        let keeping = verdicts.filter { !$0.value }.keys.compactMap(item)
+        if !rejecting.isEmpty { rejects.set(rejecting, rejected: true) }
+        if !keeping.isEmpty { rejects.set(keeping, rejected: false) }
+    }
+
+    /// e.g. "DSCF0412 kept, 7 shots rejected".
+    private func announce(_ verdicts: [MediaItem.ID: Bool]) {
+        func what(_ ids: [MediaItem.ID]) -> String {
+            ids.count == 1 ? item(ids[0])?.stem ?? "1 shot" : "\(ids.count) shots"
+        }
+        let kept = verdicts.filter { !$0.value }.keys.sorted()
+        let rejected = verdicts.filter(\.value).keys.sorted()
+        let parts = [kept.isEmpty ? nil : "\(what(kept)) kept", rejected.isEmpty ? nil : "\(what(rejected)) rejected"]
+        Announcer.say(parts.compactMap(\.self).joined(separator: ", "), .important)
+        sortingChanges += 1
+    }
+
+    /// Undoing puts every shot back as it was, picked out and scrolled to as `restore` does.
+    private func registerUndo(of verdicts: [MediaItem.ID: Bool], as name: String) {
+        let before = verdicts.mapValues { !$0 }
+        undoHistory.register(name) { [weak self] in
+            guard let self else { return }
+            setVerdicts(before)
+            if viewedID == nil {
+                highlighted = Set(displayOrder.map(\.id)).intersection(before.keys)
+                focusedID = displayOrder.first { highlighted.contains($0.id) }?.id
+                anchorID = focusedID
+                scrollRequest += 1
+            }
+            announce(before)
+            registerUndo(of: before, as: name)
+        }
+        refreshUndoState()
     }
 
     // MARK: Photos

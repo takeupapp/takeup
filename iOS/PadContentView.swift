@@ -218,6 +218,20 @@ struct PadContentView: View {
             Button("Reject \(selected.count)") { markAndFinish(selected, rejected: true) }
                 .tint(.red)
                 .disabled(selected.isEmpty)
+            let inBursts = picked.filter { session.burst(of: $0.id) != nil }
+            if !inBursts.isEmpty {
+                Menu("Burst", systemImage: "photo.stack") {
+                    Button(inBursts.count > 1 ? "Keep Only These" : "Keep Only This", systemImage: "checkmark.rectangle.stack") {
+                        session.keepOnly(inBursts.map(\.id))
+                        session.isPicking = false
+                        session.clearHighlight()
+                    }
+                    Button("Select Burst", systemImage: "rectangle.stack.badge.plus") {
+                        session.highlightBurst(of: inBursts.map(\.id))
+                    }
+                }
+                .accessibilityLabel("Burst actions")
+            }
             if PhotosOption.isOn(), !selected.isEmpty {
                 let adds = !selected.allSatisfy(session.isForPhotos)
                 Button(adds ? "Add \(selected.count) to Photos" : "Don't Add \(selected.count) to Photos") {
@@ -318,7 +332,7 @@ struct PadContentView: View {
             return .handled
         }
         guard press.phase == .down else { return press.phase == .repeat ? .handled : .ignored }
-        return session.perform(press.key, command: press.modifiers.contains(.command)) ? .handled : .ignored
+        return session.perform(press.key, command: press.modifiers.contains(.command), shift: press.modifiers.contains(.shift)) ? .handled : .ignored
     }
 
     /// A key that reached `KeyboardFallback`, done as `handle` would, with the window then asked
@@ -328,7 +342,7 @@ struct PadContentView: View {
         if let direction = CardSession.Direction(key) {
             session.moveFocus(direction, extend: modifiers.contains(.shift))
         } else {
-            _ = session.perform(key, command: modifiers.contains(.command))
+            _ = session.perform(key, command: modifiers.contains(.command), shift: modifiers.contains(.shift))
         }
         keyboardFocus = true
     }

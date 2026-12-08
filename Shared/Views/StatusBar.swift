@@ -43,6 +43,9 @@ struct StatusBar: View {
         ViewThatFits(in: .horizontal) {
             #if os(macOS)
             if session.past == nil {
+                if session.burst(of: session.focusedID) != nil {
+                    Text("X reject or un-reject · B keep only this in the burst · Space full screen")
+                }
                 Text("X reject or un-reject · Space full screen")
             } else {
                 Text("Pick rejects to upload them · Space full screen")
