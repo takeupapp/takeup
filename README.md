@@ -1,3 +1,5 @@
+<img src="Design/AppIcon-1024.png" alt="" width="128" height="128">
+
 # Takeup
 
 Takeup sorts the shots on a camera card, copies only the keepers to your NAS or a folder, checks
