@@ -11,6 +11,7 @@
 #     always readable by scripts started elsewhere.
 #   - Sparkle's private key in the login keychain (generate_keys), and its public key set as
 #     SPARKLE_PUBLIC_ED_KEY in project.yml
+#   - uv, which fetches dmgbuild: brew install uv
 #   - the Sentry CLI, signed in (see Tools/upload-dsyms.sh)
 set -euo pipefail
 project=$(cd "$(dirname "$0")/.." && pwd)
@@ -78,10 +79,8 @@ if [[ -f $releases/appcast.xml ]] && grep -q "<sparkle:version>$build_number</sp
     exit 1
 fi
 dmg=$build/$name
-mkdir -p $build/dmg
-ditto $app $build/dmg/Takeup.app
-ln -s /Applications $build/dmg/Applications
-hdiutil create -volname Takeup -srcfolder $build/dmg -fs HFS+ -format UDZO $dmg
+# The window's layout and background are in Tools/dmg.
+uv tool run --from dmgbuild==2.0.0 dmgbuild -s Tools/dmg/settings.py -D app=$app Takeup $dmg
 codesign --sign "Developer ID Application" --timestamp $dmg
 echo "Waiting for notarization…"
 notarized=$(xcrun notarytool submit $dmg --wait $notary --output-format json)
