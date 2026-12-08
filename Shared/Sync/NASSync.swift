@@ -83,8 +83,8 @@ final class NASSync {
             isOn = false
             ActivityLog.note("settings", "Sharing the NAS was stopped on \(shared.source)")
         }
-        // Coming back from a folder, this device compares its NAS afresh.
-        if current.kind == .folder, seen != nil { seen = nil }
+        // Coming back from a folder or Photos, this device compares its NAS afresh.
+        if current.kind != .smb, seen != nil { seen = nil }
         guard isOn, usesNAS, !destinations.isChangeBlocked else { return }
         guard let shared else {
             // Once there was one, it's more likely that iCloud is signed out than that it's gone.

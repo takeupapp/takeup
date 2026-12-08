@@ -41,6 +41,9 @@ nonisolated protocol NASStore: Sendable {
     func fileURL(of path: String) -> URL?
     /// Copies here are on this device, or only known to be, as with a cloud service's folder.
     var copiesStayHere: Bool { get }
+    /// Whether a copy here can be read back, as confirming it for erasing a card needs. Not so in
+    /// Photos, which Takeup may only add to.
+    var canReadBack: Bool { get }
     /// Whether a folder's modification date changes whenever something in it does.
     var datesFolders: Bool { get }
     /// Names what `isConnected` waits on, the same for every store that reaches it. Nil if it never waits.
@@ -65,6 +68,7 @@ nonisolated extension NASStore {
     }
 
     var copiesStayHere: Bool { false }
+    var canReadBack: Bool { true }
     var datesFolders: Bool { true }
     var probed: String? { nil }
     func disconnect() {}

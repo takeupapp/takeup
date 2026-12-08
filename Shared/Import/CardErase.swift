@@ -344,6 +344,9 @@ nonisolated enum CardEraser {
             case .uploaded:
                 // Somewhere `uploads` doesn't reach.
                 guard entry.sentTo == nil else { return .copyMissing }
+                // What was added to Photos can't be read back, so it counts only with the import's own copy
+                // here, as when erasing now. That copy is what was added.
+                if !copies.uploads.canReadBack { return holdsStaged(entry, in: copies.staging, rereading: erase.checksCardFiles) ? nil : .copyMissing }
                 guard let path = entry.nasPath else { return .copyMissing }
                 var readBack = entry.checkedWhole == true && !entry.isSidecar
                 // A cloud service's app may have changed or replaced it since it was read back, and one
@@ -353,6 +356,7 @@ nonisolated enum CardEraser {
             }
 
         case .atDestination(let path):
+            guard copies.destination.canReadBack else { return .copyMissing }
             if let reason = await lookUp(path, of: url, size: file.size, at: answers.destination, answers: &answers) { return reason }
             guard let hash = try? FileTransfer.hash(of: url) else { return .unreadableOnCard }
             return await compare(hash, of: url, size: file.size, with: path, at: answers.destination, readBack: false, answers: &answers)

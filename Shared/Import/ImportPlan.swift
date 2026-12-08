@@ -45,7 +45,13 @@ struct ImportPlan: Identifiable {
     let photosShots: Set<String>
     /// Marked shots that aren't added, as everything of them is at the destination already.
     let photosSkipped: Int
+    /// Whether every keeper imported is added to Photos, rather than only those marked.
+    let photosTakesEvery: Bool
     let photosIncludesRaw: Bool
+    /// Files of the selected shots that aren't imported to Photos as the destination, so stay on the
+    /// card, and so do their shots when it's erased: what Photos doesn't take, and the rest of a shot
+    /// partly there already, which isn't added again.
+    let leftOut: [CardFile]
 
     /// The files Erase Card relies on the NAS for, to be confirmed there before it does.
     var filesToConfirm: [NASCheck.Request] {
@@ -113,14 +119,23 @@ struct ImportPlan: Identifiable {
         let place = place ?? Place(at: target, card: session.source)
         var transfers: [Transfer] = []
         var skipped: [CardFile] = []
+        var leftOut: [CardFile] = []
         // The filter only changes what's shown; every shot on the card is imported or set aside.
         let selected = session.allShots(in: .selected)
         let rejected = session.allShots(in: .rejected)
+        let includesRaw = PhotosOption.includesRaw()
+        let toPhotos = target.store is PhotosStore
         for item in selected {
             let folder = target.destination.importFolder(for: item.captureDate, calendar: calendar)
+            // Each shot is one asset in Photos, which isn't added again once any of it is there.
+            let taken = toPhotos ? Set(item.files.contains(where: session.isOnNAS) ? [] : PhotosAsset.files(of: item.files, includesRaw: includesRaw)) : nil
             for file in item.files {
                 if session.isOnNAS(file) {
                     skipped.append(file)
+                    continue
+                }
+                if let taken, !taken.contains(file) {
+                    leftOut.append(file)
                     continue
                 }
                 let beside = Self.copy(of: item, for: file, importedInto: folder, copies: session.nasCopies)
@@ -133,10 +148,12 @@ struct ImportPlan: Identifiable {
         card = session.source
         visit = session.visit
         destination = target.destination
-        self.shots = selected.count
+        // A shot of which nothing more goes to Photos isn't imported.
+        self.shots = toPhotos ? Set(transfers.map(\.shot)).count : selected.count
         newestShotDate = selected.first?.captureDate
         self.transfers = transfers
         self.skipped = skipped
+        self.leftOut = leftOut
         nasMounted = place.isConnected
         let room = place.room
         destinationFreeBytes = target.destination.copiesStayHere ? nil : room?.free
@@ -156,10 +173,18 @@ struct ImportPlan: Identifiable {
         nasFiles = onNAS.flatMap(\.files)
         cardShots = (selected + rejected + onNAS).map(\.files)
         nasCopies = session.nasCopies
-        let forPhotos = selected.filter(session.isForPhotos)
-        photosShots = Set(forPhotos.map(\.shotPath)).intersection(transfers.map(\.shot))
-        photosSkipped = forPhotos.count - photosShots.count
-        photosIncludesRaw = PhotosOption.includesRaw()
+        let alsoToPhotos = PhotosOption.shots(to: target.destination)
+        let forPhotos = switch alsoToPhotos {
+        case .every?: selected
+        case .marked?: selected.filter(session.isForPhotos)
+        case nil: [MediaItem]()
+        }
+        // Every keeper leaves out those of which only an edit or a clip's extras are imported.
+        let photosTransfers = alsoToPhotos == .every ? transfers.filter { !CardScanner.isSideFile($0.file.ext) } : transfers
+        photosShots = Set(forPhotos.map(\.shotPath)).intersection(photosTransfers.map(\.shot))
+        photosSkipped = alsoToPhotos == .every ? 0 : forPhotos.count - photosShots.count
+        photosTakesEvery = alsoToPhotos == .every
+        photosIncludesRaw = includesRaw
         copiedAheadBytes = CopyAhead.shared.copiedBytes(of: transfers.map(\.file) + rejected.flatMap(\.files))
         let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         macFreeBytes = values?.volumeAvailableCapacityForImportantUsage
