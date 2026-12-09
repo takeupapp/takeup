@@ -39,6 +39,8 @@ struct FullScreenView: View {
     @State private var swipeAxis: Axis?
     /// How far a pinch has shrunk the photo toward closing.
     @State private var pinch: CGFloat = 1
+    /// Where the last swipe sent its shot, shown for a moment over the next one.
+    @State private var sent: SentShot?
     /// Pulling down closes a shot that can't be culled, and rejects one that can.
     private var pullProgress: CGFloat {
         let closing = route == nil ? min(max(pull.height / 500, 0), 1) : 0
@@ -121,6 +123,16 @@ struct FullScreenView: View {
                     .padding(.top, topInset + 12)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .allowsHitTesting(false)
+
+                if let sent {
+                    // Where the target it was swiped to showed, so that target seems to confirm.
+                    SwipeConfirmation(route: sent.route, destination: session.destination)
+                        .padding(sent.route == .nowhere ? .bottom : .top, sent.route == .nowhere ? Filmstrip.height + 110 : topInset + 12)
+                        .frame(maxHeight: .infinity, alignment: sent.route == .nowhere ? .bottom : .top)
+                        .allowsHitTesting(false)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                        .id(sent.id)
+                }
 
                 VStack(spacing: 6) {
                     Filmstrip(session: session)
@@ -218,6 +230,7 @@ struct FullScreenView: View {
                 #if os(iOS)
                 knowsSwipes = true
                 #endif
+                confirm(intent.route)
                 if intent.route == .nowhere {
                     session.rejectAndMoveOn()
                 } else {
@@ -232,6 +245,16 @@ struct FullScreenView: View {
             }
         } else if abs(x) > 50 {
             session.moveFocus(x < 0 ? .right : .left)
+        }
+    }
+
+    private func confirm(_ route: CardSession.Route) {
+        let shot = SentShot(route: route)
+        withAnimation(.snappy(duration: 0.18)) { sent = shot }
+        Task {
+            try? await Task.sleep(for: .milliseconds(550))
+            guard sent?.id == shot.id else { return }
+            withAnimation(.easeOut(duration: 0.25)) { sent = nil }
         }
     }
 
@@ -622,6 +645,41 @@ private struct SwipeWash: View {
 
 /// Where a swipe would send the shot, over the photo while it's under way: up, the destination
 /// alone or with Photos, the one leant toward lit; down, Reject.
+private struct SentShot: Equatable {
+    let id = UUID()
+    let route: CardSession.Route
+}
+
+/// Where a swiped shot went, shown for a moment as the next one comes in.
+private struct SwipeConfirmation: View {
+    let route: CardSession.Route
+    let destination: Destination
+
+    var body: some View {
+        let isReject = route == .nowhere
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: isReject ? "xmark" : "checkmark")
+        }
+        .font(.title3.weight(.bold))
+        .foregroundStyle(isReject ? Color.white : Color.rejectShade)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+        .background(isReject ? AnyShapeStyle(Color.tomato) : AnyShapeStyle(.white), in: Capsule())
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+        .accessibilityHidden(true)
+    }
+
+    private var title: String {
+        switch route {
+        case .nowhere: "Rejected"
+        case .destination: destination.displayName
+        case .destinationAndPhotos: "\(destination.displayName) + Photos"
+        }
+    }
+}
+
 /// How to keep or reject by swiping, until it has been done once.
 private struct SwipeHint: View {
     let offersPhotos: Bool
