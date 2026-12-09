@@ -235,7 +235,7 @@ extension ImporterEraseTests {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Color.clear.importFlow(model))
-        window.orderFrontRegardless()
+        window.orderFrontOffScreen()
         return window
     }
 

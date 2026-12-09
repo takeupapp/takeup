@@ -37,7 +37,7 @@ final class GridClickTests {
         window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Grid(session: session).frame(width: Self.size.width, height: Self.size.height))
-        window.orderFrontRegardless()
+        window.orderFrontOffScreen()
         try await settle()
     }
 

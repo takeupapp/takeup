@@ -18,7 +18,8 @@ struct TakeupApp: App {
         .defaultSize(width: 1180, height: 820)
         .windowToolbarStyle(.unified(showsTitle: false))
         // The app delegate opens it, or not, once it knows whether Takeup was opened at login.
-        .defaultLaunchBehavior(AppDelegate.waitedForCardsAtLaunch ? .suppressed : .automatic)
+        // Tests make windows of their own.
+        .defaultLaunchBehavior(AppDelegate.waitedForCardsAtLaunch || ProcessInfo.isRunningTests ? .suppressed : .automatic)
         .commands {
             if let updaterController {
                 CommandGroup(after: .appInfo) {

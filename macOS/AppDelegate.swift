@@ -16,6 +16,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Read once, as it decides whether SwiftUI opens the window at launch; see `openWindowAtLaunch`.
     static let waitedForCardsAtLaunch = CardWaiting.shared.isOn
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // So a test run neither takes the keyboard nor puts the app in the Dock and menu bar.
+        if ProcessInfo.isRunningTests { NSApp.setActivationPolicy(.prohibited) }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         ErrorReporting.start()
         ActivityLog.noteLaunch()
@@ -28,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// While Takeup waits for cards, SwiftUI leaves the window closed at launch and it's opened
     /// here, unless Takeup was opened at login with no card in.
     private func openWindowAtLaunch() {
-        guard Self.waitedForCardsAtLaunch else { return }
+        guard Self.waitedForCardsAtLaunch, !ProcessInfo.isRunningTests else { return }
         if CardWaiting.startsWindowless(isOn: true, launchedAtLogin: CardWaiting.launchedAtLogin(), hasCard: !volumes.cards.isEmpty) {
             ActivityLog.note("app", "Opened at login to wait for cards")
             NSApp.setActivationPolicy(.accessory)
@@ -82,6 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        // Tests open and close windows of their own, and run in the app.
+        if ProcessInfo.isRunningTests { return false }
         if waiting.isOn {
             // In the menu bar alone, out of the Dock and the app switcher.
             NSApp.setActivationPolicy(.accessory)
@@ -128,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Once everything is done, an app whose window was closed has nothing left to do.
     private func quitIfWindowless() {
-        guard importer.canQuitUnasked, !waiting.isOn, !Self.hasWindow(NSApp.windows, isHidden: NSApp.isHidden) else { return }
+        guard importer.canQuitUnasked, !waiting.isOn, !ProcessInfo.isRunningTests, !Self.hasWindow(NSApp.windows, isHidden: NSApp.isHidden) else { return }
         NSApp.terminate(nil)
     }
 
