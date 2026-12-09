@@ -111,6 +111,21 @@ struct TileRejectButton: View {
     }
 }
 
+/// A tile's corner in Select mode: a ring, filled with a check once the shot is picked out.
+struct PickMark: View {
+    let isPicked: Bool
+
+    var body: some View {
+        Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: 26, weight: .semibold))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, isPicked ? Color.lake : .clear)
+            .background(isPicked ? .clear : .black.opacity(0.3), in: Circle())
+            .shadow(color: .black.opacity(0.35), radius: 2)
+            .contentTransition(.symbolEffect(.replace))
+    }
+}
+
 /// Every place a shot can be sent, as large buttons with the current one lit: in full screen, and
 /// for everything picked out in Select mode. Nil `current` lights none, for a mixed selection.
 struct RouteButtons: View {

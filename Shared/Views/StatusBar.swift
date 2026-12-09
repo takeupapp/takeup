@@ -53,7 +53,10 @@ struct StatusBar: View {
                 Text("Pick rejects to upload them · Space full screen")
             }
             #else
-            if session.past == nil {
+            if session.isPicking, session.past == nil {
+                Text("Tap shots to select them, then choose where they go")
+                Text("Tap shots to select them")
+            } else if session.past == nil {
                 Text(session.offersPhotos
                      ? "Tap a shot to view it · Tap ✕ to reject, or \(session.destination.displayName) and Photos to choose where it goes"
                      : "Tap a shot to view it · Tap ✕ to reject it")

@@ -147,13 +147,14 @@ struct CardGridView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5])).foregroundStyle(.quaternary))
             } else {
                 let offersPhotos = session.offersPhotos
+                let isPicking = session.isPicking
                 RowsView(rows: session.rows, spacing: CardSession.spacing) { item in
                     let highlighted = session.highlighted
                     let isHighlighted = highlighted.contains(item.id)
                     let bucket = session.bucket(of: item)
                     TileView(item: item, bucket: bucket, isFocused: isHighlighted, alreadyOnNAS: bucket == .onNAS ? [] : session.filesOnNAS(item), note: session.past?.notes[item.id], isPast: session.past != nil,
                              route: session.route(of: item), offersPhotos: offersPhotos, act: { session.act($0, on: item.id) },
-                             burst: session.burstBand(of: item.id))
+                             burst: session.burstBand(of: item.id), isPicking: isPicking)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.tiles[item.id] = $0 }
                         .id(item.id)
                         // The full-screen image stands in for the tile while it is open.
@@ -236,7 +237,15 @@ extension CardSession {
     private var routeHint: String {
         let keepers = allShots(in: .selected).count
         var parts = ["\(keepers) going to \(keepersPlace)"]
-        if offersPhotos { parts.append("\(count(of: .photos)) also to Photos") }
+        if offersPhotos {
+            let photos = count(of: .photos)
+            #if os(iOS)
+            let verb = "Tap"
+            #else
+            let verb = "Click"
+            #endif
+            parts.append(photos > 0 || keepers == 0 ? "\(photos) also to Photos" : "\(verb) Photos on a shot to add it there too")
+        }
         return parts.joined(separator: " · ")
     }
 

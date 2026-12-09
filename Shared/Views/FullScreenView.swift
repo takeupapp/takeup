@@ -15,11 +15,23 @@ struct FullScreenView: View {
     #else
     private static let insets = EdgeInsets(top: 48, leading: 12, bottom: Filmstrip.height + 70, trailing: 12)
     #endif
+    /// The iPad's toolbar sits right behind the close button, so it's hidden entirely there.
+    #if os(iOS)
+    private static let backdrop = 1.0
+    #else
+    private static let backdrop = 0.97
+    #endif
     /// How far a swipe up or down has to go, or be flung, to keep or reject the shot.
     private static let swipeDistance: CGFloat = 110
     private static let flingDistance: CGFloat = 420
     /// How far sideways a swipe up leans to choose between the destination alone and with Photos.
     private static let lean: CGFloat = 36
+
+    #if os(iOS)
+    static let knowsSwipesKey = "knowsFullScreenSwipes"
+    /// Set once a swipe has kept or rejected a shot, after which the hint at the top goes.
+    @AppStorage(knowsSwipesKey) private var knowsSwipes = false
+    #endif
 
     /// How far the photo has been pulled, following the finger.
     @State private var pull: CGSize = .zero
@@ -65,7 +77,7 @@ struct FullScreenView: View {
             let frame = presented ? target : (source ?? target)
 
             ZStack(alignment: .bottom) {
-                Color.black.opacity(presented ? (reduceTransparency ? 1 : 0.97) * (1 - pullProgress) : 0)
+                Color.black.opacity(presented ? (reduceTransparency ? 1 : Self.backdrop) * (1 - pullProgress) : 0)
 
                 FullScreenShot(session: session, item: item, bucket: bucket, alreadyOnNAS: alreadyOnNAS)
                     .frame(width: target.width, height: target.height)
@@ -94,6 +106,16 @@ struct FullScreenView: View {
                     .opacity(presented || source != nil ? 1 : 0)
                     .id(item.id)
                     .transition(.identity)
+
+                #if os(iOS)
+                if presented, !knowsSwipes, route != nil, swipeIntent == nil {
+                    SwipeHint(offersPhotos: session.offersPhotos)
+                        .padding(.top, topInset + 14)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+                #endif
 
                 SwipeTargets(intent: swipeIntent, destination: session.destination, offersPhotos: session.offersPhotos)
                     .padding(.top, topInset + 12)
@@ -193,6 +215,9 @@ struct FullScreenView: View {
             let sameWay = (predicted.height > 0) == (translation.height > 0)
             if let intent, far, sameWay {
                 pull = .zero
+                #if os(iOS)
+                knowsSwipes = true
+                #endif
                 if intent.route == .nowhere {
                     session.rejectAndMoveOn()
                 } else {
@@ -597,6 +622,24 @@ private struct SwipeWash: View {
 
 /// Where a swipe would send the shot, over the photo while it's under way: up, the destination
 /// alone or with Photos, the one leant toward lit; down, Reject.
+/// How to keep or reject by swiping, until it has been done once.
+private struct SwipeHint: View {
+    let offersPhotos: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Label(offersPhotos ? "Swipe up to keep, leaning right for Photos too" : "Swipe up to keep", systemImage: "arrow.up")
+            Label("Down to reject", systemImage: "arrow.down")
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.white.opacity(0.9))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(.white.opacity(0.12), in: Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
 private struct SwipeTargets: View {
     let intent: SwipeIntent?
     let destination: Destination

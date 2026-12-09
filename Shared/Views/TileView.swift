@@ -21,6 +21,8 @@ struct TileView: View {
     var act: (TileAction) -> Void = { _ in }
     /// Its place in a burst, while the grid shows bursts.
     var burst: BurstBand? = nil
+    /// Whether the grid is in Select mode, where a tap picks shots out.
+    var isPicking = false
 
     @State private var hovering = false
 
@@ -108,7 +110,11 @@ struct TileView: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if let route, showsRejectButton {
+                if isPicking {
+                    PickMark(isPicked: isFocused)
+                        .padding(6)
+                        .accessibilityHidden(true)
+                } else if let route, showsRejectButton {
                     TileRejectButton(isRejected: route == .nowhere) { act(.reject) }
                         .padding(6)
                         .accessibilityHidden(true)
