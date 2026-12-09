@@ -167,7 +167,7 @@ nonisolated enum CardScanner {
             var isReadable = true
             var item = item(group: group.key, files: group.value, base: base) { file, kind in
                 known = metadata.entry(for: file)
-                if let known { return Found(exifDate: known.exifDate, aspectRatio: known.aspectRatio) }
+                if let known { return Found(exifDate: known.exifDate, exifSubsecond: known.exifSubsecond, drive: known.drive, aspectRatio: known.aspectRatio) }
                 var (found, isFromPhoto) = self.metadata(of: file, kind: kind)
                 if kind == .photo, !isFromPhoto {
                     isReadable = (try? FileTransfer.sample(of: file.url)) != nil
@@ -204,16 +204,25 @@ nonisolated enum CardScanner {
         let kind: MediaKind = videoExtensions.contains(display.ext) ? .video : .photo
         let id = groupID.hasPrefix(basePath) ? String(groupID.dropFirst(basePath.count)) : groupID
         let found = metadata(display, kind)
+        let taken = found.exifDate.flatMap { exifDateFormatter.date(from: $0) }.map { $0.addingTimeInterval(fraction(found.exifSubsecond)) }
         return MediaItem(
             id: id,
             stem: display.stem,
             files: ordered,
             kind: kind,
-            captureDate: found.exifDate.flatMap { exifDateFormatter.date(from: $0) } ?? display.modified ?? .distantPast,
+            captureDate: taken ?? display.modified ?? .distantPast,
             displayFile: display,
             aspectRatio: found.aspectRatio,
-            exifDate: found.exifDate
+            exifDate: found.exifDate,
+            exifSubsecond: found.exifSubsecond,
+            drive: found.drive
         )
+    }
+
+    /// EXIF's subsecond digits are what follows the decimal point: "05" is 0.05 s.
+    private static func fraction(_ digits: String?) -> TimeInterval {
+        guard let digits = digits?.trimmingCharacters(in: .whitespaces), !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return 0 }
+        return Double("0." + digits) ?? 0
     }
 
     /// Previewable formats first so the tile shows the camera's JPEG/HEIF rendering, then RAW,
@@ -237,6 +246,8 @@ nonisolated enum CardScanner {
     struct Found {
         /// As the camera wrote it: its own clock's time, with no time zone.
         var exifDate: String?
+        var exifSubsecond: String?
+        var drive: DriveMode?
         var aspectRatio: Double
     }
 
@@ -250,7 +261,9 @@ nonisolated enum CardScanner {
         else { return (found, false) }
         if let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] {
             found.exifDate = exif[kCGImagePropertyExifDateTimeOriginal] as? String
+            found.exifSubsecond = (exif[kCGImagePropertyExifSubsecTimeOriginal] as? String).flatMap { $0.isEmpty ? nil : $0 }
         }
+        found.drive = driveMode(in: properties)
         if let width = properties[kCGImagePropertyPixelWidth] as? Double,
            let height = properties[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0 {
             // EXIF orientations 5–8 are rotated a quarter turn, so width and height swap.
@@ -264,6 +277,25 @@ nonisolated enum CardScanner {
             return (found, false)
         }
         return (found, true)
+    }
+
+    /// From the maker notes ImageIO reads: an iPhone's burst, Canon's continuous drive, and the
+    /// continuous bit of Nikon's shooting mode. Other cameras keep it where ImageIO doesn't look.
+    private static func driveMode(in properties: [CFString: Any]) -> DriveMode? {
+        // Apple's maker note tag 11 is the burst's UUID (exiftool's BurstUUID).
+        if let apple = properties[kCGImagePropertyMakerAppleDictionary] as? [String: Any],
+           let burst = apple["11"] as? String, !burst.isEmpty {
+            return .burst(burst)
+        }
+        if let canon = properties[kCGImagePropertyMakerCanonDictionary] as? [CFString: Any],
+           let drive = canon[kCGImagePropertyMakerCanonContinuousDrive] as? Int {
+            return drive == 0 ? .single : .continuous
+        }
+        if let nikon = properties[kCGImagePropertyMakerNikonDictionary] as? [CFString: Any],
+           let mode = nikon[kCGImagePropertyMakerNikonShootingMode] as? Int {
+            return mode & 1 == 0 ? .single : .continuous
+        }
+        return nil
     }
 
     /// Reads each clip's length and display size (with its rotation applied) so portrait clips get

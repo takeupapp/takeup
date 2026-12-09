@@ -8,44 +8,78 @@ import UniformTypeIdentifiers
 struct BurstGroupingTests {
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
 
-    private func shot(_ stem: String, _ seconds: Double, folder: String = "100MSDCF", kind: MediaKind = .photo, dated: Bool = true) -> MediaItem {
+    /// `precise` dates it to a fraction of a second, as most cameras do; otherwise `seconds` should be whole.
+    private func shot(_ stem: String, _ seconds: Double, folder: String = "100MSDCF", kind: MediaKind = .photo, dated: Bool = true,
+                      precise: Bool = true, drive: DriveMode? = nil) -> MediaItem {
         let file = CardFile(url: URL(filePath: "/card/DCIM/\(folder)/\(stem).\(kind == .photo ? "JPG" : "MP4")"), size: 1)
         return MediaItem(id: "/DCIM/\(folder)/\(stem)", stem: stem, files: [file], kind: kind, captureDate: start.addingTimeInterval(seconds),
-                         displayFile: file, aspectRatio: 1.5, exifDate: dated ? "2023:11:14 22:13:20" : nil)
+                         displayFile: file, aspectRatio: 1.5, exifDate: dated ? "2023:11:14 22:13:20" : nil,
+                         exifSubsecond: dated && precise ? "0" : nil, drive: drive)
     }
 
     private func stems(_ bursts: [[MediaItem]]) -> [[String]] { bursts.map { $0.map(\.stem) } }
 
-    @Test func framesASecondApartMakeABurstAndALongerGapEndsIt() {
-        let shots = [shot("A1", 0), shot("A2", 0), shot("A3", 1), shot("A4", 2), shot("B1", 4), shot("B2", 5), shot("B3", 5)]
+    @Test func framesUnderHalfASecondApartMakeABurstAndALongerGapEndsIt() {
+        let shots = [shot("A1", 0), shot("A2", 0.1), shot("A3", 0.2), shot("A4", 0.35), shot("B1", 2), shot("B2", 2.4), shot("B3", 2.8)]
         #expect(stems(Bursts.group(shots.shuffled())) == [["A1", "A2", "A3", "A4"], ["B1", "B2", "B3"]])
     }
 
+    /// As at a portrait session, or a speech.
+    @Test func pressingTheShutterForEachFrameIsNoBurst() {
+        #expect(Bursts.group([shot("A1", 0), shot("A2", 0.7), shot("A3", 1.5), shot("A4", 2.2)]).isEmpty)
+    }
+
+    @Test func aBurstCarriesOnThroughAStallButNotALongerOne() {
+        let shots = [shot("A1", 0), shot("A2", 0.1), shot("A3", 0.2), shot("A4", 1.1), shot("A5", 1.2), shot("S1", 2.4)]
+        #expect(stems(Bursts.group(shots)) == [["A1", "A2", "A3", "A4", "A5"]])
+        // Not before it has shown itself to be a burst.
+        #expect(Bursts.group([shot("B1", 0), shot("B2", 0.1), shot("B3", 1), shot("B4", 1.9)]).isEmpty)
+    }
+
+    @Test func framesInWholeSecondsMakeABurstOnlyAtTwoASecondOrMore() {
+        let burst = [shot("A1", 0, precise: false), shot("A2", 0, precise: false), shot("A3", 1, precise: false), shot("A4", 1, precise: false)]
+        let singles = [shot("S1", 10, precise: false), shot("S2", 11, precise: false), shot("S3", 12, precise: false)]
+        #expect(stems(Bursts.group(burst + singles)) == [["A1", "A2", "A3", "A4"]])
+    }
+
+    @Test func theCamerasDriveModeDecides() {
+        let continuous = [shot("A1", 0, precise: false, drive: .continuous), shot("A2", 1, precise: false, drive: .continuous),
+                          shot("A3", 2, precise: false, drive: .continuous)]
+        let single = [shot("S1", 10, drive: .single), shot("S2", 10.1, drive: .single), shot("S3", 10.2, drive: .single)]
+        #expect(stems(Bursts.group(continuous + single)) == [["A1", "A2", "A3"]])
+    }
+
+    @Test func anIPhonesBurstsGoByTheirNames() {
+        let shots = [shot("A1", 0, drive: .burst("A")), shot("A2", 0.1, drive: .burst("A")), shot("A3", 0.9, drive: .burst("A")),
+                     shot("B1", 1.0, drive: .burst("B")), shot("B2", 1.1, drive: .burst("B")), shot("B3", 1.2, drive: .burst("B"))]
+        #expect(stems(Bursts.group(shots)) == [["A1", "A2", "A3"], ["B1", "B2", "B3"]])
+    }
+
     @Test func twoFramesAreNotABurst() {
-        #expect(Bursts.group([shot("A1", 0), shot("A2", 1), shot("B1", 10)]).isEmpty)
+        #expect(Bursts.group([shot("A1", 0), shot("A2", 0.1), shot("B1", 10)]).isEmpty)
     }
 
     @Test func framesInTheSameSecondGoByTheirNumbers() {
-        let shots = [shot("DSC00003", 0), shot("DSC00001", 0), shot("DSC00002", 0)]
+        let shots = [shot("DSC00003", 0, precise: false), shot("DSC00001", 0, precise: false), shot("DSC00002", 0, precise: false)]
         #expect(stems(Bursts.group(shots)) == [["DSC00001", "DSC00002", "DSC00003"]])
     }
 
     /// Two cameras' folders, shooting at the same moments.
     @Test func aBurstStaysInItsFolder() {
-        let shots = [shot("A1", 0), shot("B1", 0, folder: "101MSDCF"), shot("A2", 1), shot("B2", 1, folder: "101MSDCF"),
-                     shot("A3", 1), shot("B3", 2, folder: "101MSDCF")]
+        let shots = [shot("A1", 0), shot("B1", 0, folder: "101MSDCF"), shot("A2", 0.1), shot("B2", 0.1, folder: "101MSDCF"),
+                     shot("A3", 0.2), shot("B3", 0.2, folder: "101MSDCF")]
         #expect(stems(Bursts.group(shots)) == [["A1", "A2", "A3"], ["B1", "B2", "B3"]])
     }
 
     @Test func onlyPhotosTheCameraDatedAreFrames() {
-        let clip = [shot("A1", 0), shot("A2", 0), shot("A3", 1, kind: .video), shot("A4", 1), shot("A5", 1)]
+        let clip = [shot("A1", 0), shot("A2", 0.1), shot("A3", 0.2, kind: .video), shot("A4", 0.3), shot("A5", 0.4)]
         #expect(Bursts.group(clip).isEmpty)
-        let undated = [shot("A1", 0), shot("A2", 0, dated: false), shot("A3", 1)]
+        let undated = [shot("A1", 0), shot("A2", 0.1, dated: false), shot("A3", 0.2)]
         #expect(Bursts.group(undated).isEmpty)
     }
 
     @Test func eachFrameKnowsItsPlace() throws {
-        let index = BurstIndex(Bursts.group([shot("A1", 0), shot("A2", 0), shot("A3", 1), shot("S1", 9)]))
+        let index = BurstIndex(Bursts.group([shot("A1", 0), shot("A2", 0.1), shot("A3", 0.2), shot("S1", 9)]))
         let place = try #require(index.place(of: "/DCIM/100MSDCF/A2"))
         #expect(place.position == 2)
         #expect(place.count == 3)
@@ -60,9 +94,10 @@ func makeBurstCard() async throws -> (CardSession, ids: [MediaItem.ID]) {
     let root = URL.testFolder.appending(path: "bursts-\(UUID().uuidString)")
     let folder = root.appending(path: "DCIM/100MSDCF")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let taken = ["12:00:00", "12:00:00", "12:00:01", "12:00:02", "12:00:10", "12:00:20", "12:00:20", "12:00:21"]
-    for (n, time) in taken.enumerated() {
-        try burstPhoto(taken: "2026:11:01 \(time)").write(to: folder.appending(path: "DSC0000\(n + 1).JPG"))
+    let taken = [("12:00:00", "10"), ("12:00:00", "30"), ("12:00:00", "50"), ("12:00:00", "70"), ("12:00:10", "00"),
+                 ("12:00:20", "00"), ("12:00:20", "25"), ("12:00:20", "50")]
+    for (n, (time, subsecond)) in taken.enumerated() {
+        try burstPhoto(taken: "2026:11:01 \(time)", subsecond: subsecond).write(to: folder.appending(path: "DSC0000\(n + 1).JPG"))
     }
     let session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: root.appending(path: "rejects.json")))
     await session.open(root)
@@ -70,12 +105,12 @@ func makeBurstCard() async throws -> (CardSession, ids: [MediaItem.ID]) {
     return (session, session.displayOrder.map(\.id))
 }
 
-private func burstPhoto(taken: String) throws -> Data {
+private func burstPhoto(taken: String, subsecond: String) throws -> Data {
     let context = try #require(CGContext(data: nil, width: 30, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
     let data = NSMutableData()
     let destination = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
-    let exif = [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: taken]] as CFDictionary
+    let exif = [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: taken, kCGImagePropertyExifSubsecTimeOriginal: subsecond]] as CFDictionary
     CGImageDestinationAddImage(destination, try #require(context.makeImage()), exif)
     try #require(CGImageDestinationFinalize(destination))
     return data as Data

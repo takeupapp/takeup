@@ -41,6 +41,10 @@ nonisolated struct MediaItem: Identifiable, Hashable, Sendable {
     var duration: Double? = nil
     /// `captureDate` as the camera wrote it, if it did: its own clock's time, with no time zone.
     let exifDate: String?
+    /// The fraction of a second after `exifDate`, as its digits, for a camera that writes it.
+    let exifSubsecond: String?
+    /// What the camera says about the drive mode it was shot in, if it says anything.
+    let drive: DriveMode?
     /// The shot's files by base name and size, as `RejectMemory` remembers it. Sidecars are left
     /// out, as an edit doesn't make it another shot. Kept rather than worked out on each read, as
     /// sorting a card into sections asks for it of every shot.
@@ -48,7 +52,8 @@ nonisolated struct MediaItem: Identifiable, Hashable, Sendable {
 
     init(
         id: String, stem: String, files: [CardFile], kind: MediaKind, captureDate: Date,
-        displayFile: CardFile, aspectRatio: Double, duration: Double? = nil, exifDate: String? = nil
+        displayFile: CardFile, aspectRatio: Double, duration: Double? = nil, exifDate: String? = nil,
+        exifSubsecond: String? = nil, drive: DriveMode? = nil
     ) {
         self.id = id
         self.stem = stem
@@ -59,6 +64,8 @@ nonisolated struct MediaItem: Identifiable, Hashable, Sendable {
         self.aspectRatio = aspectRatio
         self.duration = duration
         self.exifDate = exifDate
+        self.exifSubsecond = exifSubsecond
+        self.drive = drive
         memoryKey = files.filter { !$0.isSidecar }.map(\.matchKey).sorted().joined(separator: ",")
     }
 
@@ -84,6 +91,16 @@ nonisolated struct MediaItem: Identifiable, Hashable, Sendable {
         var seen: Set<String> = []
         return files.map { $0.ext.uppercased() }.filter { seen.insert($0).inserted }.joined(separator: " + ")
     }
+}
+
+/// How a photo was taken, from the camera's maker notes, which only some cameras' are read for.
+nonisolated enum DriveMode: Hashable, Codable, Sendable {
+    /// One frame for each press of the shutter.
+    case single
+    /// Continuous drive, as long as the shutter was held.
+    case continuous
+    /// One of the frames of a burst the camera names, as an iPhone does.
+    case burst(String)
 }
 
 nonisolated enum Bucket: String, Sendable {

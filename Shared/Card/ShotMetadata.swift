@@ -13,9 +13,15 @@ nonisolated final class ShotMetadata: Sendable {
         /// Nil for a shot that goes by its file's date. Kept as the camera wrote it, as a point in
         /// time would fall on another day once the device's time zone changes.
         let exifDate: String?
+        var exifSubsecond: String?
+        var drive: DriveMode?
         let aspectRatio: Double
         var duration: Double?
+        /// Entries from before a reading's details were kept have none, and are read again.
+        var revision: Int?
     }
+
+    static let revision = 2
 
     private let fileURL: URL
     private let entries: Mutex<[String: Entry]>
@@ -27,13 +33,14 @@ nonisolated final class ShotMetadata: Sendable {
     }
 
     func entry(for file: CardFile) -> Entry? {
-        guard let entry = entries.withLock({ $0[Self.key(file)] }), entry.modified == file.modified else { return nil }
+        guard let entry = entries.withLock({ $0[Self.key(file)] }), entry.modified == file.modified, entry.revision == Self.revision else { return nil }
         return entry
     }
 
     func remember(_ item: MediaItem) {
         guard let modified = item.displayFile.modified else { return }
-        let entry = Entry(modified: modified, exifDate: item.exifDate, aspectRatio: item.aspectRatio, duration: item.duration)
+        let entry = Entry(modified: modified, exifDate: item.exifDate, exifSubsecond: item.exifSubsecond, drive: item.drive,
+                          aspectRatio: item.aspectRatio, duration: item.duration, revision: Self.revision)
         entries.withLock { $0[Self.key(item.displayFile)] = entry }
     }
 
