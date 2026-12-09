@@ -134,7 +134,7 @@ nonisolated struct PastImport: Equatable {
             (shot, MediaItem(
                 id: prefix + item.id, stem: item.stem, files: item.files, kind: item.kind,
                 captureDate: item.captureDate, displayFile: item.displayFile, aspectRatio: item.aspectRatio,
-                duration: item.duration, exifDate: item.exifDate
+                duration: item.duration, exifDate: item.exifDate, exifSubsecond: item.exifSubsecond, drive: item.drive
             ))
         }
     }

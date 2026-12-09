@@ -37,7 +37,9 @@ struct PadContentView: View {
                     if let visit = SampleShots.visit {
                         NoSampleCardView { open(visit.card) }
                     } else {
-                        NoCardView(chooseCard: { choosingCard = true }, testCards: testCards, open: open)
+                        NoCardView(destination: model.destinations.needsSetup ? nil : model.destinations.current,
+                                   chooseCard: { choosingCard = true }, setUp: { model.setupPutOff = false },
+                                   testCards: testCards, open: open)
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -92,6 +94,7 @@ struct PadContentView: View {
                 ActivityLog.note("card", "Folder picker closed: \(localized: error)")
             }
         }
+        .fileDialogDefaultDirectory(access.pickerStart)
         .importFlow(model)
         .cardReportAlert(cardReport)
         .sheet(isPresented: $showingSettings) {
@@ -119,19 +122,21 @@ struct PadContentView: View {
             }
             if !showingSettings, !showingSetup { keyboardFocus = true }
             closeIfRemoved()
+            Task { await reopenRemembered() }
             Task { await model.refreshLibrary() }
         }
-        // iPadOS doesn't tell apps when a card is pulled out, so look for it every so often.
+        // iPadOS doesn't tell apps when a card is pulled out or put in, so look every so often.
         .task(id: session.source) {
-            guard session.source != nil else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                if scenePhase == .active { closeIfRemoved() }
+                guard scenePhase == .active else { continue }
+                if session.source != nil { closeIfRemoved() } else { await reopenRemembered() }
             }
         }
         .task {
             keyboardFocus = true
-            await model.startUp(opening: SampleShots.visit?.card ?? access.restore())
+            let card = if let visit = SampleShots.visit { visit.card } else { await access.restore() }
+            await model.startUp(opening: card)
             await model.watchFolder()
         }
     }
@@ -153,7 +158,7 @@ struct PadContentView: View {
                     Button("Close Card", systemImage: "xmark") {
                         if let card = access.card { model.importer.cardClosed(card) }
                         session.close()
-                        access.release()
+                        access.close()
                     }
                 }
             } label: {
@@ -170,6 +175,11 @@ struct PadContentView: View {
             if session.source != nil { TabPicker(session: session) }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if session.source != nil, session.past == nil {
+                Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+                    .disabled(!session.canUndo)
+                    .help(session.undoTitle)
+            }
             if session.source != nil, !session.isScanning {
                 if session.isPicking {
                     pickingButtons
@@ -186,8 +196,6 @@ struct PadContentView: View {
                 }
             }
             Menu {
-                Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
-                    .disabled(!session.canUndo)
                 Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
                     .disabled(!session.canRedo)
                 Divider()
@@ -200,44 +208,20 @@ struct PadContentView: View {
         }
     }
 
-    /// Select mode: act on the shots picked out, or leave. Each button counts the shots it would
-    /// change, so a mix of selected shots and rejects offers both.
+    /// Select mode: the bar over the grid acts on the shots picked out (see `SelectionOverlay`),
+    /// and Done leaves. A past import's rejects can only be uploaded.
     @ViewBuilder
     private var pickingButtons: some View {
-        let picked = session.displayOrder.filter { session.highlighted.contains($0.id) }
         if session.past != nil {
             let rejects = model.pickedRejects
             Button("Upload \(rejects.count) to \(model.library.destination.displayName)") { model.recovering = rejects }
                 .disabled(rejects.isEmpty)
-        } else {
-            let rejects = picked.filter { session.bucket(of: $0) == .rejected }
-            let selected = picked.filter { session.bucket(of: $0) == .selected }
-            if !rejects.isEmpty {
-                Button("Keep \(rejects.count)") { markAndFinish(rejects, rejected: false) }
-            }
-            Button("Reject \(selected.count)") { markAndFinish(selected, rejected: true) }
-                .tint(.red)
-                .disabled(selected.isEmpty)
-            if PhotosOption.isOn(), !selected.isEmpty {
-                let adds = !selected.allSatisfy(session.isForPhotos)
-                Button(adds ? "Add \(selected.count) to Photos" : "Don't Add \(selected.count) to Photos") {
-                    session.markForPhotos(selected.map(\.id), adds)
-                    session.isPicking = false
-                    session.clearHighlight()
-                }
-            }
         }
         Button("Done") {
             session.isPicking = false
             session.clearHighlight()
         }
         .bold()
-    }
-
-    private func markAndFinish(_ shots: [MediaItem], rejected: Bool) {
-        session.mark(shots.map(\.id), rejected: rejected)
-        session.isPicking = false
-        session.clearHighlight()
     }
 
     /// The sandbox's, which the simulator can't pick from Files, and those Takeup made.
@@ -272,15 +256,18 @@ struct PadContentView: View {
         guard session.isCardMissing, let source = session.card else { return }
         let name = CardScanner.name(of: source)
         let waited = model.importer.erasesWhenUploaded(source)
+        let isDone = model.importer.doneCard?.card.isSameCard(as: source) == true
         removalMessage = switch model.importer.step {
         case .idle where waited: "It was removed before Takeup could erase it, so it won't be erased. Its import isn't affected."
-        // The import says what became of the card itself.
+        // The import says what became of the card itself, and one it's done with was told to be removed.
         case .copying, .cleaning: ""
+        case .idle where isDone: ""
         case .choosing: "Nothing on it was changed. Put it back in to choose whether to erase it."
         default: "How you sorted it is kept for when you put it back in."
         }
         ActivityLog.note("card", "\(name) was removed (import: \(model.importer.step)), so it's being closed")
         model.importer.cardRemoved(source)
+        if isDone { model.importer.forgetDoneCard() }
         session.close()
         access.release()
         ActivityLog.note("card", "Closed \(name)")
@@ -289,6 +276,19 @@ struct PadContentView: View {
 
     private func open(_ card: URL) {
         Task { await model.open(card) }
+    }
+
+    /// Opens the card picked last time once it's back in the reader, as after it was pulled out
+    /// to take more shots. A card closed with Close Card isn't.
+    private func reopenRemembered() async {
+        guard session.source == nil, session.loading == nil, !choosingCard, access.remembersCard,
+              let card = await access.restore(quietly: true) else { return }
+        // Something else was opened meanwhile.
+        guard session.source == nil else {
+            access.release()
+            return
+        }
+        await model.open(card)
     }
 
     /// A held arrow key didn't repeat on an M1 iPad Pro (iPadOS 27.2), so the app repeats it
@@ -318,7 +318,7 @@ struct PadContentView: View {
             return .handled
         }
         guard press.phase == .down else { return press.phase == .repeat ? .handled : .ignored }
-        return session.perform(press.key, command: press.modifiers.contains(.command)) ? .handled : .ignored
+        return session.perform(press.key, command: press.modifiers.contains(.command), shift: press.modifiers.contains(.shift)) ? .handled : .ignored
     }
 
     /// A key that reached `KeyboardFallback`, done as `handle` would, with the window then asked
@@ -328,7 +328,7 @@ struct PadContentView: View {
         if let direction = CardSession.Direction(key) {
             session.moveFocus(direction, extend: modifiers.contains(.shift))
         } else {
-            _ = session.perform(key, command: modifiers.contains(.command))
+            _ = session.perform(key, command: modifiers.contains(.command), shift: modifiers.contains(.shift))
         }
         keyboardFocus = true
     }
@@ -350,19 +350,26 @@ struct PadContentView: View {
 }
 
 private struct NoCardView: View {
+    /// Where imports go; nil until that's set up.
+    let destination: Destination?
     let chooseCard: () -> Void
+    let setUp: () -> Void
     let testCards: [URL]
     let open: (URL) -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label("Open an SD Card", systemImage: "sdcard")
+            Label("Open a Camera Card", systemImage: "sdcard")
         } description: {
-            Text("Plug in your card reader, then choose the card in Files.")
+            Text("Plug in a card reader with the card in it, tap Open Card, and choose the card in Files. Takeup opens it again by itself whenever it's back in. "
+                 + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
         } actions: {
             Button("Open Card", action: chooseCard)
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(.onAccent)
+            if destination == nil {
+                Button("Choose Where Imports Go…", action: setUp)
+            }
             ForEach(testCards, id: \.self) { card in
                 Button("Open \(card.lastPathComponent)") { open(card) }
             }

@@ -102,19 +102,3 @@ struct TrackpadSwipeArea: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {}
 }
-
-struct KeyHint: View {
-    let key: String
-    let label: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(key)
-                .font(.caption)
-                .padding(.horizontal, 5)
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary))
-            Text(label).foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}

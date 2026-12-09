@@ -6,6 +6,8 @@ struct CardWorkspace<Placeholder: View>: View {
     @ViewBuilder let placeholder: Placeholder
 
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
+    @AppStorage(Bursts.shownKey) private var showsBursts = true
+    @AppStorage(Bursts.stackedKey) private var stacksBursts = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,6 +21,7 @@ struct CardWorkspace<Placeholder: View>: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     CardGridView(session: session)
+                    SelectionOverlay(session: session)
                 }
                 #if os(macOS)
                 // The drag-select rectangle is placed in `LayoutTracker.space`, which this stack
@@ -31,6 +34,12 @@ struct CardWorkspace<Placeholder: View>: View {
         }
         .environment(\.destination, session.destination)
         .onChange(of: order, initial: true) { session.shotOrder = order }
+        .onChange(of: showsBursts, initial: true) { session.showsBursts = showsBursts }
+        .onChange(of: stacksBursts, initial: true) { session.stacksBursts = stacksBursts }
+        // Photos's tab goes when Photos is turned off.
+        .onChange(of: session.tabs) { _, tabs in
+            if !tabs.contains(session.tab) { session.tab = .all }
+        }
         .onChange(of: session.loading) { old, loading in
             if let news = news(of: loading, after: old) { Announcer.say(news) }
         }
@@ -53,7 +62,7 @@ extension EnvironmentValues {
     @Entry var destination = Destination()
 }
 
-/// All, Keepers, Rejects and Already on NAS, each with its count. On the iPad it becomes a
+/// All, then where shots go (the destination, Photos), Rejects and Already on NAS, each with its count. On the iPad it becomes a
 /// menu where the toolbar hasn't room for every tab.
 struct TabPicker: View {
     @Bindable var session: CardSession
@@ -75,7 +84,7 @@ struct TabPicker: View {
                 let count = session.count(of: tab)
                 Text("\(session.title(of: tab)) \(count)")
                     .monospacedDigit()
-                    .accessibilityLabel("\(session.title(of: tab)), \(count) \(count == 1 ? "shot" : "shots")")
+                    .accessibilityLabel("\(session.spokenTitle(of: tab)), \(count) \(count == 1 ? "shot" : "shots")")
                     .tag(tab)
             }
         }
@@ -85,9 +94,12 @@ struct TabPicker: View {
     }
 }
 
-/// The grid's order, as in Finder: by capture date, name, type or size, either way round.
+/// The grid's order, as in Finder: by capture date, name, type or size, either way round; and
+/// whether bursts are shown, which only capture date keeps together.
 struct SortMenu: View {
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
+    @AppStorage(Bursts.shownKey) private var showsBursts = true
+    @AppStorage(Bursts.stackedKey) private var stacksBursts = true
 
     var body: some View {
         Menu {
@@ -100,6 +112,14 @@ struct SortMenu: View {
                 Text("Descending").tag(false)
             }
             .pickerStyle(.inline)
+            Section {
+                Toggle("Show Bursts", isOn: $showsBursts)
+                    .disabled(order.key != .captureDate)
+                    .help("Marks shots taken in quick succession. Only when sorted by capture date.")
+                Toggle("Stack Bursts", isOn: $stacksBursts)
+                    .disabled(order.key != .captureDate || !showsBursts)
+                    .help("Shows each burst as one stack, to open and choose keepers from.")
+            }
         } label: {
             Label("Sort", systemImage: "arrow.up.arrow.down")
         }
@@ -127,13 +147,33 @@ struct ImportsToggle: View {
 struct ImportButton: View {
     let model: AppModel
 
+    /// Shown once asking the destination takes long enough to notice, as a NAS can take seconds.
+    @State private var showsWait = false
+
     var body: some View {
         if model.canImport {
-            Button("Import") { model.planImport() }
-                .buttonStyle(.borderedProminent)
-                .foregroundStyle(.onAccent)
-                .help("Shows a summary of the import before anything happens")
-                .accessibilityValue(model.importSummary)
+            Button {
+                model.planImport()
+            } label: {
+                Text("Import")
+                    .opacity(showsWait ? 0 : 1)
+                    .overlay {
+                        if showsWait { ProgressView().controlSize(.small) }
+                    }
+            }
+            .buttonStyle(.borderedProminent)
+            .foregroundStyle(.onAccent)
+            .help(showsWait ? "Checking \(model.library.destination.phrase)" : "Shows a summary of the import before anything happens")
+            .accessibilityLabel("Import")
+            .accessibilityValue(showsWait ? "Checking \(model.library.destination.phrase)" : model.importSummary)
+            .task(id: model.isPlanning) {
+                guard model.isPlanning else {
+                    showsWait = false
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { showsWait = model.isPlanning }
+            }
         } else {
             // A disabled prominent button still looks pressable.
             Button("Import") {}

@@ -25,7 +25,7 @@ struct WelcomeStep: View {
                     Text("Welcome to Takeup")
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text("Go through a camera card, keep the shots you want, and copy them to a NAS, a drive or your cloud storage's folder. Nothing is erased until every copy has been checked.")
+                    Text("Pick the keepers from a camera card. Takeup copies them where you want them and checks every copy.")
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -34,9 +34,10 @@ struct WelcomeStep: View {
                     offer(nas, from: shared)
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
-                        point("externaldrive", "Choose where imports go", "Takeup checks it can write there before you start.")
-                        point("folder", "Choose how they're filed", "By year, month or day, in the folder you pick.")
-                        point("sdcard", "Choose what happens to the card", "It's left as it is unless you say otherwise.")
+                        point("hand.thumbsdown", "Sort before you copy", "Reject the misses as you look. Rejects wait on this \(Device.name) for \(RejectedBin.keepDays) days in case you change your mind.")
+                        point("folder", "Filed for you", "In folders by date on your NAS, a drive or your cloud storage, or straight into Photos.")
+                        point("checkmark.shield", "Every copy checked", "Each copy is read back before it counts. A card is erased only if you ask, once its shots are safe.")
+                        point("bolt", "Less waiting", "Takeup copies the card to this \(Device.name) while you sort, so importing doesn't wait on it.")
                     }
                 }
             }

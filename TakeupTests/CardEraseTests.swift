@@ -28,7 +28,12 @@ struct Bench {
 
     /// Bigger than what a sample reads, so a difference can hide from one.
     static func bytes(_ seed: UInt8, differingBetweenSamples: Bool = false) -> Data {
-        var data = Data((0..<1_000_000).map { UInt8(($0 + Int(seed)) % 251) })
+        // Byte i is (i + seed) % 251, built a cycle at a time: byte by byte takes a tenth of a
+        // second in a debug build, and most tests write several.
+        let cycle = (0..<251).map { UInt8(($0 + Int(seed)) % 251) }
+        var data = Data(capacity: 1_000_000 + cycle.count)
+        while data.count < 1_000_000 { data.append(contentsOf: cycle) }
+        data.removeLast(data.count - 1_000_000)
         if differingBetweenSamples { data[200_000] ^= 0xFF }
         return data
     }
@@ -506,6 +511,98 @@ struct ImporterEraseTests {
             #expect(importer.waitsToErase)
             #expect(left == [1, 2, 3])
         }
+    }
+
+    final class Ejected {
+        var cards: [URL] = []
+        var fails = false
+    }
+
+    /// Ejecting a card is only noted, as a test card is a folder.
+    func importer(ejected: Ejected, ejects: Bool = true, said: Said = Said(), setting: @escaping () -> EraseMode = { .afterUpload }) -> Importer {
+        Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: setting, notify: { title, _ in said.titles.append(title) }, ejectsCard: { ejects }) { card in
+            if ejected.fails { throw CocoaError(.fileWriteNoPermission) }
+            ejected.cards.append(card)
+            return true
+        }
+    }
+
+    func importing(_ importer: Importer, _ mode: EraseMode) async {
+        let session = CardSession(library: NASIndex(), rejects: rejects)
+        await session.open(card)
+        importer.start(ImportPlan(session: session), eraseMode: mode, asks: false)
+    }
+
+    @Test(arguments: [true, false]) func leavingTheCardIsDoneOnceItIsCopiedWithoutAsking(ejects: Bool) async throws {
+        let ejected = Ejected()
+        let importer = importer(ejected: ejected, ejects: ejects, setting: { .never })
+        await importing(importer, .never)
+        try await until("the card is done with") { importer.step == .idle }
+        #expect(importer.jobs.first?.card == .left)
+        #expect(left == [1, 2, 3])
+        #expect(ejected.cards == (ejects ? [card] : []))
+        #expect(importer.doneCard?.card == card)
+        #expect(importer.doneCard?.isEjected == ejects)
+    }
+
+    @Test func aCardThatCannotBeEjectedSaysSo() async throws {
+        let ejected = Ejected()
+        ejected.fails = true
+        let importer = importer(ejected: ejected, setting: { .never })
+        await importing(importer, .never)
+        try await until("the card is done with") { importer.step != .copying }
+        guard case .failed(let message) = importer.step else { Issue.record("Expected a failure, got \(importer.step)"); return }
+        #expect(message.contains("SANDCARD couldn't be ejected"))
+        #expect(importer.jobs.first?.card == .left)
+        #expect(importer.doneCard == nil)
+    }
+
+    @Test func erasingNowEjectsTheCard() async throws {
+        let ejected = Ejected()
+        let importer = importer(ejected: ejected, setting: { .now })
+        await importing(importer, .now)
+        try await until("the card is erased") { importer.step == .idle }
+        #expect(importer.jobs.first?.card == .erased)
+        #expect(ejected.cards == [card])
+        #expect(importer.doneCard?.isEjected == true)
+    }
+
+    /// What's left is shown instead, as it may have to be imported again.
+    @Test func erasingNowLeavesInACardWithShotsStillOnIt() async throws {
+        try connectNAS()
+        // Passes for the first shot by its sample, so it's left on the card as not the same.
+        try Bench.bytes(1, differingBetweenSamples: true).write(to: nas.appending(path: "\(NAS.importFolder)/DSCF0001.JPG"))
+        let library = NASIndex()
+        await library.refresh()
+        let ejected = Ejected()
+        let importer = importer(ejected: ejected, setting: { .now })
+        let session = CardSession(library: library, rejects: rejects)
+        await session.open(card)
+        let plan = ImportPlan(session: session)
+        try #require(!plan.filesToConfirm.isEmpty)
+        importer.start(plan, eraseMode: .now, asks: false)
+        try await until("the card is erased") { importer.step == .idle }
+        #expect(importer.jobs.first?.eraseReport?.kept.map(\.reason) == [.copyDiffers])
+        #expect(left == [1])
+        #expect(ejected.cards.isEmpty)
+        #expect(importer.doneCard?.isEjected == false)
+    }
+
+    @Test(arguments: [true, false]) func erasingOnceUploadedEjectsTheCardIfNothingIsLeftOnIt(ejects: Bool) async throws {
+        try connectNAS()
+        let ejected = Ejected()
+        let importer = importer(ejected: ejected, ejects: ejects)
+        await importing(importer, .afterUpload)
+        try await until("the card is copied") { importer.step == .idle }
+        #expect(ejected.cards.isEmpty)
+        importer.startWorking()
+        try await until("the card is erased") { importer.history.first?.card == .erased }
+        #expect(left == [])
+        #expect(ejected.cards == (ejects ? [card] : []))
+        #expect(importer.doneCard?.isEjected == ejects)
+        // Shown as it is now only while it's still in.
+        #expect((importer.erasedCard != nil) == !ejects)
+        await importer.retire()
     }
 
     @Test func nowErasesShotsCopiedHereBeforeAnyUpload() async throws {

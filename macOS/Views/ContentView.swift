@@ -3,6 +3,10 @@ import SwiftUI
 struct ContentView: View {
     let model: AppModel
     let volumes: VolumeWatcher
+    let arrivals: CardArrivals
+    let mainWindow: MainWindow
+    /// Opens a card inserted while importing or with the window closed; see `CardArrivals`.
+    let openWaitingCard: () -> Void
 
     @FocusState private var keyboardFocus: Bool
     @State private var choosingFolder = false
@@ -17,7 +21,10 @@ struct ContentView: View {
                 if let visit = SampleShots.visit {
                     NoSampleCardView { Task { await model.open(visit.card) } }
                 } else {
-                    NoCardView(chooseFolder: { choosingFolder = true })
+                    NoCardView(ejected: model.importer.doneCard.flatMap { $0.isEjected ? $0.name : nil },
+                               destination: model.destinations.needsSetup ? nil : model.destinations.current,
+                               chooseFolder: { choosingFolder = true },
+                               setUp: { model.setupPutOff = false })
                 }
             }
             if let item = session.item(session.fullScreenID) {
@@ -77,7 +84,8 @@ struct ContentView: View {
             volumes.refresh()
             // Ejected with no window to close it.
             if session.isCardMissing { session.close() }
-            await model.startUp(opening: SampleShots.visit?.card ?? volumes.cards.first)
+            await model.startUp(opening: SampleShots.visit?.card ?? arrivals.waiting ?? volumes.cards.first)
+            openWaitingCard()
             await model.watchFolder()
         }
         // The share may have been mounted or unmounted, e.g. by Finder or Settings' connection test.
@@ -85,11 +93,14 @@ struct ContentView: View {
             followSource()
             Task { await model.refreshLibrary() }
         }
-        .onChange(of: volumes.lastInserted) { _, insertion in
-            guard let card = insertion?.card else { return }
-            NSApp.activate()
-            Task { await model.open(card) }
+        .onChange(of: model.isImporting) { _, importing in
+            if !importing { openWaitingCard() }
         }
+        .onAppear {
+            mainWindow.viewAppeared()
+            NSApp.setActivationPolicy(.regular)
+        }
+        .onDisappear { mainWindow.viewDisappeared() }
     }
 
     /// Closes the card or folder that's open once its volume has gone, or opens it where it went.
@@ -170,19 +181,34 @@ struct ContentView: View {
             return .handled
         }
         if repeating { return .handled }
-        return session.perform(press.key, command: press.modifiers.contains(.command)) ? .handled : .ignored
+        return session.perform(press.key, command: press.modifiers.contains(.command), shift: press.modifiers.contains(.shift)) ? .handled : .ignored
     }
 }
 
 private struct NoCardView: View {
+    /// The card Takeup ejected once it was done with it.
+    let ejected: String?
+    /// Where imports go; nil until that's set up.
+    let destination: Destination?
     let chooseFolder: () -> Void
+    let setUp: () -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label("Insert an SD Card", systemImage: "sdcard")
+            if let ejected {
+                Label("\(ejected) is ejected", systemImage: "eject")
+            } else {
+                Label("Insert a Camera Card", systemImage: "sdcard")
+            }
         } description: {
-            Text("Takeup opens a camera card as soon as it's inserted.")
+            Text((ejected == nil ? "Takeup opens it as soon as it's in. " : "You can remove it now. Takeup opens the next card as soon as it's in. ")
+                + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
         } actions: {
+            if destination == nil {
+                Button("Choose Where Imports Go…", action: setUp)
+                    .buttonStyle(.borderedProminent)
+                    .foregroundStyle(.onAccent)
+            }
             Button("Open Folder…", action: chooseFolder)
         }
     }

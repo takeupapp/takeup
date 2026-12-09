@@ -7,7 +7,7 @@ struct ChooseFolderStep: View {
     var body: some View {
         OnboardingPage(
             title: "Choose the import folder",
-            message: "Imported shots go into this folder, in folders by date. Takeup never changes anything else in it.",
+            message: "Imported shots go into this folder. Takeup never changes anything else in it.",
             canContinue: flow.draft.folder != nil,
             onContinue: { flow.next(after: .chooseFolder) }
         ) {

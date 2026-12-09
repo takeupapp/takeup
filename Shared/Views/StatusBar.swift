@@ -27,6 +27,7 @@ struct StatusBar: View {
                 }
                 .layoutPriority(-0.5)
                 copyAheadStatus
+                if let card = session.card { cardStatus(card) }
             }
             Spacer()
             if session.source != nil { hint }
@@ -43,14 +44,26 @@ struct StatusBar: View {
         ViewThatFits(in: .horizontal) {
             #if os(macOS)
             if session.past == nil {
-                Text("X reject or un-reject · Space full screen")
+                let photos = session.offersPhotos ? " · P Photos" : ""
+                if session.burst(of: session.focusedID) != nil {
+                    Text("X reject or keep\(photos) · B keep only this in the burst · Space full screen")
+                }
+                Text("X reject or keep\(photos) · Space full screen")
             } else {
                 Text("Pick rejects to upload them · Space full screen")
             }
             #else
-            Text(session.past == nil
-                 ? "Tap to view · Touch and hold to reject"
-                 : "Select rejects to upload them")
+            if session.isPicking, session.past == nil {
+                Text("Tap shots to select them, then choose where they go")
+                Text("Tap shots to select them")
+            } else if session.past == nil {
+                Text(session.offersPhotos
+                     ? "Tap a shot to view it · Tap ✕ to reject, or \(session.destination.displayName) and Photos to choose where it goes"
+                     : "Tap a shot to view it · Tap ✕ to reject it")
+                Text("Tap to view · ✕ to reject")
+            } else {
+                Text("Select rejects to upload them")
+            }
             #endif
             Color.clear.frame(width: 0, height: 0)
         }
@@ -64,8 +77,10 @@ struct StatusBar: View {
 
     @ViewBuilder
     private var nasStatus: some View {
-        if session.isCheckingNAS {
-            Label("Checking the card against \(library.destination.phrase)", systemImage: "arrow.triangle.2.circlepath")
+        if !library.destination.isConfigured, !NAS.usesSandboxFolder {
+            Label("Imports not set up yet", systemImage: "circle.dashed")
+        } else if session.isCheckingNAS {
+            Label("Looking for shots already \(library.destination.located)", systemImage: "arrow.triangle.2.circlepath")
         } else {
             libraryStatus
         }
@@ -75,13 +90,13 @@ struct StatusBar: View {
     private var libraryStatus: some View {
         switch library.status {
         case .refreshing:
-            Label("Updating the index of \(library.destination.phrase)", systemImage: "arrow.triangle.2.circlepath")
+            Label("Checking what's \(library.destination.located)", systemImage: "arrow.triangle.2.circlepath")
         case .ready:
             Label("\(library.destination.displayName) connected", systemImage: "circle.fill").foregroundStyle(.fern)
         case .notConnected:
             Label("\(library.destination.displayName) not connected", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.marigold)
         case .idle:
-            Label(updatedText.map { "\(library.destination.displayName) index from \($0)" } ?? "\(library.destination.displayName) not checked yet", systemImage: "circle")
+            Label(updatedText.map { "\(library.destination.displayName) checked \($0)" } ?? "\(library.destination.displayName) not checked yet", systemImage: "circle")
         }
     }
 
@@ -101,6 +116,21 @@ struct StatusBar: View {
                 .help("Copying ahead stops with \(CopyAhead.freeSpaceFloor.formatted(.byteCount(style: .file))) left free on this \(Device.name). Import copies the rest, if there's room.")
         case .idle, .done:
             EmptyView()
+        }
+    }
+
+    /// Whether the card has to stay in, or can come out, once an import is done with it.
+    @ViewBuilder
+    private func cardStatus(_ card: URL) -> some View {
+        let name = CardScanner.name(of: card)
+        if importer.erasesWhenUploaded(card) {
+            Label("Leave \(name) in until it's erased", systemImage: "sdcard")
+        } else if importer.pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }) {
+            Label("Leave \(name) in until it's uploaded", systemImage: "sdcard")
+        } else if importer.step == .idle, let done = importer.doneCard, !done.isEjected, done.card.isSameCard(as: card) {
+            #if os(iOS)
+            Label("You can remove \(name)", systemImage: "checkmark.circle").foregroundStyle(.fern)
+            #endif
         }
     }
 

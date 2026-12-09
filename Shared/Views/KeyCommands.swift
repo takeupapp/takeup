@@ -13,22 +13,42 @@ extension CardSession.Direction {
 }
 
 extension CardSession {
-    /// The keys a window handles: the arrows (see `moveFocus`) and those `perform` takes.
-    static let navigationKeys: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow, .space, "x", "p", "k", "a", .escape]
+    /// The keys a window handles: the arrows (see `moveFocus`) and those `perform` takes. With ⇧
+    /// a letter can arrive as a capital.
+    static let navigationKeys: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow, .space, .return, "x", "X", "b", "B", "p", "k", "a", "z", .escape]
 
-    /// Space, X, P, K, ⌘A and Escape, as both apps take them. Whether the key did anything.
-    func perform(_ key: KeyEquivalent, command: Bool) -> Bool {
-        switch key {
+    /// Space, Return, X, ⇧X, B, ⇧B, P, K, Z, ⌘A and Escape, as both apps take them, with the same
+    /// meaning in the grid, full screen and a burst. Whether the key did anything.
+    func perform(_ key: KeyEquivalent, command: Bool, shift: Bool = false) -> Bool {
+        let done = performKey(key, command: command, shift: shift)
+        if done, !command, ["x", "X", "p", "b", "B", .return].contains(key) { ShortcutLegend.used() }
+        return done
+    }
+
+    private func performKey(_ key: KeyEquivalent, command: Bool, shift: Bool) -> Bool {
+        switch key == "X" ? "x" : key == "B" ? "b" : key {
         case .space:
             toggleFullScreen()
+        case .return:
+            // Into a stack's frames, from full screen or the grid.
+            guard !command, openBurst == nil, let tile = fullScreenID ?? (highlighted.count <= 1 ? focusedID : nil),
+                  stack(of: tile) != nil
+            else { return false }
+            openBurstView(tile)
         case "x":
-            toggleRejected()
+            if shift { rejectAndMoveOn() } else { toggleRejected() }
+        case "b":
+            guard !command else { return false }
+            return shift ? highlightBurst() : keepOnlyThis()
         case "p":
-            guard !command, PhotosOption.isOn() else { return false }
+            guard !command, offersPhotos else { return false }
             togglePhotos()
         case "k":
             // Space would be the natural key, but it opens and closes full screen, as in Finder.
             return togglePlayback()
+        case "z":
+            guard !command else { return false }
+            return toggleBurstZoom()
         case "a":
             guard command, fullScreenID == nil else { return false }
             #if os(iOS)

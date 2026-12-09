@@ -1,7 +1,4 @@
 import Foundation
-#if os(macOS)
-import ServiceManagement
-#endif
 
 /// Holds the model the windows work with, and swaps it for a new one when sample shots are entered
 /// or left, or Takeup is reset. The views are rebuilt with it, as if the app had been relaunched.
@@ -53,7 +50,7 @@ final class AppHost {
         defer { isSwitching = false }
         await model.retire()
         #if os(macOS)
-        if !Sandbox.isOn, SMAppService.mainApp.status == .enabled { try? await SMAppService.mainApp.unregister() }
+        if CardWaiting.shared.isOn { CardWaiting.shared.set(false) }
         #endif
         // Without waiting for anything from here on, or the old model could save its settings again.
         model.destinations.passwords.removeAll()
@@ -70,7 +67,7 @@ final class AppHost {
     private static let resetKeys: [String] = {
         var keys = [EraseMode.key, ImportsPanel.isShownKey]
         #if os(iOS)
-        keys.append(CardAccess.bookmarkKey)
+        keys += [CardAccess.bookmarkKey, CardAccess.pickedFromKey]
         #else
         keys.append(SettingsView.paneKey)
         #endif

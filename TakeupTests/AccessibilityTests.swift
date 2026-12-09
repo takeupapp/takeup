@@ -169,7 +169,7 @@ struct AccessibleWindow {
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 1400), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: view.frame(width: 900, height: 1400))
-        window.orderFrontRegardless()
+        window.orderFrontOffScreen()
         try await Task.sleep(for: .milliseconds(600))
     }
 

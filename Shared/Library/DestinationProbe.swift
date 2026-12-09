@@ -37,6 +37,7 @@ final class DestinationProbe: ConnectionCheck.Probe {
     private var place: String { folder.isEmpty ? share : "\(share)/\(folder)" }
 
     func run(_ step: ConnectionCheck.Step) async throws -> String {
+        if destination.kind == .photos { return try await Self.allowPhotos() }
         if destination.kind == .folder {
             guard let place = destination.folder else { throw ConnectionCheck.Failure("Choose a folder.") }
             return try await Self.run(step, on: place)
@@ -50,8 +51,19 @@ final class DestinationProbe: ConnectionCheck.Probe {
             guard let store else { throw ConnectionCheck.Failure("Open the folder first.") }
             try await WriteCheck.run(on: store, folder: folder)
             return "Wrote and deleted a test file in \(place)"
-        case .space: return ""
+        case .space, .allowPhotos: return ""
         }
+    }
+
+    /// Asks for access to add to Photos, which is all Takeup asks for. A sandbox never reaches the
+    /// library, and Test Mode adds to a folder of its own instead.
+    private static func allowPhotos() async throws -> String {
+        #if TEST_MODE
+        if Sandbox.isTestMode, !TestPhotos.shared.usesRealLibrary { return "Test Mode adds to a folder of its own instead" }
+        #endif
+        if Sandbox.root != nil || ProcessInfo.isRunningTests { return PhotosLibrary.Unavailable().localizedDescription }
+        guard await PhotosLibrary.requestAccess() else { throw ConnectionCheck.Failure(PhotosLibrary.NotAllowed().localizedDescription) }
+        return "Takeup may add shots to Photos. It can't see what's there."
     }
 
     func finish() async {
@@ -152,7 +164,7 @@ final class DestinationProbe: ConnectionCheck.Probe {
                 : "\(place.place) isn't there any more. Choose it again, or choose another folder.")
         }
         switch step {
-        case .reach, .signIn: return ""
+        case .reach, .signIn, .allowPhotos: return ""
         case .openFolder:
             if let refusal = FolderPlace.refusal(for: url, card: nil) { throw ConnectionCheck.Failure(refusal.localizedDescription) }
             _ = try await store.contents(of: "")
@@ -174,7 +186,7 @@ final class DestinationProbe: ConnectionCheck.Probe {
         let store = store ?? NAS.standIn(for: destination)
         self.store = store
         switch step {
-        case .reach, .signIn, .space: return "The sandbox's own folder"
+        case .reach, .signIn, .space, .allowPhotos: return "The sandbox's own folder"
         case .openFolder:
             try await checkFolder(in: store)
             return "Opened \(place)"

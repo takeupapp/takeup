@@ -1,18 +1,32 @@
 import SwiftUI
 
-/// Settings → Photos: lets shots be marked with P to be added to the Photos library as well, once
-/// they're imported. Turning it on asks for access to add to Photos.
+/// Settings → Photos: whether shots can go to the Photos library as well, once they're imported, and
+/// whether a keeper goes there unless taken off or only once sent. With Photos as the destination,
+/// only whether RAW files go too. Turning it on asks for access to add to Photos.
 struct PhotosSection: View {
+    var destination = NAS.destination
+
     @AppStorage(PhotosOption.key) private var isOn = false
-    @AppStorage(PhotosOption.rawKey) private var includesRaw = false
+    @AppStorage(PhotosOption.everyKey) private var addsEvery = false
+    @AppStorage(PhotosOption.rawKey) private var includesRaw = PhotosOption.includesRawByDefault
     @State private var refused = false
+
+    private var isDestination: Bool { destination.kind == .photos }
 
     var body: some View {
         Section {
-            Toggle("Add chosen shots to Photos", isOn: Binding(get: { isOn && PhotosOption.isAvailable }, set: turn))
-                .disabled(!PhotosOption.isAvailable)
-            if isOn, PhotosOption.isAvailable {
+            if isDestination {
                 Toggle("Include RAW files", isOn: $includesRaw)
+            } else {
+                Toggle("Also add to Photos", isOn: Binding(get: { isOn && PhotosOption.isAvailable }, set: turn))
+                    .disabled(!PhotosOption.isAvailable)
+                if isOn, PhotosOption.isAvailable {
+                    Picker("New keepers", selection: $addsEvery) {
+                        Text("Go to Photos too").tag(true)
+                        Text("Stay off Photos").tag(false)
+                    }
+                    Toggle("Include RAW files", isOn: $includesRaw)
+                }
             }
         } header: {
             Text("Photos")
@@ -27,17 +41,26 @@ struct PhotosSection: View {
     }
 
     private var explanation: String {
+        if isDestination {
+            let raw = includesRaw
+                ? "Shots taken as RAW and JPEG or HEIF go to Photos as a pair."
+                : "Only the JPEG or HEIF of a RAW pair goes to Photos. Its RAW file stays on the card, and so does the shot when the card is erased."
+            return "Imports go to Photos, so every keeper is added. \(raw)\(testNote)"
+        }
         guard PhotosOption.isAvailable else { return "Shots aren't added to Photos with the sample shots." }
         guard isOn else {
-            return "Choose shots to add to your Photos library as well as importing them, so you can edit them on your other devices."
+            return "Send your favorites, or every keeper, to your Photos library as well as importing them, so you can edit and share them on your other devices."
         }
         #if os(macOS)
-        let key = "Press P"
+        let how = "Click the Photos button on a shot, or press P"
         #else
-        let key = "In Select mode, tap Add to Photos, or press P,"
+        let how = "Tap the Photos button on a shot, or swipe up in full screen and lean right"
         #endif
+        let which = addsEvery
+            ? "Every keeper goes to Photos too. \(how) to keep one off it."
+            : "\(how) to send it to Photos too."
         let raw = includesRaw ? " Shots taken as RAW and JPEG or HEIF go to Photos as a pair." : " Only the JPEG or HEIF of a RAW pair goes to Photos."
-        return "\(key) to mark a shot. Each is added once it's \(NAS.destination.located), with its original file name.\(raw)\(testNote)"
+        return "\(which) Each is added once it's \(destination.located), with its original file name.\(raw)\(testNote)"
     }
 
     private var testNote: String {

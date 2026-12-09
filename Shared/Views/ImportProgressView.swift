@@ -6,6 +6,9 @@ struct ImportProgressView: View {
 
     @State private var confirming = false
     @State private var milestones = ProgressMilestones()
+    #if os(macOS)
+    @AppStorage(EjectOption.key) private var ejects = EjectOption.default
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -109,7 +112,7 @@ struct ImportProgressView: View {
                         value: progress,
                         detail: progress >= 1 ? nil : importer.eraseMode == .afterUpload || importer.readsCard
                             ? "Carries on in the background. Follow it in Imports."
-                            : "Carries on in the background after the card is \(Self.removed). Follow it in Imports.")
+                            : "Carries on in the background after the card is \(removed). Follow it in Imports.")
         }
     }
 
@@ -127,13 +130,13 @@ struct ImportProgressView: View {
             HStack {
                 if importer.eraseMode == .never {
                     Spacer()
-                    Button(importer.readsCard ? "Done" : Self.doneTitle) { importer.finish(.leave) }
+                    Button(importer.readsCard ? "Done" : doneTitle) { importer.finish(.leave) }
                         .help("Leaves every shot on the card")
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
                         .foregroundStyle(.onAccent)
                 } else {
-                    Button(Self.leaveTitle) { importer.finish(.leave) }
+                    Button(leaveTitle) { importer.finish(.leave) }
                         .help("Leaves every shot on the card")
                     Spacer()
                     Button(importer.eraseMode == .now ? "Erase Now…" : "Erase When Uploaded…", role: .destructive) { confirming = true }
@@ -210,23 +213,20 @@ struct ImportProgressView: View {
         var lines: [String] = []
         if importer.eraseMode == .now {
             if let onlyCopy { lines.append(onlyCopy) }
-            lines.append(importer.destination.copiesStayHere
-                ? "Every shot is compared in full with its copy \(importer.destination.located) first, if it's there already."
-                : "Shots already \(importer.destination.located) are compared in full with their copies there first.")
         } else {
-            lines.append("Each shot is deleted only after every file of it is confirmed \(importer.destination.located). Shots that were there before this import are compared in full.")
+            lines.append("Each shot is deleted once it's confirmed \(importer.destination.located).")
             if importer.destination.copiesStayHere { lines.append(importer.destination.onlyHereNote) }
         }
         if importer.rejectedShots > 0 {
-            lines.append("\(importer.rejectedShots) \(importer.rejectedShots == 1 ? "of the shots is a reject. Its only copy is" : "of the shots are rejects. Their only copies are") in the Rejected bin on this \(Device.name), for up to \(RejectedBin.keepDays) days.")
+            lines.append("\(importer.rejectedShots) \(importer.rejectedShots == 1 ? "reject is" : "rejects are") kept only in the Rejected bin on this \(Device.name), for up to \(RejectedBin.keepDays) days.")
         }
         if importer.shotsStaying > 0 {
-            lines.append("\(importer.shotsStaying) \(importer.shotsStaying == 1 ? "shot" : "shots") couldn't be found \(importer.destination.located) just now, and \(importer.shotsStaying == 1 ? "stays" : "stay") on the card unless \(importer.shotsStaying == 1 ? "it's" : "they're") confirmed.")
+            lines.append("\(importer.shotsStaying) \(importer.shotsStaying == 1 ? "shot" : "shots") couldn't be found \(importer.destination.located) just now, so \(importer.shotsStaying == 1 ? "it stays" : "they stay") on the card unless confirmed.")
         }
         if let unread = importer.currentJob?.unread {
-            lines.append("\(unread.count == 1 ? "The file" : "The \(unread.count) files") that couldn't be copied \(unread.count == 1 ? "stays" : "stay") on the card, with any other files of the same \(unread.count == 1 ? "shot" : "shots").")
+            lines.append("\(unread.count == 1 ? "The file" : "The \(unread.count) files") that couldn't be copied \(unread.count == 1 ? "stays" : "stay") on the card, with the rest of \(unread.count == 1 ? "its shot" : "their shots").")
         }
-        lines.append("Anything that can't be confirmed stays on the card, as do files Takeup doesn't import.")
+        lines.append("Nothing is deleted until its copy is checked. Anything that can't be stays on the card, as do files Takeup doesn't import.")
         return lines.joined(separator: "\n\n")
     }
 
@@ -250,15 +250,15 @@ struct ImportProgressView: View {
 
     // iPadOS has no ejecting: the card is simply pulled out.
     #if os(macOS)
-    private static let leaveTitle = "Eject Only"
+    private var leaveTitle: String { ejects ? "Eject Only" : "Leave Card as Is" }
     /// When there's no erasing to turn down.
-    private static let doneTitle = "Eject"
-    private static let removed = "ejected"
+    private var doneTitle: String { ejects ? "Eject" : "Done" }
+    private var removed: String { ejects ? "ejected" : "removed" }
     #else
-    private static let leaveTitle = "Leave Card as Is"
+    private var leaveTitle: String { "Leave Card as Is" }
     /// When there's no erasing to turn down.
-    private static let doneTitle = "Done"
-    private static let removed = "removed"
+    private var doneTitle: String { "Done" }
+    private var removed: String { "removed" }
     #endif
 }
 

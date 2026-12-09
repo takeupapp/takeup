@@ -72,7 +72,7 @@ struct PhotosImportTests {
         let session = CardSession(library: NASIndex(), rejects: rejects, photos: picks)
         await session.open(card)
         let marked = session.items.filter { $0.stem != "DSCF0003" }
-        session.markForPhotos(marked.map(\.id), true)
+        session.send(marked.map(\.id), to: .destinationAndPhotos)
         rejects.set(session.items.filter { $0.stem == "DSCF0002" }, rejected: true)
         var plan = ImportPlan(session: session)
         plan.macFreeBytes = free
@@ -98,8 +98,7 @@ struct PhotosImportTests {
             return "asset-1"
         })
         importer.start(plan, eraseMode: .never, asks: false)
-        try await until("the card is copied") { importer.step == .choosing }
-        importer.finish(.leave)
+        try await until("the card is copied") { importer.step == .idle }
         importer.startWorking()
         try await until("the import finishes") { importer.history.first?.isFinished == true }
 
@@ -117,8 +116,7 @@ struct PhotosImportTests {
             throw PhotosLibrary.NotAllowed()
         })
         importer.start(plan, eraseMode: .never, asks: false)
-        try await until("the card is copied") { importer.step == .choosing }
-        importer.finish(.leave)
+        try await until("the card is copied") { importer.step == .idle }
         importer.startWorking()
         try await until("the import finishes") { importer.history.first?.isFinished == true }
 
@@ -157,8 +155,94 @@ struct PhotosImportTests {
         await session.open(card)
         session.highlightAll()
         session.togglePhotos()
-        #expect(picks.keys.isEmpty)
+        #expect(picks.decisions.isEmpty)
         #expect(ImportPlan(session: session).photosShots.isEmpty)
+    }
+
+    @Test func photosOnARejectKeepsItAndSendsItThereAsWell() async throws {
+        defer { Sandbox.defaults.removeObject(forKey: PhotosOption.key) }
+        let session = CardSession(library: NASIndex(), rejects: rejects, photos: picks)
+        await session.open(card)
+        let first = try #require(session.items.first)
+        session.mark([first.id], rejected: true)
+        #expect(session.route(of: first) == .nowhere)
+        session.togglePhotos([first.id])
+        #expect(session.route(of: first) == .destinationAndPhotos)
+        #expect(session.undoTitle == "Undo Add to Photos")
+        session.undo()
+        #expect(session.route(of: first) == .nowhere)
+        #expect(picks.decision(for: first) == nil)
+    }
+
+    @Test func aRejectKeptAgainGoesBackWhereItWas() async throws {
+        defer { Sandbox.defaults.removeObject(forKey: PhotosOption.key) }
+        let session = CardSession(library: NASIndex(), rejects: rejects, photos: picks)
+        await session.open(card)
+        let first = try #require(session.items.first)
+        session.send([first.id], to: .destinationAndPhotos)
+        session.toggleRejected([first.id])
+        #expect(session.route(of: first) == .nowhere)
+        #expect(!session.isForPhotos(first))
+        session.toggleRejected([first.id])
+        #expect(session.route(of: first) == .destinationAndPhotos)
+    }
+
+    @Test func sendingSeveralIsOneStepToUndo() async throws {
+        defer { Sandbox.defaults.removeObject(forKey: PhotosOption.key) }
+        let session = CardSession(library: NASIndex(), rejects: rejects, photos: picks)
+        await session.open(card)
+        let shots = session.items
+        session.send([shots[0].id], to: .nowhere)
+        session.send([shots[1].id], to: .destinationAndPhotos)
+        session.send(shots.map(\.id), to: .destination)
+        #expect(shots.allSatisfy { session.route(of: $0) == .destination })
+        #expect(session.undoTitle == "Undo Keep")
+        session.undo()
+        #expect(session.route(of: shots[0]) == .nowhere)
+        #expect(session.route(of: shots[1]) == .destinationAndPhotos)
+        #expect(session.route(of: shots[2]) == .destination)
+        session.redo()
+        #expect(shots.allSatisfy { session.route(of: $0) == .destination })
+    }
+
+    @Test func everyKeeperGoesUnlessTakenOff() async throws {
+        defer {
+            Sandbox.defaults.removeObject(forKey: PhotosOption.key)
+            Sandbox.defaults.removeObject(forKey: PhotosOption.everyKey)
+        }
+        Sandbox.defaults.set(true, forKey: PhotosOption.everyKey)
+        let session = CardSession(library: NASIndex(), rejects: rejects, photos: picks)
+        await session.open(card)
+        let off = try #require(session.items.first { $0.stem == "DSCF0003" })
+        #expect(session.items.allSatisfy(session.isForPhotos))
+        session.togglePhotos([off.id])
+        #expect(session.route(of: off) == .destination)
+        let plan = ImportPlan(session: session)
+        #expect(plan.photosShots.map { ($0 as NSString).lastPathComponent }.sorted() == ["DSCF0001", "DSCF0002"])
+        #expect(!plan.photosTakesEvery)
+    }
+
+    @Test func thePhotosTabKeepsItsShotsUntilRefreshed() async throws {
+        defer { Sandbox.defaults.removeObject(forKey: PhotosOption.key) }
+        let session = CardSession(library: NASIndex(), rejects: rejects, photos: picks)
+        await session.open(card)
+        #expect(session.tabs.contains(.photos))
+        let first = try #require(session.items.first)
+        session.send([first.id], to: .destinationAndPhotos)
+        session.tab = .photos
+        #expect(session.displayOrder.map(\.id) == [first.id])
+        session.togglePhotos([first.id])
+        #expect(session.displayOrder.map(\.id) == [first.id])
+        #expect(session.changedInTab == 1)
+        session.refreshTab()
+        #expect(session.displayOrder.isEmpty)
+    }
+
+    @Test func picksSavedBeforeDecisionsStillCount() async throws {
+        let url = base.appending(path: "old-picks.json")
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        try JSONFile.write(Set(["a", "b"]), to: url)
+        #expect(PhotosPicks(fileURL: url).decisions == ["a": true, "b": true])
     }
 
     @Test func markingIsUndone() async throws {

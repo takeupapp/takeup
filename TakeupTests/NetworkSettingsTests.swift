@@ -35,7 +35,7 @@ struct NetworkSettingsTests {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 560), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: view)
-        window.orderFrontRegardless()
+        window.orderFrontOffScreen()
         return window
     }
 

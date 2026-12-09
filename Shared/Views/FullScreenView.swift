@@ -8,14 +8,75 @@ struct FullScreenView: View {
     /// The status bar's height, when full screen extends under it.
     var topInset: CGFloat = 0
 
-    /// Room at the bottom for the filmstrip and the caption line under it.
-    private static let insets = EdgeInsets(top: 12, leading: 12, bottom: Filmstrip.height + 66, trailing: 12)
+    /// Room at the top for the close button, and at the bottom for the filmstrip, the buttons
+    /// under it and the line of keys under those.
+    #if os(iOS)
+    private static let insets = EdgeInsets(top: 56, leading: 12, bottom: Filmstrip.height + 104, trailing: 12)
+    #else
+    private static let insets = EdgeInsets(top: 48, leading: 12, bottom: Filmstrip.height + 92, trailing: 12)
+    #endif
+    /// The iPad's toolbar sits right behind the close button, so it's hidden entirely there.
+    #if os(iOS)
+    private static let backdrop = 1.0
+    #else
+    private static let backdrop = 0.97
+    #endif
+    /// How far a swipe up or down has to go, or be flung, to keep or reject the shot.
+    private static let swipeDistance: CGFloat = 110
+    private static let flingDistance: CGFloat = 420
+    /// How far sideways a swipe up leans to choose between the destination alone and with Photos.
+    private static let lean: CGFloat = 36
 
-    /// How far the photo has been pulled down toward closing, following the finger.
+    #if os(iOS)
+    static let knowsSwipesKey = "knowsFullScreenSwipes"
+    /// Set once a swipe has sent a shot to Photos, or where Photos isn't offered has kept or
+    /// rejected one, after which the hint at the top goes: leaning is the part not seen otherwise.
+    @AppStorage(knowsSwipesKey) private var knowsSwipes = false
+    #endif
+
+    /// How far the photo has been pulled, following the finger.
     @State private var pull: CGSize = .zero
     /// The direction the swipe under way started in, which decides what it does.
     @State private var swipeAxis: Axis?
-    private var pullProgress: CGFloat { min(max(pull.height / 500, 0), 1) }
+    /// How far a pinch has shrunk the photo toward closing.
+    @State private var pinch: CGFloat = 1
+    /// Where the last swipe sent its shot, shown for a moment over the next one.
+    @State private var sent: SentShot?
+    /// In the burst view, how far the photo is zoomed in, kept from frame to frame so focus can be
+    /// compared at the same spot; and where it's panned to.
+    @State private var zoom: CGFloat = 1
+    @State private var zoomBase: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var panBase: CGSize = .zero
+    /// Pulling down closes a shot that can't be culled, and rejects one that can.
+    private var pullProgress: CGFloat {
+        let closing = route == nil ? min(max(pull.height / 500, 0), 1) : 0
+        return max(closing, min(max((1 - pinch) / 0.5, 0), 1))
+    }
+    private var isBurstView: Bool { session.openBurst != nil }
+    /// The stacked burst on screen, outside the burst view, which stands for all its frames.
+    private var stack: CardSession.Stack? { isBurstView ? nil : session.stack(of: item.id) }
+    /// What's on screen: a stack's frame on top.
+    private var shown: MediaItem { stack?.cover ?? item }
+    private var shownBucket: Bucket { stack.map { $0.kept == 0 ? .rejected : .selected } ?? bucket }
+    /// In the burst view, the frame's own, though the first frame is also its stack's tile.
+    private var route: CardSession.Route? { isBurstView ? session.route(of: item) : session.tileRoute(of: item) }
+    /// What letting go now would do, while a swipe up or down is under way.
+    private var swipeIntent: SwipeIntent? {
+        guard swipeAxis == .vertical, let route, pull.height != 0 else { return nil }
+        let progress = min(abs(pull.height) / Self.swipeDistance, 1)
+        if pull.height > 0 { return SwipeIntent(route: .nowhere, progress: progress) }
+        let target: CardSession.Route = if !session.offersPhotos {
+            .destination
+        } else if pull.width > Self.lean {
+            .destinationAndPhotos
+        } else if pull.width < -Self.lean {
+            .destination
+        } else {
+            route == .destinationAndPhotos ? .destinationAndPhotos : .destination
+        }
+        return SwipeIntent(route: target, progress: progress)
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     #if os(macOS)
@@ -28,36 +89,68 @@ struct FullScreenView: View {
             let presented = session.fullScreenPresented
             // With Reduce Motion it only fades.
             let source = session.fullScreenClosesInPlace || reduceMotion ? nil : sourceFrame(in: container)
-            let target = fittedFrame(in: geometry.size, below: topInset)
+            let target = fittedFrame(in: geometry.size, below: topInset, aspect: shown.aspectRatio)
             let frame = presented ? target : (source ?? target)
 
             ZStack(alignment: .bottom) {
-                Color.black.opacity(presented ? (reduceTransparency ? 1 : 0.97) * (1 - pullProgress) : 0)
+                Color.black.opacity(presented ? (reduceTransparency ? 1 : Self.backdrop) * (1 - pullProgress) : 0)
 
                 FullScreenShot(session: session, item: item, bucket: bucket, alreadyOnNAS: alreadyOnNAS)
                     .frame(width: target.width, height: target.height)
                     .position(x: target.midX, y: target.midY)
                     .allowsHitTesting(false)
 
-                FullScreenImage(session: session, item: item, rounded: !presented)
+                SwipeWash(intent: swipeIntent)
+                    .allowsHitTesting(false)
+
+                FullScreenImage(session: session, item: shown, rounded: !presented)
                     .frame(width: frame.width, height: frame.height)
+                    .scaleEffect(isBurstView ? zoom : 1)
+                    .offset(isBurstView ? pan : .zero)
+                    .frame(width: frame.width, height: frame.height)
+                    .clipped()
                     .overlay {
                         // Rejected shots keep their true colour so the decision can be judged
                         // fairly; the outline marks them instead.
-                        if bucket == .rejected {
+                        if shownBucket == .rejected {
                             RoundedRectangle(cornerRadius: presented ? 3 : 7)
                                 .stroke(.red, lineWidth: 3)
                                 .padding(presented ? -6 : 0)
                         }
                     }
-                    .animation(.easeOut(duration: 0.2), value: bucket)
+                    .animation(.easeOut(duration: 0.2), value: shownBucket)
                     // With no tile to shrink into, it sinks back slightly as it fades.
-                    .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * pullProgress))
+                    .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * pullProgress) * (1 - 0.06 * (swipeIntent?.progress ?? 0)))
                     .position(x: frame.midX, y: frame.midY)
-                    .offset(pull)
+                    .offset(route == nil ? pull : CGSize(width: pull.width * 0.5, height: pull.height * 0.7))
                     .opacity(presented || source != nil ? 1 : 0)
                     .id(item.id)
                     .transition(.identity)
+
+                #if os(iOS)
+                if presented, !knowsSwipes, route != nil, swipeIntent == nil {
+                    SwipeHint(offersPhotos: session.offersPhotos)
+                        .padding(.top, topInset + 14)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+                #endif
+
+                SwipeTargets(intent: swipeIntent, destination: session.destination, offersPhotos: session.offersPhotos)
+                    .padding(.top, topInset + 12)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+
+                if let sent {
+                    // Where the target it was swiped to showed, so that target seems to confirm.
+                    SwipeConfirmation(route: sent.route, destination: session.destination)
+                        .padding(sent.route == .nowhere ? .bottom : .top, sent.route == .nowhere ? Filmstrip.height + 130 : topInset + 12)
+                        .frame(maxHeight: .infinity, alignment: sent.route == .nowhere ? .bottom : .top)
+                        .allowsHitTesting(false)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                        .id(sent.id)
+                }
 
                 VStack(spacing: 6) {
                     Filmstrip(session: session)
@@ -68,6 +161,14 @@ struct FullScreenView: View {
                 .padding(.top, 10)
                 .environment(\.colorScheme, .dark)
                 .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
+
+                closeButton
+                    .padding(.top, topInset + 12)
+                    .padding(.leading, 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .environment(\.colorScheme, .dark)
+                    .opacity(presented && swipeIntent == nil ? 1 - min(pullProgress * 4, 1) : 0)
+
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
@@ -77,14 +178,25 @@ struct FullScreenView: View {
             #if os(iOS)
             .contentShape(Rectangle())
             .gesture(swipe)
+            .simultaneousGesture(isBurstView ? nil : pinchToClose)
+            .simultaneousGesture(isBurstView ? zoomGesture : nil)
+            .simultaneousGesture(isBurstView ? TapGesture(count: 2).onEnded { toggleZoom() } : nil)
             .gesture(TrackpadSwipe(moved: swipeMoved, ended: swipeEnded))
             #else
+            .simultaneousGesture(isBurstView ? zoomGesture : nil)
             .background { TrackpadSwipeArea(monitor: trackpad).allowsHitTesting(false).accessibilityHidden(true) }
             .onAppear {
                 trackpad.start(leavesAlone: { session.layout.filmstrip.contains($0) }, moved: swipeMoved, ended: swipeEnded)
             }
             .onDisappear { trackpad.stop() }
             #endif
+            .onChange(of: session.burstZoomToggles) { toggleZoom() }
+            .onChange(of: isBurstView) {
+                zoom = 1
+                zoomBase = 1
+                pan = .zero
+                panBase = .zero
+            }
             .onChange(of: presented) { _, presented in
                 // Closing shrinks the photo into its tile from wherever the finger left it.
                 guard !presented, pull != .zero else { return }
@@ -99,27 +211,97 @@ struct FullScreenView: View {
             .onChanged { swipeMoved($0.translation) }
             .onEnded { swipeEnded($0.translation, predicted: $0.predictedEndTranslation) }
     }
+
+    /// Pinching in closes, as in Photos: the photo shrinks with the fingers, and closes once let go
+    /// small enough, or springs back. Pinching out on a stack goes into its frames.
+    private var pinchToClose: some Gesture {
+        MagnifyGesture()
+            .onChanged { pinch = min($0.magnification, 1) }
+            .onEnded { value in
+                if value.magnification > 1.25, stack != nil {
+                    session.openBurstView(item.id)
+                    pinch = 1
+                } else if value.magnification < 0.8 {
+                    session.toggleFullScreen()
+                    withAnimation(CardSession.closing) { pinch = 1 }
+                } else {
+                    withAnimation(.snappy(duration: 0.3)) { pinch = 1 }
+                }
+            }
+    }
     #endif
 
-    /// A swipe sideways steps to the next or previous shot, as in Photos. Down pulls the photo
-    /// away with the finger and closes once let go far enough, or springs back.
+    /// Pinching in the burst view zooms, up to 4×, to judge focus; pinching in when it isn't zoomed
+    /// goes back out to the stack.
+    private var zoomGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { zoom = min(max(zoomBase * $0.magnification, 1), 4) }
+            .onEnded { value in
+                if zoomBase == 1, value.magnification < 0.8 {
+                    session.closeBurstView()
+                    return
+                }
+                if zoom < 1.1 { toggleZoom(to: 1) }
+                zoomBase = zoom
+            }
+    }
+
+    /// Double-tapping, or Z, zooms in to 2.5× or back out.
+    private func toggleZoom(to scale: CGFloat? = nil) {
+        withAnimation(.snappy(duration: 0.25)) {
+            zoom = scale ?? (zoom > 1 ? 1 : 2.5)
+            if zoom == 1 { pan = .zero }
+        }
+        zoomBase = zoom
+        panBase = pan
+    }
+
+    /// A swipe sideways steps to the next or previous shot, as in Photos. Up keeps the shot, leaning
+    /// toward where it goes, and down rejects it; either moves on once let go far enough, or springs
+    /// back. A shot that can't be culled is pulled down to close instead.
     private func swipeMoved(_ translation: CGSize) {
         let x = translation.width, y = translation.height
+        if isBurstView, zoom > 1 {
+            pan = CGSize(width: panBase.width + x, height: panBase.height + y)
+            return
+        }
         if swipeAxis == nil {
-            swipeAxis = y > abs(x) ? .vertical : .horizontal
+            swipeAxis = abs(y) > abs(x) ? .vertical : .horizontal
         }
         if swipeAxis == .vertical {
-            // Above where it started, it resists rather than following.
-            pull = CGSize(width: x, height: y > 0 ? y : y / 4)
+            if route != nil {
+                pull = translation
+            } else {
+                // Above where it started, it resists rather than following.
+                pull = CGSize(width: x, height: y > 0 ? y : y / 4)
+            }
         }
     }
 
     private func swipeEnded(_ translation: CGSize, predicted: CGSize) {
+        if isBurstView, zoom > 1 {
+            panBase = pan
+            return
+        }
         let axis = swipeAxis
+        let intent = swipeIntent
         swipeAxis = nil
         let x = translation.width
         if axis == .vertical {
-            if translation.height > 120 || predicted.height > 400 {
+            let far = abs(translation.height) > Self.swipeDistance || abs(predicted.height) > Self.flingDistance
+            let sameWay = (predicted.height > 0) == (translation.height > 0)
+            if let intent, far, sameWay {
+                pull = .zero
+                #if os(iOS)
+                if intent.route == .destinationAndPhotos || !session.offersPhotos { knowsSwipes = true }
+                #endif
+                confirm(intent.route)
+                if intent.route == .nowhere {
+                    session.rejectAndMoveOn()
+                } else {
+                    session.keepAndMoveOn(to: intent.route)
+                }
+            } else if route == nil, translation.height > 120 || predicted.height > 400 {
                 // Together with the shrink, so the photo carries on from under the finger.
                 session.toggleFullScreen()
                 withAnimation(CardSession.closing) { pull = .zero }
@@ -128,6 +310,16 @@ struct FullScreenView: View {
             }
         } else if abs(x) > 50 {
             session.moveFocus(x < 0 ? .right : .left)
+        }
+    }
+
+    private func confirm(_ route: CardSession.Route) {
+        let shot = SentShot(route: route)
+        withAnimation(.snappy(duration: 0.18)) { sent = shot }
+        Task {
+            try? await Task.sleep(for: .milliseconds(550))
+            guard sent?.id == shot.id else { return }
+            withAnimation(.easeOut(duration: 0.25)) { sent = nil }
         }
     }
 
@@ -140,11 +332,11 @@ struct FullScreenView: View {
     }
 
     /// Fitted under the status bar, which full screen leaves showing.
-    private func fittedFrame(in size: CGSize, below top: CGFloat) -> CGRect {
+    private func fittedFrame(in size: CGSize, below top: CGFloat, aspect: Double) -> CGRect {
         var insets = Self.insets
         insets.top += top
         let available = CGRect(origin: .zero, size: size).inset(by: insets)
-        let aspect = CGFloat(item.aspectRatio)
+        let aspect = CGFloat(aspect)
         var fitted = available
         if available.width / available.height > aspect {
             fitted.size.width = available.height * aspect
@@ -156,69 +348,145 @@ struct FullScreenView: View {
         return fitted
     }
 
-    private var canMarkForPhotos: Bool { session.past == nil && bucket == .selected && PhotosOption.isOn() }
+    private var burst: BurstIndex.Place? { session.burst(of: item.id) }
 
     /// A past import's reject that's still in the Rejected bin.
     private var canRecover: Bool { bucket == .rejected && session.past?.bin != nil }
 
+    @ViewBuilder
+    private var closeButton: some View {
+        if isBurstView {
+            backButton
+        } else {
+            xButton
+        }
+    }
+
+    private var xButton: some View {
+        Button { session.toggleFullScreen() } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(.white.opacity(0.16), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Close (Space)")
+        .accessibilityLabel("Close")
+        #if os(iOS)
+        // Adds ⌘., for iPad keyboards without an Escape key.
+        .keyboardShortcut(.cancelAction)
+        #endif
+    }
+
+    /// Inside a burst, in place of the close button: back out to the stack, saying where in the
+    /// burst and how many frames are kept.
+    private var backButton: some View {
+        let frames = session.burstViewFrames
+        let index = (frames.firstIndex { $0.id == item.id } ?? 0) + 1
+        let kept = frames.filter { session.bucket(of: $0) == .selected }.count
+        return Button { session.closeBurstView() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.left")
+                Text("Burst · \(index) of \(frames.count)")
+                    .monospacedDigit()
+                Text(kept == frames.count ? "all kept" : "\(kept) kept")
+                    .foregroundStyle(.white.opacity(0.6))
+                    .monospacedDigit()
+            }
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(.white.opacity(0.16), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Back to the stack (Esc)")
+        .accessibilityLabel("Back to the stack, burst, \(index) of \(frames.count), \(kept) kept")
+        #if os(iOS)
+        .keyboardShortcut(.cancelAction)
+        #endif
+    }
+
     private var hud: some View {
+        VStack(spacing: 4) {
+            culledHUD
+            ShortcutLegend(items: shortcuts)
+        }
+        .padding(.bottom, 6)
+    }
+
+    /// What `ShortcutLegend` lists for the shot on screen.
+    private var shortcuts: [(key: String, label: String)] {
+        guard route != nil else { return [("← →", "step"), ("Esc", "close")] }
+        var keys: [(key: String, label: String)] = [("X", "reject"), ("⇧X", "reject and next")]
+        if session.offersPhotos { keys.append(("P", "Photos")) }
+        if stack != nil {
+            keys.append(("↩", "frames"))
+        } else if burst != nil {
+            keys.append(("B", "keep only this"))
+        }
+        if item.kind == .video { keys.append(("K", "play")) }
+        keys.append(("← →", "step"))
+        keys.append(("Esc", isBurstView ? "back to the stack" : "close"))
+        return keys
+    }
+
+    private var culledHUD: some View {
         HStack(spacing: 14) {
-            Group {
-                if let pillTone {
-                    StatusBadge(pillText, tone: pillTone)
-                } else {
-                    Text(pillText)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.red.opacity(0.25)))
-                        .foregroundStyle(.red)
-                }
-            }
-            // Capitals can be spelled out.
-            .accessibilityLabel(pillText.localizedCapitalized)
-            Text("\(item.stem) · \(item.label)")
-            Text(item.captureDate.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary).layoutPriority(-1)
-            if let partialNote { Text(partialNote).foregroundStyle(.fern).lineLimit(2) }
-            Spacer()
-            #if os(macOS)
-            if bucket != .onNAS, session.past == nil {
-                KeyHint(key: "X", label: bucket == .rejected ? "un-reject" : "reject")
-            } else if canRecover {
-                KeyHint(key: "X", label: "upload to \(session.library.destination.displayName)")
-            }
-            if canMarkForPhotos {
-                KeyHint(key: "P", label: session.isForPhotos(item) ? "don't add to Photos" : "add to Photos")
-            }
-            if item.kind == .video { KeyHint(key: "K", label: "play") }
-            KeyHint(key: "← →", label: "next")
-            KeyHint(key: "space", label: "close")
-            #else
-            if bucket != .onNAS, session.past == nil {
-                Button(bucket == .rejected ? "Keep" : "Reject", systemImage: bucket == .rejected ? "checkmark.circle" : "xmark.circle") {
-                    session.toggleRejected()
-                }
-                .buttonStyle(.bordered)
-                .tint(bucket == .rejected ? .lake : .red)
-                if canMarkForPhotos {
-                    let isForPhotos = session.isForPhotos(item)
-                    Button(isForPhotos ? "In Photos" : "Photos", systemImage: isForPhotos ? "checkmark.circle.fill" : "photo.badge.plus") {
-                        session.togglePhotos()
+            if let route {
+                CullControls(rejects: route != .nowhere, isForPhotos: session.offersPhotos ? route == .destinationAndPhotos : nil,
+                             burst: stack.map { .open(frames: $0.frames.count) } ?? (burst != nil ? .keepOnly(count: 1) : nil),
+                             reject: { session.toggleRejected([item.id]) },
+                             photos: { session.togglePhotos([item.id]) },
+                             burstAction: {
+                                 if stack != nil { session.openBurstView(item.id) } else { session.keepOnlyThis() }
+                             })
+            } else {
+                Group {
+                    if let pillTone {
+                        StatusBadge(pillText, tone: pillTone)
+                    } else {
+                        Text(pillText)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.red.opacity(0.25)))
+                            .foregroundStyle(.red)
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel(isForPhotos ? "Don't Add to Photos" : "Add to Photos")
                 }
-            } else if canRecover {
-                Button("Upload to \(session.library.destination.displayName)", systemImage: "arrow.up.circle") { session.toggleRejected() }
-                    .buttonStyle(.bordered)
-                    .tint(.lake)
+                // Capitals can be spelled out.
+                .accessibilityLabel(pillText.localizedCapitalized)
+                if canRecover {
+                    Button("Upload to \(session.library.destination.displayName)", systemImage: "arrow.up.circle") { session.toggleRejected() }
+                        .buttonStyle(.bordered)
+                        .tint(.lake)
+                        .help("Upload to \(session.library.destination.phrase) (X)")
+                }
             }
-            Button("Close", systemImage: "xmark") { session.toggleFullScreen() }
-                .buttonStyle(.bordered)
-                .labelStyle(.iconOnly)
-                // Adds ⌘., for iPad keyboards without an Escape key.
-                .keyboardShortcut(.cancelAction)
-            #endif
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 10) {
+                    if let stack {
+                        Label("Burst of \(stack.frames.count)", systemImage: "square.stack")
+                            .monospacedDigit()
+                    } else if let burst, !isBurstView {
+                        Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
+                            .monospacedDigit()
+                            .help("Burst: \(burst.count) shots taken in quick succession")
+                    }
+                    Text("\(shown.stem) · \(shown.label)")
+                }
+                if let partialNote {
+                    Text(partialNote).foregroundStyle(.fern)
+                } else {
+                    Text(shown.captureDate.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+                }
+            }
+            .font(.callout)
+            .layoutPriority(-1)
         }
         .font(.callout)
         .lineLimit(1)
@@ -372,7 +640,10 @@ private struct Filmstrip: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: Self.spacing) {
                     ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
-                        FilmstripThumb(item: shot, rejected: session.bucket(of: shot) == .rejected)
+                        let inBurstView = session.openBurst != nil
+                        let stack = inBurstView ? nil : session.stack(of: shot.id)
+                        FilmstripThumb(item: stack?.cover ?? shot,
+                                       rejected: stack.map { $0.kept == 0 } ?? (session.bucket(of: shot) == .rejected), isStack: stack != nil)
                             .frame(width: widths[index], height: Self.height)
                             .opacity(index == current ? 1 : 0.55)
                             .onTapGesture { session.showInFullScreen(shot.id) }
@@ -427,6 +698,7 @@ private struct CentreSnapping: ScrollTargetBehavior {
 private struct FilmstripThumb: View {
     let item: MediaItem
     let rejected: Bool
+    var isStack = false
 
     var body: some View {
         ShotThumbnail(item: item)
@@ -449,6 +721,15 @@ private struct FilmstripThumb: View {
                         .padding(4)
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if isStack {
+                    Image(systemName: "square.stack.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white)
+                        .shadow(radius: 2)
+                        .padding(4)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 3))
             .overlay {
                 if rejected {
@@ -456,5 +737,141 @@ private struct FilmstripThumb: View {
                 }
             }
             .contentShape(Rectangle())
+    }
+}
+
+/// What letting go of a swipe up or down would do, and how far it has gone toward doing it.
+private struct SwipeIntent: Equatable {
+    let route: CardSession.Route
+    /// 1 once letting go does it.
+    let progress: CGFloat
+}
+
+/// Tints the screen from the edge the swipe heads for: the destination's colour above, a reject's below.
+private struct SwipeWash: View {
+    let intent: SwipeIntent?
+
+    var body: some View {
+        let rejecting = intent?.route == .nowhere
+        LinearGradient(colors: [(rejecting ? Color.tomato : Color.lake).opacity(0.55), .clear],
+                       startPoint: rejecting ? .bottom : .top, endPoint: .center)
+            .opacity(intent.map { 0.25 + 0.75 * $0.progress } ?? 0)
+            .animation(.easeOut(duration: 0.12), value: intent)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Where a swipe would send the shot, over the photo while it's under way: up, the destination
+/// alone or with Photos, the one leant toward lit; down, Reject.
+private struct SentShot: Equatable {
+    let id = UUID()
+    let route: CardSession.Route
+}
+
+/// Where a swiped shot went, shown for a moment as the next one comes in.
+private struct SwipeConfirmation: View {
+    let route: CardSession.Route
+    let destination: Destination
+
+    var body: some View {
+        let isReject = route == .nowhere
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: isReject ? "xmark" : "checkmark")
+        }
+        .font(.title3.weight(.bold))
+        .foregroundStyle(isReject ? Color.white : Color.rejectShade)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+        .background(isReject ? AnyShapeStyle(Color.tomato) : AnyShapeStyle(.white), in: Capsule())
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+        .accessibilityHidden(true)
+    }
+
+    private var title: String {
+        switch route {
+        case .nowhere: "Rejected"
+        case .destination: destination.displayName
+        case .destinationAndPhotos: "\(destination.displayName) + Photos"
+        }
+    }
+}
+
+/// How to keep or reject by swiping, until it has been done once.
+private struct SwipeHint: View {
+    let offersPhotos: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Label(offersPhotos ? "Swipe up to keep, leaning right for Photos too" : "Swipe up to keep", systemImage: "arrow.up")
+            Label("Down to reject", systemImage: "arrow.down")
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.white.opacity(0.9))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(.white.opacity(0.12), in: Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SwipeTargets: View {
+    let intent: SwipeIntent?
+    let destination: Destination
+    let offersPhotos: Bool
+
+    var body: some View {
+        ZStack {
+            if let intent, intent.route != .nowhere {
+                HStack(spacing: 12) {
+                    target(destination.displayName, detail: "Keep", symbol: destination.symbol,
+                           isOn: intent.route == .destination, ready: intent.progress >= 1)
+                    if offersPhotos {
+                        target("\(destination.displayName) + Photos", detail: "Keep and add to Photos", symbol: "photo.on.rectangle",
+                               isOn: intent.route == .destinationAndPhotos, ready: intent.progress >= 1)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            if let intent, intent.route == .nowhere {
+                Label("Reject", systemImage: "xmark")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 12)
+                    .background(Color.tomato.opacity(intent.progress >= 1 ? 1 : 0.6), in: Capsule())
+                    .scaleEffect(intent.progress >= 1 ? 1.08 : 1)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, Filmstrip.height + 130)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: intent)
+        .accessibilityHidden(true)
+    }
+
+    private func target(_ title: String, detail: String, symbol: String, isOn: Bool, ready: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.title3)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.headline)
+                Text(detail).font(.caption).opacity(0.75)
+            }
+        }
+        .lineLimit(1)
+        .foregroundStyle(isOn ? Color.rejectShade : .white)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+        .background {
+            if isOn {
+                Capsule().fill(.white)
+            } else {
+                Capsule().fill(.black.opacity(0.35)).overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1.5))
+            }
+        }
+        .scaleEffect(isOn ? (ready ? 1.08 : 1.02) : 0.96)
+        .shadow(color: .black.opacity(isOn ? 0.3 : 0), radius: 8, y: 3)
     }
 }

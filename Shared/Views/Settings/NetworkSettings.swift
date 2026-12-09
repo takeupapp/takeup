@@ -21,7 +21,7 @@ struct NetworkSettings: View {
 
     var body: some View {
         Group {
-            if destinations.current.kind == .folder {
+            if destinations.current.kind != .smb {
                 Form {
                     Section {
                         Text("Imports go to \(destinations.current.summary), which needs no network settings.")
@@ -48,16 +48,19 @@ struct NetworkSettings: View {
                 }
             }
             Section {
-                NetworkFields(settings: $settings, problem: $problem)
                 LabeledContent("Home address") {
                     Text(server.isEmpty ? "Not set" : server)
                         .foregroundStyle(.secondary)
                 }
+                SettingsField("Away address", text: $settings.awayAddress, prompt: "Optional")
             } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(NetworkFields.explanation)
-                    Text("The home address is the server set in Destination.")
-                }
+                Text("The home address is the server set in Destination. To upload away from home, add the address the NAS has there, such as a Tailscale or VPN address.")
+            }
+            .disabled(destinations.isChangeBlocked || !destinations.current.isConfigured)
+            Section {
+                HomeWiFiField(settings: $settings, problem: $problem)
+            } footer: {
+                Text(HomeWiFiField.explanation)
             }
             .disabled(destinations.isChangeBlocked || !destinations.current.isConfigured)
             Section {
@@ -131,14 +134,14 @@ struct NetworkSettings: View {
     }
 }
 
-/// The home Wi-Fi and the away address, as Settings and onboarding ask for them.
-struct NetworkFields: View {
+/// The home Wi-Fi, which says which address to try first.
+struct HomeWiFiField: View {
     @Binding var settings: NASSettings
     /// Why the current Wi-Fi couldn't be used, after Use Current.
     @Binding var problem: String?
 
     static var explanation: String {
-        "On the home Wi-Fi, Takeup reaches the NAS at the home address; anywhere else, at the away address, such as a Tailscale or VPN address. If that doesn't answer, it tries the other. \(Device.system) only tells apps the Wi-Fi's name if you allow them your location. Takeup doesn't use it for anything else."
+        "On the home Wi-Fi, Takeup tries the home address first; anywhere else, the away address. \(Device.system) only tells apps the Wi-Fi's name if you allow them your location, which Takeup uses for nothing else."
     }
 
     var body: some View {
@@ -158,7 +161,6 @@ struct NetworkFields: View {
                     #endif
             }
         }
-        SettingsField("Away address", text: $settings.awayAddress, prompt: "Optional")
         if let problem {
             Text(problem).font(.callout).foregroundStyle(.secondary)
         }

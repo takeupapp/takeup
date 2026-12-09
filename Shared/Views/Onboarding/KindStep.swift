@@ -13,9 +13,15 @@ struct KindStep: View {
             Section {
                 choice(.smb, "externaldrive.connected.to.line.below", "A NAS", "Or any computer that shares files on your network.")
                 choice(.folder, "externaldrive", "A folder", "On an external drive, or in the folder your Dropbox, Google Drive, OneDrive or iCloud Drive app keeps.")
+                choice(.photos, "photo.on.rectangle", "Photos", "The Photos library on this \(Device.name), and iCloud Photos if it's on.")
             } footer: {
-                if flow.draft.kind == .smb {
+                switch flow.draft.kind {
+                case .smb:
                     Text("Next, \(Device.system) asks to let Takeup find devices on your local network. Allow it, so Takeup can find the NAS and copy to it.")
+                case .photos:
+                    Text(Destination.photosNote)
+                case .folder:
+                    EmptyView()
                 }
             }
         }

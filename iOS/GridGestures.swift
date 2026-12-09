@@ -19,16 +19,7 @@ struct TilePress: ViewModifier {
                 }
             })
             .contextMenu {
-                if session.past == nil, bucket != .onNAS {
-                    let ids = session.highlighted.contains(item.id) ? session.highlighted : [item.id]
-                    let shots = session.displayOrder.filter { ids.contains($0.id) }
-                    let rejects = session.wouldReject(shots)
-                    let count = shots.count > 1 ? " \(shots.count) Shots" : ""
-                    Button(rejects ? "Reject\(count)" : "Keep\(count)",
-                           systemImage: rejects ? "xmark.circle" : "checkmark.circle") {
-                        session.mark(shots.map(\.id), rejected: rejects)
-                    }
-                }
+                ShotMenu(item: item, bucket: bucket, session: session)
                 Button("View", systemImage: "arrow.up.left.and.arrow.down.right") {
                     session.isPicking = false
                     session.highlightOnly(item.id)

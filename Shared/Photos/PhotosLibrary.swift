@@ -1,18 +1,41 @@
 import Foundation
 import Photos
 
-/// Settings → Photos: whether shots can be marked to be added to the Photos library as well as
-/// imported, and what of each goes. Off unless the user turns it on.
+/// Settings → Photos: whether shots are added to the Photos library as well as imported, whether a
+/// keeper goes there unless the user says otherwise, and what of each goes. Off unless the user
+/// turns it on.
 nonisolated enum PhotosOption {
     static let key = "addsToPhotos"
     static let rawKey = "photosIncludesRaw"
+    /// Set for every keeper to go to Photos unless the user takes it off, rather than only those they choose.
+    static let everyKey = "photosAddsEveryKeeper"
 
-    static func isOn(in defaults: UserDefaults = Sandbox.defaults) -> Bool {
-        isAvailable && defaults.bool(forKey: key)
+    /// Which keepers go to Photos when the user hasn't said.
+    enum Shots: Sendable {
+        /// None: only those the user sends there.
+        case marked
+        /// All of them, except those the user takes off.
+        case every
     }
 
+    /// Which shots imported to `destination` are added to Photos as well, when the user hasn't said;
+    /// nil when none can be, as when Photos is the destination itself.
+    static func shots(to destination: Destination = NAS.destination, in defaults: UserDefaults = Sandbox.defaults) -> Shots? {
+        guard isAvailable, destination.kind != .photos, defaults.bool(forKey: key) else { return nil }
+        return defaults.bool(forKey: everyKey) ? .every : .marked
+    }
+
+    /// Whether shots can be sent to Photos as well as to the destination.
+    static func isOn(in defaults: UserDefaults = Sandbox.defaults) -> Bool {
+        shots(in: defaults) != nil
+    }
+
+    /// On unless turned off: without its RAW file, a RAW and JPEG shot is never wholly copied, so
+    /// erasing the card leaves it there.
+    static let includesRawByDefault = true
+
     static func includesRaw(in defaults: UserDefaults = Sandbox.defaults) -> Bool {
-        defaults.bool(forKey: rawKey)
+        defaults.object(forKey: rawKey) as? Bool ?? includesRawByDefault
     }
 
     /// The sample shots' imports never reach the library. Test Mode's go to `TestPhotos` instead,
@@ -77,6 +100,12 @@ nonisolated struct PhotosAsset: Equatable, Sendable {
 
     let resources: [Resource]
 
+    /// The files of a shot on the card that its asset would be made of; empty when there are none.
+    static func files(of shot: [CardFile], includesRaw: Bool) -> [CardFile] {
+        let urls = PhotosAsset(files: shot.map { ($0.url.lastPathComponent, $0.url) }, includesRaw: includesRaw).map { Set($0.resources.map(\.url)) } ?? []
+        return shot.filter { urls.contains($0.url) }
+    }
+
     /// Nil when nothing of the shot is a picture or clip Photos takes, as when only its edits or
     /// a clip's proxy were imported.
     init?(files: [(name: String, url: URL)], includesRaw: Bool) {
@@ -103,14 +132,14 @@ nonisolated enum PhotosLibrary {
     /// Adds a shot and returns its asset's `localIdentifier`.
     typealias Adding = @Sendable (PhotosAsset) async throws -> String
 
-    struct NotAllowed: LocalizedError {
+    struct NotAllowed: NeedsUser {
         var errorDescription: String? {
             "Takeup isn't allowed to add to Photos. Allow it in System Settings → Privacy & Security → Photos."
         }
     }
 
     /// A sandbox run stands in for this device's own data, which its Photos library is part of.
-    struct Unavailable: LocalizedError {
+    struct Unavailable: NeedsUser {
         var errorDescription: String? { "Shots aren't added to Photos in a sandbox." }
     }
 
@@ -152,7 +181,7 @@ nonisolated enum PhotosLibrary {
 }
 
 extension ImportRecord {
-    /// Asks for the plan's marked shots to be added to Photos, those it copied anything of.
+    /// Asks for the plan's shots for Photos to be added there, those it copied anything of.
     mutating func requestPhotos(of plan: ImportPlan) {
         let shots = Set(entries.map(\.shot)).intersection(plan.photosShots)
         photos = shots.isEmpty ? nil : PhotosRequest(waiting: shots.sorted(), includesRaw: plan.photosIncludesRaw)
@@ -168,9 +197,10 @@ extension ImportRecord {
 }
 
 extension ImportRecord {
-    /// e.g. "4 added to Photos; 1 couldn't be: …", once it's done.
+    /// e.g. "4 added to Photos; 1 couldn't be: …", once it's done. Nil when Photos is the destination,
+    /// which says as much already.
     var photosNote: String? {
-        guard let photos, photos.waiting.isEmpty else { return nil }
+        guard let photos, photos.waiting.isEmpty, destination?.kind != .photos else { return nil }
         let added = photos.added.count, failed = photos.failed.count
         var parts: [String] = []
         if added > 0 { parts.append("\(added) added to \(photos.addedTo).") }

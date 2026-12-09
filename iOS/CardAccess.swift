@@ -9,6 +9,18 @@ final class CardAccess {
 
     /// Test Mode remembers its own card, so the real app never reopens a test card or the reverse.
     static let bookmarkKey = Sandbox.isOn ? "sandboxCardBookmark" : "cardBookmark"
+    /// The folder the last card was picked from, where iPadOS lists the drives plugged in.
+    static let pickedFromKey = Sandbox.isOn ? "sandboxCardPickedFrom" : "cardPickedFrom"
+
+    /// Where the folder picker starts, so the card is a tap away.
+    var pickerStart: URL? {
+        Sandbox.defaults.string(forKey: Self.pickedFromKey).map { URL(filePath: $0, directoryHint: .isDirectory) }
+    }
+
+    /// A card was picked and not closed since, so it can be opened again when it's back.
+    var remembersCard: Bool {
+        !SampleShots.isOn && Sandbox.defaults.data(forKey: Self.bookmarkKey) != nil
+    }
 
     /// Why a picked card wasn't opened.
     enum Refusal: Error {
@@ -74,6 +86,7 @@ final class CardAccess {
         do {
             let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
             Sandbox.defaults.set(bookmark, forKey: Self.bookmarkKey)
+            Sandbox.defaults.set(url.deletingLastPathComponent().path(percentEncoded: false), forKey: Self.pickedFromKey)
         } catch {
             ActivityLog.note("card", "Couldn't remember \(name) for next time: \(localized: error)")
         }
@@ -108,20 +121,23 @@ final class CardAccess {
         return url.lastPathComponent
     }
 
-    /// The card picked last time, if it's still in the reader.
-    func restore() -> URL? {
+    /// The card picked last time, if it's in the reader. Asked again and again while no card is
+    /// open, `quietly` logs only finding it.
+    func restore(quietly: Bool = false) async -> URL? {
         guard !SampleShots.isOn, let bookmark = Sandbox.defaults.data(forKey: Self.bookmarkKey) else { return nil }
-        var stale = false
-        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else {
-            ActivityLog.note("card", "The card picked last time isn't in the reader")
+        guard let (url, stale) = await Self.resolve(bookmark) else {
+            if !quietly { ActivityLog.note("card", "The card picked last time isn't in the reader") }
             return nil
         }
+        // Picked or closed meanwhile.
+        guard card == nil, Sandbox.defaults.data(forKey: Self.bookmarkKey) == bookmark else { return nil }
         guard url.startAccessingSecurityScopedResource() else {
-            ActivityLog.note("card", "iPadOS didn't let Takeup back into \(url.lastPathComponent), the card picked last time")
+            if !quietly { ActivityLog.note("card", "iPadOS didn't let Takeup back into \(url.lastPathComponent), the card picked last time") }
             return nil
         }
         guard Sandbox.allowsPicked(url), url.fileExists else {
             url.stopAccessingSecurityScopedResource()
+            if quietly { return nil }
             ActivityLog.note("card", "Didn't reopen \(CardScanner.name(of: url)), the card picked last time: \(url.fileExists ? "it isn't allowed in this mode" : "it's no longer in the reader")")
             return nil
         }
@@ -133,8 +149,22 @@ final class CardAccess {
         return url
     }
 
+    /// Off the main actor, as a drive that's gone can be slow to answer.
+    @concurrent
+    private static func resolve(_ bookmark: Data) async -> (url: URL, stale: Bool)? {
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        return (url, stale)
+    }
+
     func release() {
         card?.stopAccessingSecurityScopedResource()
         card = nil
+    }
+
+    /// Lets go of the card and forgets it, so it isn't opened again when it's next in.
+    func close() {
+        release()
+        Sandbox.defaults.removeObject(forKey: Self.bookmarkKey)
     }
 }

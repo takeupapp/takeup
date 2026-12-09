@@ -43,8 +43,8 @@ final class UndoCommandsTests {
         undo = EditUndo(session: { [session] in session }, keyWindow: { [weak self] in self?.keyWindow })
         cardWindow.contentView = NSHostingView(rootView: Color.clear.undoesCard(with: undo))
         otherWindow.contentView = NSHostingView(rootView: Field(typed: typed))
-        cardWindow.orderFrontRegardless()
-        otherWindow.orderFrontRegardless()
+        cardWindow.orderFrontOffScreen()
+        otherWindow.orderFrontOffScreen()
         try await settle()
     }
 

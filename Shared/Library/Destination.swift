@@ -9,6 +9,9 @@ nonisolated struct Destination: Codable, Equatable, Sendable {
         case smb
         /// A folder the user chose: on a drive, on this device, or kept by a cloud service's app.
         case folder
+        /// This device's Photos library, which syncs it on with iCloud Photos if that's on. Each shot
+        /// is added as one asset; Takeup may only add, so it never sees what's there.
+        case photos
     }
 
     var kind = Kind.smb
@@ -59,7 +62,7 @@ nonisolated struct Destination: Codable, Equatable, Sendable {
     var importFolder: String {
         switch kind {
         case .smb: smb.importFolder
-        case .folder: ""
+        case .folder, .photos: ""
         }
     }
 
@@ -87,6 +90,8 @@ nonisolated struct Destination: Codable, Equatable, Sendable {
             return "smb://\(host)/\(settings.share(testMode: testMode))/\(settings.importFolder)".lowercased()
         case .folder:
             return folder?.key ?? "folder://"
+        case .photos:
+            return "photos://"
         }
     }
 
@@ -102,6 +107,7 @@ nonisolated struct Destination: Codable, Equatable, Sendable {
         switch kind {
         case .smb: [smb.share, smb.importFolder].filter { !$0.isEmpty }.joined(separator: "/")
         case .folder: folder?.place ?? ""
+        case .photos: ""
         }
     }
 
@@ -117,6 +123,8 @@ nonisolated struct Destination: Codable, Equatable, Sendable {
         case .smb: smb.trimmed.user != other.smb.trimmed.user
         // The same folder chosen again, as when the way back to it was lost.
         case .folder: folder != other.folder
+        // Only access to Photos is checked, which nothing here changes.
+        case .photos: false
         }
     }
 
@@ -130,6 +138,8 @@ nonisolated struct Destination: Codable, Equatable, Sendable {
             return nil
         case .folder:
             return folder == nil ? "Choose a folder." : nil
+        case .photos:
+            return nil
         }
     }
 

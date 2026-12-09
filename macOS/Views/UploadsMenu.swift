@@ -1,12 +1,52 @@
 import SwiftUI
 
-/// The menu bar icon's window: upload progress while the main window is closed.
+/// The menu bar icon's window: upload progress while the main window is closed, or that Takeup is
+/// waiting for a card.
 struct UploadsMenu: View {
     let importer: Importer
+    /// See `CardWaiting`.
+    let waitsForCards: Bool
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
 
     var body: some View {
+        if waitsForCards, !importer.showsInMenuBar {
+            waiting
+        } else {
+            uploads
+        }
+    }
+
+    private var waiting: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Waiting for a card").font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text("Insert a camera card, and Takeup opens it.")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            HStack {
+                Button("Open Takeup") { showWindow() }
+                Spacer()
+                Button("Settings…") {
+                    NSApp.activate()
+                    openSettings()
+                }
+                Button("Quit") { NSApp.terminate(nil) }
+            }
+        }
+        .padding(14)
+        .frame(width: 280)
+    }
+
+    private func showWindow() {
+        NSApp.setActivationPolicy(.regular)
+        openWindow(id: MainWindow.id)
+        NSApp.activate()
+    }
+
+    private var uploads: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(headline).font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -37,8 +77,7 @@ struct UploadsMenu: View {
             HStack {
                 Button("Show Imports") {
                     showsImports = true
-                    openWindow(id: "main")
-                    NSApp.activate()
+                    showWindow()
                 }
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
@@ -51,12 +90,28 @@ struct UploadsMenu: View {
     private var headline: String { importer.headline }
 }
 
+/// The menu bar icon. It hands over `openWindow`, which `MainWindow` needs to open the window
+/// from outside it.
+struct MenuBarLabel: View {
+    let importer: Importer
+    let mainWindow: MainWindow
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let uploads = importer.showsInMenuBar
+        Label("Takeup Uploads", systemImage: uploads ? importer.menuBarSymbol : "sdcard")
+            .accessibilityLabel("Takeup, \(uploads ? importer.headline : "waiting for a card")")
+            .onAppear { mainWindow.use(openWindow) }
+            .onDisappear { mainWindow.use(nil) }
+    }
+}
+
 extension Importer {
     /// What's going on, in a few words.
     var headline: String {
         switch activity {
         case .uploading: uploadingTo?.sending ?? "Uploading"
-        case .erasing: "Erasing a card"
+        case .erasing(let id): "Erasing \(jobs.first { $0.id == id }?.cardName ?? "a card")"
         case .stopped(let problem): problem.title
         case .idle where step == .copying: "Copying a card"
         case .idle where !pendingJobs.isEmpty: nextDestination.sending

@@ -23,6 +23,8 @@ struct Picture {
     let name: String
     /// When it was taken, as EXIF has it.
     let taken: String
+    /// The fraction of a second after `taken`, as EXIF's subsecond digits.
+    var subsecond: String? = nil
     /// Held upright: the file is the sensor's own landscape frame, turned by its orientation flag.
     var isPortrait = false
     let focalLength: Double
@@ -63,6 +65,33 @@ func sea(exposure: Float) -> Shot {
               clouds: 0.5, haze: 0.012, water: 0, seed: 12, sea: true)
 }
 
+/// Frames of a burst, `interval` seconds apart from `second` on, numbered on from `first`.
+func burst(first: Int, taken: String, interval: Double, count: Int, focalLength: Double, aperture: Double, shutter: Double,
+           frame: (Int) -> Shot) -> [Picture] {
+    (0..<count).map { n in
+        let offset = Double(n) * interval
+        let whole = Int(offset), digits = String(format: "%02d", Int((offset - Double(whole)) * 100 + 0.5))
+        let second = String(format: "%02d", Int(taken.suffix(2))! + whole)
+        return Picture(name: String(format: "DSC_%04d", first + n), taken: taken.dropLast(2) + second, subsecond: digits,
+                       focalLength: focalLength, aperture: aperture, shutter: shutter, iso: 100, shot: frame(n))
+    }
+}
+
+/// DSC_0113's dunes, held by hand: the frame drifts a little from one to the next.
+func dunes(_ n: Int) -> Shot {
+    let drift: [SIMD2<Float>] = [[0, 0], [0.006, -0.003], [0.011, -0.002], [0.009, 0.004], [0.015, 0.003], [0.02, -0.001]]
+    return landscape(eye: [0, 1.3, 0], look: [0.2 + drift[n].x, 0.8 + drift[n].y, 4], zoom: 0.4, exposure: 0.8, sun: [-0.9, 0.3, 0.3], tint: gold,
+                     clouds: 0.15, haze: 0.03, height: 1, snow: 9, water: -2, forest: 0, seed: 2)
+}
+
+/// Waves breaking at sunset, closer in than DSC_0106, moving on from frame to frame.
+func surf(_ n: Int) -> Shot {
+    var shot = landscape(eye: [0, 1.1, 0], look: [0.9 + Float(n) * 0.02, 1.0, 10], zoom: 0.55, exposure: 0.66, sun: [0.12, 0.085, 1], tint: rose,
+                         clouds: 0.5, haze: 0.012, water: 0, seed: 12, sea: true)
+    shot.more.z = 3 + Float(n) * 0.35
+    return shot
+}
+
 let pictures = [
     Picture(name: "DSC_0101", taken: "2026:10:03 07:41:08", focalLength: 35, aperture: 8, shutter: 1 / 60, iso: 100,
             shot: lake(look: [0.2, 0.42, 4], zoom: 0.4)),
@@ -96,7 +125,8 @@ let pictures = [
     Picture(name: "DSC_0113", taken: "2026:10:04 17:20:51", focalLength: 35, aperture: 11, shutter: 1 / 160, iso: 100, shot: landscape(
         eye: [0, 1.3, 0], look: [0.2, 0.8, 4], zoom: 0.4, exposure: 0.8, sun: [-0.9, 0.3, 0.3], tint: gold,
         clouds: 0.15, haze: 0.03, height: 1, snow: 9, water: -2, forest: 0, seed: 2)),
-]
+] + burst(first: 114, taken: "2026:10:04 17:21:04", interval: 0.125, count: 6, focalLength: 35, aperture: 11, shutter: 1 / 160, frame: dunes)
+  + burst(first: 120, taken: "2026:10:04 18:02:41", interval: 0.1, count: 10, focalLength: 85, aperture: 8, shutter: 1 / 1000, frame: surf)
 
 /// The sea of DSC_0106, moving.
 let clip = (name: "DSC_0107", taken: "2026-10-03T18:33:10-0700", seconds: 5, shot: sea(exposure: 0.62))
@@ -166,6 +196,13 @@ func asRecorded(_ upright: CGImage) -> CGImage {
 func write(_ picture: Picture, long: Int, short: Int, samples: Int, to url: URL) {
     let (width, height) = picture.isPortrait ? (short, long) : (long, short)
     let upright = image(pixels(of: picture.shot, width: width, height: height, samples: samples), width: width, height: height)
+    var exif: [CFString: Any] = [
+        kCGImagePropertyExifDateTimeOriginal: picture.taken, kCGImagePropertyExifDateTimeDigitized: picture.taken,
+        kCGImagePropertyExifFNumber: picture.aperture, kCGImagePropertyExifExposureTime: picture.shutter,
+        kCGImagePropertyExifISOSpeedRatings: [picture.iso], kCGImagePropertyExifFocalLength: picture.focalLength,
+        kCGImagePropertyExifLensModel: "Sample Lens \(Int(picture.focalLength)) mm",
+    ]
+    if let subsecond = picture.subsecond { exif[kCGImagePropertyExifSubsecTimeOriginal] = subsecond }
     let properties: [CFString: Any] = [
         kCGImageDestinationLossyCompressionQuality: 0.72,
         kCGImagePropertyOrientation: picture.isPortrait ? 6 : 1,
@@ -173,12 +210,7 @@ func write(_ picture: Picture, long: Int, short: Int, samples: Int, to url: URL)
             kCGImagePropertyTIFFMake: "Takeup", kCGImagePropertyTIFFModel: "Sample Camera",
             kCGImagePropertyTIFFDateTime: picture.taken, kCGImagePropertyTIFFSoftware: "DrawSampleShots",
         ],
-        kCGImagePropertyExifDictionary: [
-            kCGImagePropertyExifDateTimeOriginal: picture.taken, kCGImagePropertyExifDateTimeDigitized: picture.taken,
-            kCGImagePropertyExifFNumber: picture.aperture, kCGImagePropertyExifExposureTime: picture.shutter,
-            kCGImagePropertyExifISOSpeedRatings: [picture.iso], kCGImagePropertyExifFocalLength: picture.focalLength,
-            kCGImagePropertyExifLensModel: "Sample Lens \(Int(picture.focalLength)) mm",
-        ],
+        kCGImagePropertyExifDictionary: exif,
     ]
     let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
     CGImageDestinationAddImage(destination, picture.isPortrait ? asRecorded(upright) : upright, properties as CFDictionary)

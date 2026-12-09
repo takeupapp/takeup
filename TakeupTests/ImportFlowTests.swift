@@ -93,6 +93,21 @@ extension ImporterEraseTests {
     }
     #endif
 
+    /// Import's go-ahead goes from copying the card straight to waiting for its upload.
+    @Test func erasingOnceUploadedWithoutBeingAskedAsksToKeepRunning() async throws {
+        EraseMode.afterUpload.save()
+        let model = AppModel()
+        await model.session.open(card)
+        model.importer.start(ImportPlan(session: model.session), eraseMode: .afterUpload, asks: false)
+        try await until("the card waits") { model.importer.step == .idle }
+        try #require(model.importer.waitsToErase)
+        var asked: [String] = []
+        model.keepRunning = { asked.append($0) }
+        model.keepErasing(from: .copying, to: .idle)
+        #expect(asked.count == 1)
+        await finish(model)
+    }
+
     @Test func leavingTheCardAsksForNothing() async throws {
         let model = try await importing(.afterUpload)
         model.keepRunning = { _ in Issue.record("There's nothing to keep running for") }
@@ -220,7 +235,7 @@ extension ImporterEraseTests {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Color.clear.importFlow(model))
-        window.orderFrontRegardless()
+        window.orderFrontOffScreen()
         return window
     }
 

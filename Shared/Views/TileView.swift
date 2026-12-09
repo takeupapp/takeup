@@ -12,8 +12,21 @@ struct TileView: View {
     var note: String? = nil
     /// Whether it's shown as part of a finished import.
     var isPast = false
-    /// Marked to be added to Photos when it's imported.
-    var isForPhotos = false
+    /// Where it goes, while that can be changed from the tile; nil in a past import or once it's
+    /// at the destination.
+    var route: CardSession.Route? = nil
+    /// Whether Photos is a place it can go as well.
+    var offersPhotos = false
+    /// What its reject and Photos buttons do.
+    var act: (TileAction) -> Void = { _ in }
+    /// Its place in a burst, while the grid shows bursts.
+    var burst: BurstBand? = nil
+    /// Whether the grid is in Select mode, where a tap picks shots out.
+    var isPicking = false
+    /// The burst it stands for, stacked; `item` is the frame on top.
+    var stack: CardSession.Stack? = nil
+    /// Spreads its burst out in the grid, or stacks it again.
+    var toggleSpread: (() -> Void)? = nil
 
     @State private var hovering = false
 
@@ -37,8 +50,52 @@ struct TileView: View {
         }
     }
 
-    /// The shot's formats, or a clip's length.
+    /// "3 of 8", where the name shows.
+    @ViewBuilder
+    private var burstPlace: some View {
+        if let burst, hovering || isFocused || (toggleSpread != nil && burst.position == 1) {
+            let label = Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
+                .labelStyle(.titleAndIcon)
+                .font(.caption2.weight(.medium))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .tileBadge()
+            if let toggleSpread {
+                Button(action: toggleSpread) { label }
+                    .buttonStyle(.plain)
+                    .help("Burst: \(burst.count) shots taken in quick succession. Stack it again.")
+                    .accessibilityHidden(true)
+            } else {
+                label.help("Burst: \(burst.count) shots taken in quick succession")
+            }
+        }
+    }
+
+    /// The shot's formats, or a clip's length; for a stack, how many frames and how many are kept.
+    @ViewBuilder
     private var badge: some View {
+        if let stack {
+            Button { toggleSpread?() } label: {
+                Label(stackCount(stack), systemImage: "square.stack")
+                    .labelStyle(.titleAndIcon)
+                    .font(.caption2.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .tileBadge()
+            }
+            .buttonStyle(.plain)
+            .help("Burst of \(stack.frames.count). Spread it out.")
+            .accessibilityHidden(true)
+        } else {
+            formats
+        }
+    }
+
+    private func stackCount(_ stack: CardSession.Stack) -> String {
+        stack.kept == 0 || stack.kept == stack.frames.count ? "\(stack.frames.count)" : "\(stack.kept) of \(stack.frames.count) kept"
+    }
+
+    private var formats: some View {
         Group {
             if item.kind == .video {
                 Label(item.duration.map(Self.length) ?? "", systemImage: "play.fill")
@@ -54,7 +111,24 @@ struct TileView: View {
     }
 
     private var spoken: SpokenShot {
-        SpokenShot(item: item, bucket: bucket, isPast: isPast, alreadyOnNAS: alreadyOnNAS, destination: destination, isForPhotos: isForPhotos)
+        SpokenShot(item: item, bucket: bucket, isPast: isPast, alreadyOnNAS: alreadyOnNAS, destination: destination, isForPhotos: route == .destinationAndPhotos)
+    }
+
+    /// e.g. "Burst of 24, 2 kept".
+    private var stackStanding: String? {
+        guard let stack else { return nil }
+        let kept = stack.kept == stack.frames.count ? "all kept" : stack.kept == 0 ? "all rejected" : "\(stack.kept) kept"
+        return "Burst of \(stack.frames.count), \(kept)"
+    }
+
+    /// Always on the iPad, where they're how a shot is culled by touch; on the Mac under the
+    /// pointer, and on the cursor's shot.
+    private var showsButtons: Bool {
+        #if os(iOS)
+        true
+        #else
+        hovering || isFocused
+        #endif
     }
 
     /// The shot under the pointer is shown in its true colour even when rejected, so it can be
@@ -62,6 +136,35 @@ struct TileView: View {
     private var isLifted: Bool { hovering }
 
     var body: some View {
+        if stack != nil {
+            tile
+                .padding(.top, Self.stackEdge * 2)
+                .background(alignment: .top) { stackEdges }
+        } else {
+            tile
+        }
+    }
+
+    /// How far each frame under a stack's top one shows above it.
+    private static let stackEdge: CGFloat = 3
+
+    /// The edges of the frames under a stack's top one.
+    private var stackEdges: some View {
+        ZStack(alignment: .top) {
+            UnevenRoundedRectangle(topLeadingRadius: cornerRadius, topTrailingRadius: cornerRadius)
+                .fill(.secondary.opacity(0.35))
+                .padding(.horizontal, 12)
+                .frame(height: cornerRadius * 2)
+            UnevenRoundedRectangle(topLeadingRadius: cornerRadius, topTrailingRadius: cornerRadius)
+                .fill(.secondary.opacity(0.6))
+                .padding(.horizontal, 6)
+                .frame(height: cornerRadius * 2)
+                .offset(y: Self.stackEdge)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var tile: some View {
         ShotThumbnail(item: item)
             .overlay {
                 if bucket == .rejected, !isLifted {
@@ -69,20 +172,22 @@ struct TileView: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if bucket == .rejected, isLifted {
+                if isPicking {
+                    PickMark(isPicked: isFocused)
+                        .padding(6)
+                        .accessibilityHidden(true)
+                } else if let route {
+                    TileMarks(route: route, offersPhotos: offersPhotos, showsButtons: showsButtons, act: act)
+                        .padding(6)
+                        // The tile's own actions say the same for VoiceOver.
+                        .accessibilityHidden(true)
+                } else if bucket == .rejected, isLifted {
                     Image(systemName: "xmark.circle.fill")
                         .font(.largeTitle.weight(.semibold))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, .tomato)
                         .shadow(color: .black.opacity(0.4), radius: 2)
                         .padding(6)
-                } else if isForPhotos {
-                    Label("Photos", systemImage: "photo.badge.plus")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white)
-                        .tileBadge()
-                        .padding(6)
-                        .help("Added to Photos once it's imported")
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -111,17 +216,26 @@ struct TileView: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .bottom, spacing: 4) {
                         name
+                        burstPlace
                         Spacer(minLength: 0)
                         badge
                     }
-                    VStack(spacing: 4) {
-                        name.frame(maxWidth: .infinity, alignment: .leading)
-                        badge.frame(maxWidth: .infinity, alignment: .trailing)
+                    HStack(alignment: .bottom, spacing: 4) {
+                        burstPlace
+                        Spacer(minLength: 0)
+                        badge
+                    }
+                    HStack(alignment: .bottom, spacing: 4) {
+                        Spacer(minLength: 0)
+                        badge
                     }
                 }
                 .padding(6)
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(alignment: .bottom) {
+                if let burst { BurstLine(band: burst) }
+            }
             .overlay {
                 if isFocused {
                     RoundedRectangle(cornerRadius: cornerRadius + 4)
@@ -131,9 +245,10 @@ struct TileView: View {
             }
             .contentShape(Rectangle())
             .accessibilityElement()
-            .accessibilityLabel(spoken.name)
+            .accessibilityLabel(stack == nil ? spoken.name : "\(spoken.name), \(stackStanding ?? "")")
             // Not `.isSelected`, which would call a highlighted reject "selected".
-            .accessibilityValue([spoken.standing, note, isFocused ? "Highlighted" : nil].compactMap(\.self).joined(separator: ", "))
+            .accessibilityValue([spoken.standing, burst.map { "Burst, \($0.position) of \($0.count)" }, note, isFocused ? "Highlighted" : nil]
+                .compactMap(\.self).joined(separator: ", "))
             .accessibilityIdentifier(item.stem)
             // As an image too, so VoiceOver can describe it.
             .accessibilityAddTraits([.isButton, .isImage])
@@ -169,6 +284,40 @@ struct RejectMark: View {
         }
         .background(Color.rejectShade.opacity(0.72))
         .allowsHitTesting(false)
+    }
+}
+
+/// A shot's place in a burst, as the grid draws it.
+struct BurstBand: Equatable {
+    let position: Int
+    let count: Int
+    /// Whether the shots either side of it in its row are frames of the same burst.
+    let joinsLeading: Bool
+    let joinsTrailing: Bool
+}
+
+/// The line under a burst's frames, reaching across the gaps between them so a burst reads as one
+/// run: a shape, so it doesn't depend on telling colours apart.
+private struct BurstLine: View {
+    let band: BurstBand
+
+    /// Below the focus ring, which reaches 5 points past the tile, and clear of the next row's.
+    private static let gap: CGFloat = 9
+    private static let thickness: CGFloat = 3
+
+    var body: some View {
+        let reach = CardSession.spacing / 2
+        let leading = band.joinsLeading ? 0 : Self.thickness / 2
+        let trailing = band.joinsTrailing ? 0 : Self.thickness / 2
+        UnevenRoundedRectangle(topLeadingRadius: leading, bottomLeadingRadius: leading,
+                               bottomTrailingRadius: trailing, topTrailingRadius: trailing)
+            .fill(.secondary)
+            .frame(height: Self.thickness)
+            .padding(.leading, band.joinsLeading ? -reach : 0)
+            .padding(.trailing, band.joinsTrailing ? -reach : 0)
+            .offset(y: Self.gap + Self.thickness)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

@@ -37,7 +37,7 @@ final class GridClickTests {
         window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Grid(session: session).frame(width: Self.size.width, height: Self.size.height))
-        window.orderFrontRegardless()
+        window.orderFrontOffScreen()
         try await settle()
     }
 
@@ -164,6 +164,35 @@ final class GridClickTests {
         let grid = try #require(session.layout.grid)
         #expect(abs(Self.size.height - grid.maxY - CardGridView.inset) < 1)
         #expect(abs(grid.minX - CardGridView.inset) < 1)
+    }
+
+    /// The ✕ in a tile's top right corner, shown on the cursor's shots.
+    private func rejectButton(of id: MediaItem.ID) throws -> CGPoint {
+        let tile = try #require(session.layout.tiles[id])
+        return CGPoint(x: tile.maxX - 6 - TileRejectButton.size / 2, y: tile.minY + 6 + TileRejectButton.size / 2)
+    }
+
+    @Test func clickingAShotsRejectButtonRejectsItWithoutOpeningIt() async throws {
+        let shown = session.displayOrder.prefix(2).map(\.id)
+        session.highlightOnly(shown[0])
+        try await settle()
+        try await click(try rejectButton(of: shown[0]))
+        #expect(session.bucket(of: try #require(session.item(shown[0]))) == .rejected)
+        #expect(session.highlighted == [shown[0]])
+        #expect(session.fullScreenID == nil)
+        try await click(try rejectButton(of: shown[0]))
+        #expect(session.bucket(of: try #require(session.item(shown[0]))) == .selected)
+    }
+
+    @Test func clickingTheRejectButtonOnAPickedOutShotRejectsThemAll() async throws {
+        let shown = session.displayOrder.prefix(3).map(\.id)
+        session.highlightOnly(shown[0])
+        session.click(shown[2], modifiers: .command)
+        try await settle()
+        try await click(try rejectButton(of: shown[2]))
+        let rejected = shown.filter { session.bucket(of: session.item($0)!) == .rejected }
+        #expect(rejected == [shown[0], shown[2]])
+        #expect(session.highlighted == [shown[0], shown[2]])
     }
 
     /// The grid may scroll to keep the next shot's ring in view, but nothing moves within it.

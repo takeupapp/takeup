@@ -35,3 +35,14 @@ nonisolated enum EraseMode: String, Codable, CaseIterable, Identifiable, Sendabl
         }
     }
 }
+
+/// Whether the Mac ejects a card once Takeup is done with it: copied and checked, or erased with
+/// nothing left on it. On unless turned off, so the card can go back in the camera without a wait.
+nonisolated enum EjectOption {
+    static let key = "ejectsCard"
+    static let `default` = true
+
+    static func isOn(in defaults: UserDefaults = Sandbox.defaults) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? `default`
+    }
+}

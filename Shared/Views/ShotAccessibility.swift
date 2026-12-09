@@ -63,6 +63,9 @@ struct ShotActions: ViewModifier {
             }
             .accessibilityActions {
                 if let moveTitle { Button(moveTitle, action: move) }
+                if session.past == nil, bucket != .onNAS, session.burst(of: item.id) != nil {
+                    BurstButtons(item: item, session: session)
+                }
                 if let photosTitle { Button(photosTitle, action: togglePhotos) }
                 Button("View") {
                     session.isPicking = false
@@ -92,15 +95,14 @@ struct ShotActions: ViewModifier {
     }
 
     private var photosTitle: String? {
-        guard session.past == nil, bucket == .selected, PhotosOption.isOn() else { return nil }
-        let shots = shots.filter { session.bucket(of: $0) == .selected }
+        guard session.offersPhotos, bucket != .onNAS else { return nil }
+        let shots = shots.filter { session.route(of: $0) != nil }
         let count = shots.count > 1 ? " \(shots.count) Shots" : ""
-        return shots.allSatisfy(session.isForPhotos) ? "Don't Add\(count) to Photos" : "Add\(count) to Photos"
+        return shots.allSatisfy { session.route(of: $0) == .destinationAndPhotos } ? "Don't Add\(count) to Photos" : "Add\(count) to Photos"
     }
 
     private func togglePhotos() {
-        let shots = shots.filter { session.bucket(of: $0) == .selected }
-        session.markForPhotos(shots.map(\.id), !shots.allSatisfy(session.isForPhotos))
+        session.togglePhotos(shots.map(\.id))
     }
 
     private func move() {
@@ -108,7 +110,7 @@ struct ShotActions: ViewModifier {
         if session.past != nil {
             session.requestRecovery(shots.filter { session.bucket(of: $0) == .rejected })
         } else {
-            session.mark(shots.map(\.id), rejected: session.wouldReject(shots))
+            session.toggleRejected(shots.map(\.id))
         }
     }
 
@@ -155,7 +157,8 @@ struct FullScreenShot: View {
     private var description: String {
         let shots = session.fullScreenShots
         let place = shots.firstIndex(of: item).map { "\($0 + 1) of \(shots.count)" }
-        return [spoken.name, spoken.standing, item.captureDate.formatted(date: .long, time: .shortened), place]
+        let burst = session.burst(of: item.id).map { "burst, \($0.position) of \($0.count)" }
+        return [spoken.name, spoken.standing, burst, item.captureDate.formatted(date: .long, time: .shortened), place]
             .compactMap(\.self).joined(separator: ", ")
     }
 
@@ -176,7 +179,10 @@ struct FullScreenShot: View {
             #endif
             .accessibilityActions {
                 if let moveTitle { Button(moveTitle) { session.toggleRejected() } }
-                if session.past == nil, bucket == .selected, PhotosOption.isOn() {
+                if session.past == nil, bucket != .onNAS, session.burst(of: item.id) != nil {
+                    Button("Keep Only This in Burst") { session.keepOnlyThis() }
+                }
+                if session.offersPhotos, bucket != .onNAS {
                     Button(session.isForPhotos(item) ? "Don't Add to Photos" : "Add to Photos") { session.togglePhotos() }
                 }
                 if item.kind == .video { Button("Play or Pause") { _ = session.togglePlayback() } }
