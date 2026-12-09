@@ -28,7 +28,7 @@ extension CardSession {
             guard !command else { return false }
             return shift ? highlightBurst() : keepOnlyThis()
         case "p":
-            guard !command, PhotosOption.isOn() else { return false }
+            guard !command, offersPhotos else { return false }
             togglePhotos()
         case "k":
             // Space would be the natural key, but it opens and closes full screen, as in Finder.

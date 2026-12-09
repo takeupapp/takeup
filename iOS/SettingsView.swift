@@ -22,7 +22,7 @@ struct SettingsView: View {
     private var photosSummary: String {
         if destination.kind == .photos { return includesRaw ? "With RAW Files" : "Without RAW Files" }
         guard addsToPhotos else { return "Off" }
-        return addsEveryKeeper ? "Every Keeper" : "Marked Shots"
+        return addsEveryKeeper ? "Every Keeper" : "Shots You Choose"
     }
 
     var body: some View {

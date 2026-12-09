@@ -11,22 +11,33 @@ struct PickModifiers: OptionSet {
 /// and keyboard focus.
 @Observable
 final class CardSession {
-    /// What the grid shows. Culling never changes which shots a tab holds while it's open, so
-    /// the grid never reflows under the cursor.
+    /// What the grid shows: every shot up for culling, or those of them going to one place.
+    /// Culling never changes which shots a tab holds while it's open, so the grid never reflows
+    /// under the cursor.
     enum Tab: String, CaseIterable, Identifiable {
-        case all, selected, rejected, onNAS
+        /// Every shot that isn't already at the destination.
+        case all
+        /// Those going to the destination.
+        case selected
+        /// Those going to Photos as well.
+        case photos
+        case rejected
+        case onNAS
         var id: Self { self }
 
-        /// The standing every shot in the tab has, or had when the tab was opened; nil for All,
-        /// which holds every shot that isn't already on the NAS.
+        /// The standing every shot in the tab has, or had when the tab was opened; nil for All and
+        /// Photos, which hold shots of more than one.
         var bucket: Bucket? {
             switch self {
-            case .all: nil
+            case .all, .photos: nil
             case .selected: .selected
             case .rejected: .rejected
             case .onNAS: .onNAS
             }
         }
+
+        /// Whether the tab holds the shots it had when it was opened, until it's refreshed.
+        var keepsItsShots: Bool { self == .selected || self == .photos || self == .rejected }
     }
 
     let library: NASIndex
@@ -91,7 +102,7 @@ final class CardSession {
             scrollRequest += 1
         }
     }
-    /// The shots the Keepers or Rejects tab held when it was opened. One culled there stays,
+    /// The shots a tab that keeps its shots held when it was opened. One culled there stays,
     /// marked, until the tab is opened again or refreshed.
     private(set) var tabMembers: Set<MediaItem.ID> = []
     /// From the sort menu's setting.
@@ -458,12 +469,28 @@ final class CardSession {
 
     /// How many shots a tab holds now, whichever tab is open.
     func count(of tab: Tab) -> Int {
-        guard let bucket = tab.bucket else { return allShots(in: .selected).count + allShots(in: .rejected).count }
-        return allShots(in: bucket).count
+        switch tab {
+        case .all: allShots(in: .selected).count + allShots(in: .rejected).count
+        case .photos: allShots(in: .selected).count(where: isForPhotos)
+        case .selected, .rejected, .onNAS: allShots(in: tab.bucket ?? .selected).count
+        }
     }
 
-    /// A past import has nothing already on the NAS to show.
-    var tabs: [Tab] { past == nil ? Tab.allCases : [.all, .selected, .rejected] }
+    /// A past import has nothing already on the NAS to show, and Photos has a tab only while shots
+    /// can go there as well.
+    var tabs: [Tab] {
+        guard past == nil else { return [.all, .selected, .rejected] }
+        return offersPhotos ? Tab.allCases : Tab.allCases.filter { $0 != .photos }
+    }
+
+    /// Whether `item` is one the tab would show now.
+    private func belongs(_ item: MediaItem, in tab: Tab) -> Bool {
+        switch tab {
+        case .all: bucket(of: item) != .onNAS
+        case .photos: isForPhotos(item)
+        case .selected, .rejected, .onNAS: bucket(of: item) == tab.bucket
+        }
+    }
 
     // Where each shot stands, what the grid shows and its rows are kept until something they're
     // worked out from changes, as one key press or drag-select step asks for them dozens of
@@ -511,15 +538,15 @@ final class CardSession {
         switch tab {
         case .all: !isAlreadyThere(item)
         case .onNAS: isAlreadyThere(item)
-        case .selected, .rejected: tabMembers.contains(item.id) && !isAlreadyThere(item)
+        case .selected, .photos, .rejected: tabMembers.contains(item.id) && !isAlreadyThere(item)
         }
     }
 
     /// Shows the tab's shots as they stand now: what was culled in it goes, and what joined it
     /// comes in.
     func refreshTab() {
-        if let bucket = tab.bucket, bucket != .onNAS {
-            tabMembers = Set(allShots(in: bucket).map(\.id))
+        if tab.keepsItsShots {
+            tabMembers = Set(items.filter { belongs($0, in: tab) }.map(\.id))
         } else if !tabMembers.isEmpty {
             tabMembers = []
         }
@@ -528,12 +555,13 @@ final class CardSession {
         if fullScreenID == nil { keepToWhatIsShown() }
     }
 
-    /// Shots the Keepers or Rejects tab would show differently if refreshed: those culled
-    /// since it opened, and those that joined it.
+    /// Shots the open tab would show differently if refreshed: those culled since it opened, and
+    /// those that joined it.
     var changedInTab: Int {
-        guard let bucket = tab.bucket, bucket != .onNAS else { return 0 }
-        let left = displayOrder.count { self.bucket(of: $0) != bucket }
-        let joined = allShots(in: bucket).count { !tabMembers.contains($0.id) }
+        guard tab.keepsItsShots else { return 0 }
+        let tab = tab
+        let left = displayOrder.count { !belongs($0, in: tab) }
+        let joined = items.count { belongs($0, in: tab) && !tabMembers.contains($0.id) && !isAlreadyThere($0) }
         return left + joined
     }
 
@@ -756,13 +784,13 @@ final class CardSession {
     /// flipped in the grid moves the cursor on to the next, so a card can be culled with X alone;
     /// several stay picked out, so the user can see what changed. Undo is how they get a mistake
     /// back.
-    func mark(_ ids: [MediaItem.ID], rejected: Bool) {
+    func mark(_ ids: [MediaItem.ID], rejected: Bool, movingOn: Bool = true) {
         guard past == nil else { return }
         let target: Bucket = rejected ? .rejected : .selected
         let changing = ids.compactMap(item).filter { bucket(of: $0) != .onNAS && bucket(of: $0) != target }
         guard !changing.isEmpty else { return }
         rejects.set(changing, rejected: rejected)
-        if viewedID == nil, ids.count == 1, let next = shot(from: ids[0], step: stepDirection) {
+        if movingOn, viewedID == nil, ids.count == 1, let next = shot(from: ids[0], step: stepDirection) {
             moveCursor(to: next)
         }
         announceMove(of: changing, to: target)
@@ -926,34 +954,130 @@ final class CardSession {
         refreshUndoState()
     }
 
-    // MARK: Photos
+    // MARK: Routes
 
-    /// Whether `item` is to be added to Photos when it's imported. Only selected shots can be, and
-    /// only while Settings allow it.
+    /// Where a shot goes when it's imported, as its tile and full screen show it. Photos is only
+    /// ever as well as the destination, never instead of it.
+    enum Route: Hashable {
+        /// Nowhere: it's a reject.
+        case nowhere
+        case destination
+        case destinationAndPhotos
+    }
+
+    /// Whether shots can go to Photos as well as to the destination.
+    var offersPhotos: Bool { past == nil && PhotosOption.shots(to: destination) != nil }
+
+    /// Whether `item` is to be added to Photos once it's imported: a keeper the user sent there, or
+    /// didn't take off when every keeper goes.
     func isForPhotos(_ item: MediaItem) -> Bool {
-        past == nil && PhotosOption.isOn() && bucket(of: item) == .selected && photos.contains(item)
+        guard past == nil, bucket(of: item) == .selected, let shots = PhotosOption.shots(to: destination) else { return false }
+        return photos.decision(for: item) ?? (shots == .every)
     }
 
-    /// P: marks what X would flip to be added to Photos, or unmarks it if it all is already. Rejects
-    /// and shots already imported are left alone.
-    func togglePhotos() {
-        guard past == nil, PhotosOption.isOn() else { return }
-        let picked = viewedID == nil ? displayOrder.filter { highlighted.contains($0.id) } : []
-        let targets = (picked.isEmpty ? item(viewedID ?? focusedID).map { [$0] } ?? [] : picked).filter { bucket(of: $0) == .selected }
-        guard !targets.isEmpty else { return }
-        markForPhotos(targets.map(\.id), !targets.allSatisfy(isForPhotos))
+    /// Nil for a shot whose route can't change: one already at the destination, or in a past import.
+    func route(of item: MediaItem) -> Route? {
+        guard past == nil else { return nil }
+        switch bucket(of: item) {
+        case .onNAS: return nil
+        case .rejected: return .nowhere
+        case .selected: return isForPhotos(item) ? .destinationAndPhotos : .destination
+        }
     }
 
-    func markForPhotos(_ ids: [MediaItem.ID], _ picked: Bool) {
-        let changing = ids.compactMap(item).filter { bucket(of: $0) == .selected && photos.contains($0) != picked }
-        guard !changing.isEmpty else { return }
-        photos.set(changing, picked: picked)
-        let what = changing.count == 1 ? changing[0].stem : "\(changing.count) shots"
-        Announcer.say(picked ? "\(what) to be added to Photos" : "\(what) not added to Photos", .important)
-        undoHistory.register(picked ? "Add to Photos" : "Don't Add to Photos") { [weak self] in
-            self?.markForPhotos(changing.map(\.id), !picked)
+    /// The route every one of `shots` has, or nil if they differ.
+    func sharedRoute(of shots: [MediaItem]) -> Route? {
+        let routes = Set(shots.compactMap(route(of:)))
+        return routes.count == 1 ? routes.first : nil
+    }
+
+    /// Sends shots to one place, as one step to undo. A reject keeps whether it was going to Photos,
+    /// so keeping it again puts it back as it was.
+    func send(_ ids: [MediaItem.ID], to route: Route) {
+        guard past == nil else { return }
+        let shots = ids.compactMap(item).filter { self.route(of: $0).map { $0 != route } ?? false }
+        guard !shots.isEmpty else { return }
+        let before = Dictionary(uniqueKeysWithValues: shots.map { ($0.id, RouteState(rejected: bucket(of: $0) == .rejected, photos: photos.decision(for: $0))) })
+        let wasRejected = before.values.contains(where: \.rejected)
+        switch route {
+        case .nowhere:
+            rejects.set(shots, rejected: true)
+        case .destination:
+            rejects.set(shots, rejected: false)
+            if offersPhotos { photos.set(shots, to: false) }
+        case .destinationAndPhotos:
+            rejects.set(shots, rejected: false)
+            photos.set(shots, to: true)
+        }
+        let name = switch route {
+        case .nowhere: "Reject"
+        case .destination: wasRejected ? "Keep" : "Don't Add to Photos"
+        case .destinationAndPhotos: "Add to Photos"
+        }
+        announce(shots, sentTo: route)
+        registerUndo(of: before, as: name)
+    }
+
+    /// Whether a shot was rejected and what the user said about Photos, to put back.
+    private struct RouteState {
+        let rejected: Bool
+        let photos: Bool?
+    }
+
+    private func registerUndo(of before: [MediaItem.ID: RouteState], as name: String) {
+        undoHistory.register(name) { [weak self] in
+            guard let self else { return }
+            let shots = before.keys.compactMap(item)
+            let after = Dictionary(uniqueKeysWithValues: shots.map { ($0.id, RouteState(rejected: bucket(of: $0) == .rejected, photos: photos.decision(for: $0))) })
+            let rejecting = shots.filter { before[$0.id]?.rejected == true }
+            let keeping = shots.filter { before[$0.id]?.rejected == false }
+            if !rejecting.isEmpty { rejects.set(rejecting, rejected: true) }
+            if !keeping.isEmpty { rejects.set(keeping, rejected: false) }
+            photos.restore(Dictionary(uniqueKeysWithValues: shots.map { ($0.memoryKey, before[$0.id]?.photos) }))
+            sortingChanges += 1
+            Announcer.say("\(name) undone", .important)
+            registerUndo(of: after, as: name)
         }
         refreshUndoState()
+    }
+
+    private func announce(_ shots: [MediaItem], sentTo route: Route) {
+        let what = shots.count == 1 ? shots[0].stem : "\(shots.count) shots"
+        let place = switch route {
+        case .nowhere: "rejected"
+        case .destination: "going to \(destination.phrase)"
+        case .destinationAndPhotos: "going to \(destination.phrase) and Photos"
+        }
+        Announcer.say("\(what) \(place)", .important)
+        sortingChanges += 1
+    }
+
+    /// The destination's chip or button: rejects the shots, or keeps them again as they were, as X
+    /// does but without moving on.
+    func toggleDestination(_ ids: [MediaItem.ID]) {
+        let shots = ids.compactMap(item)
+        mark(ids, rejected: wouldReject(shots), movingOn: false)
+    }
+
+    /// Photos's chip or button: sends the shots to Photos as well, rejects included, or takes them
+    /// off it if they all go already.
+    func togglePhotos(_ ids: [MediaItem.ID]) {
+        guard offersPhotos else { return }
+        let shots = ids.compactMap(item).filter { route(of: $0) != nil }
+        guard !shots.isEmpty else { return }
+        send(shots.map(\.id), to: shots.allSatisfy { route(of: $0) == .destinationAndPhotos } ? .destination : .destinationAndPhotos)
+    }
+
+    /// P: as Photos's chip, for what X acts on.
+    func togglePhotos() {
+        togglePhotos(targets.map(\.id))
+    }
+
+    /// Swiping up in full screen: keeps the shot on screen, to Photos as well if asked, and moves on.
+    func keepAndMoveOn(to route: Route) {
+        guard past == nil, let shot = item(viewedID) else { return }
+        send([shot.id], to: route)
+        stepFullScreen(stepDirection, animated: true)
     }
 
     // MARK: Undo

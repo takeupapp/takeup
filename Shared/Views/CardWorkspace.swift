@@ -20,6 +20,7 @@ struct CardWorkspace<Placeholder: View>: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     CardGridView(session: session)
+                    SelectionOverlay(session: session)
                 }
                 #if os(macOS)
                 // The drag-select rectangle is placed in `LayoutTracker.space`, which this stack
@@ -33,6 +34,10 @@ struct CardWorkspace<Placeholder: View>: View {
         .environment(\.destination, session.destination)
         .onChange(of: order, initial: true) { session.shotOrder = order }
         .onChange(of: showsBursts, initial: true) { session.showsBursts = showsBursts }
+        // Photos's tab goes when Photos is turned off.
+        .onChange(of: session.tabs) { _, tabs in
+            if !tabs.contains(session.tab) { session.tab = .all }
+        }
         .onChange(of: session.loading) { old, loading in
             if let news = news(of: loading, after: old) { Announcer.say(news) }
         }
@@ -55,7 +60,7 @@ extension EnvironmentValues {
     @Entry var destination = Destination()
 }
 
-/// All, Keepers, Rejects and Already on NAS, each with its count. On the iPad it becomes a
+/// All, then where shots go (the destination, Photos), Rejects and Already on NAS, each with its count. On the iPad it becomes a
 /// menu where the toolbar hasn't room for every tab.
 struct TabPicker: View {
     @Bindable var session: CardSession
@@ -77,7 +82,7 @@ struct TabPicker: View {
                 let count = session.count(of: tab)
                 Text("\(session.title(of: tab)) \(count)")
                     .monospacedDigit()
-                    .accessibilityLabel("\(session.title(of: tab)), \(count) \(count == 1 ? "shot" : "shots")")
+                    .accessibilityLabel("\(session.spokenTitle(of: tab)), \(count) \(count == 1 ? "shot" : "shots")")
                     .tag(tab)
             }
         }

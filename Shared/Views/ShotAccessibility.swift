@@ -95,15 +95,14 @@ struct ShotActions: ViewModifier {
     }
 
     private var photosTitle: String? {
-        guard session.past == nil, bucket == .selected, PhotosOption.isOn() else { return nil }
-        let shots = shots.filter { session.bucket(of: $0) == .selected }
+        guard session.offersPhotos, bucket != .onNAS else { return nil }
+        let shots = shots.filter { session.route(of: $0) != nil }
         let count = shots.count > 1 ? " \(shots.count) Shots" : ""
-        return shots.allSatisfy(session.isForPhotos) ? "Don't Add\(count) to Photos" : "Add\(count) to Photos"
+        return shots.allSatisfy { session.route(of: $0) == .destinationAndPhotos } ? "Don't Add\(count) to Photos" : "Add\(count) to Photos"
     }
 
     private func togglePhotos() {
-        let shots = shots.filter { session.bucket(of: $0) == .selected }
-        session.markForPhotos(shots.map(\.id), !shots.allSatisfy(session.isForPhotos))
+        session.togglePhotos(shots.map(\.id))
     }
 
     private func move() {
@@ -183,7 +182,7 @@ struct FullScreenShot: View {
                 if session.past == nil, bucket != .onNAS, session.burst(of: item.id) != nil {
                     Button("Keep Only This in Burst") { session.keepOnlyThis() }
                 }
-                if session.past == nil, bucket == .selected, PhotosOption.isOn() {
+                if session.offersPhotos, bucket != .onNAS {
                     Button(session.isForPhotos(item) ? "Don't Add to Photos" : "Add to Photos") { session.togglePhotos() }
                 }
                 if item.kind == .video { Button("Play or Pause") { _ = session.togglePlayback() } }

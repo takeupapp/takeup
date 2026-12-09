@@ -287,8 +287,9 @@ struct PhotosDestinationImportTests {
         }
         let session = CardSession(library: NASIndex(), rejects: rejects)
         await session.open(card)
-        // Nothing to mark: every keeper goes.
-        #expect(!PhotosOption.isOn())
+        // Every keeper goes unless it's taken off.
+        #expect(PhotosOption.shots() == .every)
+        #expect(session.items.allSatisfy(session.isForPhotos))
         rejects.set(session.items.filter { $0.stem == "DSCF0002" }, rejected: true)
         var plan = ImportPlan(session: session)
         plan.macFreeBytes = 100_000_000_000

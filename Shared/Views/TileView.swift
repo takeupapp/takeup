@@ -12,8 +12,13 @@ struct TileView: View {
     var note: String? = nil
     /// Whether it's shown as part of a finished import.
     var isPast = false
-    /// Marked to be added to Photos when it's imported.
-    var isForPhotos = false
+    /// Where it goes, while that can be changed from the tile; nil in a past import or once it's
+    /// at the destination.
+    var route: CardSession.Route? = nil
+    /// Whether Photos is a place it can go as well.
+    var offersPhotos = false
+    /// What its reject button and chips do.
+    var act: (TileAction) -> Void = { _ in }
     /// Its place in a burst, while the grid shows bursts.
     var burst: BurstBand? = nil
 
@@ -70,7 +75,25 @@ struct TileView: View {
     }
 
     private var spoken: SpokenShot {
-        SpokenShot(item: item, bucket: bucket, isPast: isPast, alreadyOnNAS: alreadyOnNAS, destination: destination, isForPhotos: isForPhotos)
+        SpokenShot(item: item, bucket: bucket, isPast: isPast, alreadyOnNAS: alreadyOnNAS, destination: destination, isForPhotos: route == .destinationAndPhotos)
+    }
+
+    @ViewBuilder
+    private var routeStrip: some View {
+        if let route {
+            RouteStrip(route: route, destination: destination, offersPhotos: offersPhotos, act: act)
+                // The tile's own actions say the same for VoiceOver.
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Always on the iPad, where it's how a shot is rejected by touch; under the pointer on the Mac.
+    private var showsRejectButton: Bool {
+        #if os(iOS)
+        true
+        #else
+        hovering
+        #endif
     }
 
     /// The shot under the pointer is shown in its true colour even when rejected, so it can be
@@ -85,20 +108,17 @@ struct TileView: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if bucket == .rejected, isLifted {
+                if let route, showsRejectButton {
+                    TileRejectButton(isRejected: route == .nowhere) { act(.reject) }
+                        .padding(6)
+                        .accessibilityHidden(true)
+                } else if bucket == .rejected, isLifted {
                     Image(systemName: "xmark.circle.fill")
                         .font(.largeTitle.weight(.semibold))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, .tomato)
                         .shadow(color: .black.opacity(0.4), radius: 2)
                         .padding(6)
-                } else if isForPhotos {
-                    Label("Photos", systemImage: "photo.badge.plus")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white)
-                        .tileBadge()
-                        .padding(6)
-                        .help("Added to Photos once it's imported")
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -126,18 +146,28 @@ struct TileView: View {
                 // Side by side where the tile is wide enough, otherwise the name above the badge.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .bottom, spacing: 4) {
+                        routeStrip
                         name
                         burstPlace
                         Spacer(minLength: 0)
                         badge
                     }
                     VStack(spacing: 4) {
-                        name.frame(maxWidth: .infinity, alignment: .leading)
                         HStack(alignment: .bottom, spacing: 4) {
+                            name
                             burstPlace
+                            Spacer(minLength: 0)
+                        }
+                        HStack(alignment: .bottom, spacing: 4) {
+                            routeStrip
                             Spacer(minLength: 0)
                             badge
                         }
+                    }
+                    HStack(alignment: .bottom, spacing: 4) {
+                        routeStrip
+                        Spacer(minLength: 0)
+                        badge
                     }
                 }
                 .padding(6)

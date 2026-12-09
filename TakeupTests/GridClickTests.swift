@@ -166,6 +166,35 @@ final class GridClickTests {
         #expect(abs(grid.minX - CardGridView.inset) < 1)
     }
 
+    /// The destination's chip, in a tile's bottom left corner.
+    private func destinationChip(of id: MediaItem.ID) throws -> CGPoint {
+        let tile = try #require(session.layout.tiles[id])
+        return CGPoint(x: tile.minX + 22, y: tile.maxY - 19)
+    }
+
+    @Test func clickingAShotsDestinationRejectsItWithoutPickingItOut() async throws {
+        let shown = session.displayOrder.prefix(2).map(\.id)
+        session.highlightOnly(shown[1])
+        try await settle()
+        try await click(try destinationChip(of: shown[0]))
+        #expect(session.bucket(of: try #require(session.item(shown[0]))) == .rejected)
+        #expect(session.highlighted == [shown[1]])
+        #expect(session.fullScreenID == nil)
+        try await click(try destinationChip(of: shown[0]))
+        #expect(session.bucket(of: try #require(session.item(shown[0]))) == .selected)
+    }
+
+    @Test func clickingAChipOnAPickedOutShotSendsThemAll() async throws {
+        let shown = session.displayOrder.prefix(3).map(\.id)
+        session.highlightOnly(shown[0])
+        session.click(shown[2], modifiers: .command)
+        try await settle()
+        try await click(try destinationChip(of: shown[2]))
+        let rejected = shown.filter { session.bucket(of: session.item($0)!) == .rejected }
+        #expect(rejected == [shown[0], shown[2]])
+        #expect(session.highlighted == [shown[0], shown[2]])
+    }
+
     /// The grid may scroll to keep the next shot's ring in view, but nothing moves within it.
     @Test func rejectingLeavesEveryTileWhereItWas() async throws {
         let shown = session.displayOrder.prefix(4).map(\.id)

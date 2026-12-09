@@ -13,6 +13,9 @@ import XCTest
 ///   tapxy <x> <y>            tap a point, in the app's points
 ///   hold <x> <y> <seconds>   touch and hold a point
 ///   swipe <x1> <y1> <x2> <y2>
+///   holdshot <x1> <y1> <x2> <y2> <path>
+///                            drag slowly and hold at the end, saving a screenshot while held
+///   pinch <scale>            pinch in (below 1) or out (above 1) on the app
 ///   type <label>|<text>      type into the text field with this label
 ///   key [cmd+]<key>          press a key, e.g. `escape` or `cmd+,`
 ///   rotate <portrait|landscape>
@@ -84,6 +87,17 @@ final class Driver: XCTestCase {
         // A quick press, then a slow drag held at the end, as when sweeping in Select mode.
         case "sweep": point(args[0], args[1]).press(forDuration: 0.05, thenDragTo: point(args[2], args[3]), withVelocity: .slow, thenHoldForDuration: Double(args[4]) ?? 2)
         case "drag": point(args[0], args[1]).press(forDuration: 0.8, thenDragTo: point(args[2], args[3]), withVelocity: .slow, thenHoldForDuration: 1.5)
+        case "holdshot":
+            guard args.count == 5 else { return "FAILED \(step): expected x1 y1 x2 y2 path" }
+            let path = URL(fileURLWithPath: String(args[4]))
+            // Taken while the drag is still held, which blocks this thread until it ends.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1.6) {
+                try? XCUIScreen.main.screenshot().pngRepresentation.write(to: path)
+            }
+            point(args[0], args[1]).press(forDuration: 0.05, thenDragTo: point(args[2], args[3]), withVelocity: .slow, thenHoldForDuration: 1.5)
+        case "pinch":
+            let scale = Double(rest) ?? 0.5
+            app.pinch(withScale: scale, velocity: scale < 1 ? -1 : 1)
         case "type":
             let parts = rest.split(separator: "|", maxSplits: 1)
             guard parts.count == 2 else { return "FAILED \(step): expected <label>|<text>" }

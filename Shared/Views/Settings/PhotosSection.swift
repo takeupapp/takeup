@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Settings → Photos: whether shots are added to the Photos library as well, once they're imported:
-/// every keeper, or those marked with P. With Photos as the destination, only whether RAW files go
-/// too. Turning it on asks for access to add to Photos.
+/// Settings → Photos: whether shots can go to the Photos library as well, once they're imported, and
+/// whether a keeper goes there unless taken off or only once sent. With Photos as the destination,
+/// only whether RAW files go too. Turning it on asks for access to add to Photos.
 struct PhotosSection: View {
     var destination = NAS.destination
 
@@ -21,9 +21,9 @@ struct PhotosSection: View {
                 Toggle("Also add to Photos", isOn: Binding(get: { isOn && PhotosOption.isAvailable }, set: turn))
                     .disabled(!PhotosOption.isAvailable)
                 if isOn, PhotosOption.isAvailable {
-                    Picker("Add", selection: $addsEvery) {
-                        Text("Every keeper").tag(true)
-                        Text("Marked shots").tag(false)
+                    Picker("New keepers", selection: $addsEvery) {
+                        Text("Go to Photos too").tag(true)
+                        Text("Stay off Photos").tag(false)
                     }
                     Toggle("Include RAW files", isOn: $includesRaw)
                 }
@@ -49,16 +49,18 @@ struct PhotosSection: View {
         }
         guard PhotosOption.isAvailable else { return "Shots aren't added to Photos with the sample shots." }
         guard isOn else {
-            return "Add every keeper, or shots you choose, to your Photos library as well as importing them, so you can edit them on your other devices."
+            return "Send your favorites, or every keeper, to your Photos library as well as importing them, so you can edit and share them on your other devices."
         }
         #if os(macOS)
-        let key = "Press P"
+        let how = "Click Photos on a shot, or press P"
         #else
-        let key = "In Select mode, tap Add to Photos, or press P,"
+        let how = "Tap Photos on a shot, or swipe up in full screen and lean right"
         #endif
-        let which = addsEvery ? "Every keeper is added" : "\(key) to mark a shot. Each is added"
+        let which = addsEvery
+            ? "Every keeper goes to Photos too. \(how) to keep one off it."
+            : "\(how) to send it to Photos too."
         let raw = includesRaw ? " Shots taken as RAW and JPEG or HEIF go to Photos as a pair." : " Only the JPEG or HEIF of a RAW pair goes to Photos."
-        return "\(which) once it's \(destination.located), with its original file name.\(raw)\(testNote)"
+        return "\(which) Each is added once it's \(destination.located), with its original file name.\(raw)\(testNote)"
     }
 
     private var testNote: String {

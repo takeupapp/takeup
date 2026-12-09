@@ -146,11 +146,13 @@ struct CardGridView: View {
                     .padding(.horizontal, 12)
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5])).foregroundStyle(.quaternary))
             } else {
+                let offersPhotos = session.offersPhotos
                 RowsView(rows: session.rows, spacing: CardSession.spacing) { item in
                     let highlighted = session.highlighted
                     let isHighlighted = highlighted.contains(item.id)
                     let bucket = session.bucket(of: item)
-                    TileView(item: item, bucket: bucket, isFocused: isHighlighted, alreadyOnNAS: bucket == .onNAS ? [] : session.filesOnNAS(item), note: session.past?.notes[item.id], isPast: session.past != nil, isForPhotos: session.isForPhotos(item),
+                    TileView(item: item, bucket: bucket, isFocused: isHighlighted, alreadyOnNAS: bucket == .onNAS ? [] : session.filesOnNAS(item), note: session.past?.notes[item.id], isPast: session.past != nil,
+                             route: session.route(of: item), offersPhotos: offersPhotos, act: { session.act($0, on: item.id) },
                              burst: session.burstBand(of: item.id))
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.tiles[item.id] = $0 }
                         .id(item.id)
@@ -202,35 +204,49 @@ extension CardSession {
         }
     }
 
+    /// Named for where its shots go: e.g. "All", "NAS", "Photos", "Rejects".
     func title(of tab: Tab) -> String {
-        tab.bucket.map(title(of:)) ?? "All"
+        switch tab {
+        case .all: "All"
+        case .selected: past == nil ? destination.displayName : "Imported"
+        case .photos: "Photos"
+        case .rejected, .onNAS: tab.bucket.map(title(of:)) ?? ""
+        }
     }
 
-    private var selectedHint: String {
+    /// What VoiceOver says for a tab, e.g. "Going to the NAS".
+    func spokenTitle(of tab: Tab) -> String {
+        switch tab {
+        case .selected where past == nil: "Going to \(destination.phrase)"
+        case .photos: "Going to Photos as well"
+        default: title(of: tab)
+        }
+    }
+
+    /// Where keepers go, e.g. "the Camera folder on the NAS".
+    private var keepersPlace: String {
         let destination = library.destination
         #if TEST_MODE
-        if Sandbox.isTestMode { return "Test imports go to \(destination.testPlace)" }
+        if Sandbox.isTestMode { return destination.testPlace }
         #endif
-        return destination.importFolder.isEmpty ? "Imports to \(destination.phrase)" : "Imports to the \(destination.importFolder) folder \(destination.located)"
+        return destination.importFolder.isEmpty ? destination.phrase : "the \(destination.importFolder) folder \(destination.located)"
     }
 
-    private var photosHint: String? {
-        guard PhotosOption.isOn() else { return nil }
-        let marked = allShots(in: .selected).count(where: isForPhotos)
-        #if os(macOS)
-        let how = "press P to add a shot to Photos"
-        #else
-        let how = "select shots to add them to Photos"
-        #endif
-        return marked == 0 ? how.capitalizedFirst : "\(marked) to be added to Photos"
+    /// e.g. "212 going to the Camera folder on the NAS · 3 also to Photos".
+    private var routeHint: String {
+        let keepers = allShots(in: .selected).count
+        var parts = ["\(keepers) going to \(keepersPlace)"]
+        if offersPhotos { parts.append("\(count(of: .photos)) also to Photos") }
+        return parts.joined(separator: " · ")
     }
 
     /// What the tab's shots are, or where they go, above them.
     func hint(of tab: Tab) -> String {
         guard let past else {
             switch tab {
-            case .all: return ["\(selectedHint) · Rejects are \(CardGridView.rejectedHint.lowercasedFirst)", photosHint].compactMap(\.self).joined(separator: " · ")
-            case .selected: return [selectedHint, photosHint].compactMap(\.self).joined(separator: " · ")
+            case .all: return "\(routeHint) · Rejects are \(CardGridView.rejectedHint.lowercasedFirst)"
+            case .selected: return routeHint
+            case .photos: return "Added to Photos once \(count(of: .photos) == 1 ? "it's" : "they're") \(destination.located)\(PhotosOption.includesRaw() ? ", with RAW files" : "")"
             case .rejected: return CardGridView.rejectedHint
             case .onNAS: return nasSummary
             }
@@ -270,12 +286,18 @@ extension CardSession {
             return count(of: .onNAS) > 0 ? "Every shot is already \(destination.located)" : "No shots"
         case .selected:
             return past == nil ? "Every shot is rejected" : "Nothing imported"
+        case .photos:
+            #if os(macOS)
+            return "Nothing is going to Photos yet. Click Photos on a shot, or press P, to add it."
+            #else
+            return "Nothing is going to Photos yet. Tap Photos on a shot to add it."
+            #endif
         case .rejected:
             guard past == nil else { return "Nothing was rejected" }
             #if os(macOS)
-            return "Press X to reject a shot"
+            return "Click ✕ on a shot, or press X, to reject it"
             #else
-            return "Touch and hold a shot, or tap Select, to reject"
+            return "Tap ✕ on a shot to reject it"
             #endif
         case .onNAS:
             return "Nothing on this card is \(destination.located) yet"

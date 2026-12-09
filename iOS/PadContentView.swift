@@ -175,6 +175,11 @@ struct PadContentView: View {
             if session.source != nil { TabPicker(session: session) }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if session.source != nil, session.past == nil {
+                Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+                    .disabled(!session.canUndo)
+                    .help(session.undoTitle)
+            }
             if session.source != nil, !session.isScanning {
                 if session.isPicking {
                     pickingButtons
@@ -191,8 +196,6 @@ struct PadContentView: View {
                 }
             }
             Menu {
-                Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
-                    .disabled(!session.canUndo)
                 Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
                     .disabled(!session.canRedo)
                 Divider()
@@ -205,58 +208,20 @@ struct PadContentView: View {
         }
     }
 
-    /// Select mode: act on the shots picked out, or leave. Each button counts the shots it would
-    /// change, so a mix of selected shots and rejects offers both.
+    /// Select mode: the bar over the grid acts on the shots picked out (see `SelectionOverlay`),
+    /// and Done leaves. A past import's rejects can only be uploaded.
     @ViewBuilder
     private var pickingButtons: some View {
-        let picked = session.displayOrder.filter { session.highlighted.contains($0.id) }
         if session.past != nil {
             let rejects = model.pickedRejects
             Button("Upload \(rejects.count) to \(model.library.destination.displayName)") { model.recovering = rejects }
                 .disabled(rejects.isEmpty)
-        } else {
-            let rejects = picked.filter { session.bucket(of: $0) == .rejected }
-            let selected = picked.filter { session.bucket(of: $0) == .selected }
-            if !rejects.isEmpty {
-                Button("Keep \(rejects.count)") { markAndFinish(rejects, rejected: false) }
-            }
-            Button("Reject \(selected.count)") { markAndFinish(selected, rejected: true) }
-                .tint(.red)
-                .disabled(selected.isEmpty)
-            let inBursts = picked.filter { session.burst(of: $0.id) != nil }
-            if !inBursts.isEmpty {
-                Menu("Burst", systemImage: "photo.stack") {
-                    Button(inBursts.count > 1 ? "Keep Only These" : "Keep Only This", systemImage: "checkmark.rectangle.stack") {
-                        session.keepOnly(inBursts.map(\.id))
-                        session.isPicking = false
-                        session.clearHighlight()
-                    }
-                    Button("Select Burst", systemImage: "rectangle.stack.badge.plus") {
-                        session.highlightBurst(of: inBursts.map(\.id))
-                    }
-                }
-                .accessibilityLabel("Burst actions")
-            }
-            if PhotosOption.isOn(), !selected.isEmpty {
-                let adds = !selected.allSatisfy(session.isForPhotos)
-                Button(adds ? "Add \(selected.count) to Photos" : "Don't Add \(selected.count) to Photos") {
-                    session.markForPhotos(selected.map(\.id), adds)
-                    session.isPicking = false
-                    session.clearHighlight()
-                }
-            }
         }
         Button("Done") {
             session.isPicking = false
             session.clearHighlight()
         }
         .bold()
-    }
-
-    private func markAndFinish(_ shots: [MediaItem], rejected: Bool) {
-        session.mark(shots.map(\.id), rejected: rejected)
-        session.isPicking = false
-        session.clearHighlight()
     }
 
     /// The sandbox's, which the simulator can't pick from Files, and those Takeup made.

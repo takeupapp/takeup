@@ -40,12 +40,12 @@ struct ImportPlan: Identifiable {
     let cardShots: [[CardFile]]
     /// The NAS copy of each card file that isn't copied because the NAS has it.
     let nasCopies: [URL: String]
-    /// `MediaItem.shotPath` of each shot to add to Photos once it's imported: the ones marked that
-    /// have something to import.
+    /// `MediaItem.shotPath` of each shot to add to Photos once it's imported: those going there
+    /// that have something to import.
     let photosShots: Set<String>
-    /// Marked shots that aren't added, as everything of them is at the destination already.
+    /// Shots sent to Photos that aren't added, as everything of them is at the destination already.
     let photosSkipped: Int
-    /// Whether every keeper imported is added to Photos, rather than only those marked.
+    /// Whether every keeper imported is added to Photos, as Settings has them go unless taken off.
     let photosTakesEvery: Bool
     let photosIncludesRaw: Bool
     /// Files of the selected shots that aren't imported to Photos as the destination, so stay on the
@@ -174,16 +174,14 @@ struct ImportPlan: Identifiable {
         cardShots = (selected + rejected + onNAS).map(\.files)
         nasCopies = session.nasCopies
         let alsoToPhotos = PhotosOption.shots(to: target.destination)
-        let forPhotos = switch alsoToPhotos {
-        case .every?: selected
-        case .marked?: selected.filter(session.isForPhotos)
-        case nil: [MediaItem]()
-        }
-        // Every keeper leaves out those of which only an edit or a clip's extras are imported.
-        let photosTransfers = alsoToPhotos == .every ? transfers.filter { !CardScanner.isSideFile($0.file.ext) } : transfers
+        let forPhotos = alsoToPhotos == nil ? [] : selected.filter(session.isForPhotos)
+        // Those of which only an edit or a clip's extras are imported have nothing for Photos.
+        let photosTransfers = transfers.filter { !CardScanner.isSideFile($0.file.ext) }
         photosShots = Set(forPhotos.map(\.shotPath)).intersection(photosTransfers.map(\.shot))
-        photosSkipped = alsoToPhotos == .every ? 0 : forPhotos.count - photosShots.count
-        photosTakesEvery = alsoToPhotos == .every
+        // Only those already wholly there, which with every keeper going is nothing to mention.
+        let importing = Set(transfers.map(\.shot))
+        photosSkipped = alsoToPhotos == .every ? 0 : forPhotos.count { !importing.contains($0.shotPath) }
+        photosTakesEvery = alsoToPhotos == .every && forPhotos.count == selected.count
         photosIncludesRaw = includesRaw
         copiedAheadBytes = CopyAhead.shared.copiedBytes(of: transfers.map(\.file) + rejected.flatMap(\.files))
         let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])

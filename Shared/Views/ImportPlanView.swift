@@ -63,7 +63,7 @@ struct ImportPlanView: View {
                     #endif
                 }
                 if PhotosOption.isOn(), plan.shots > 0, plan.photosShots.isEmpty, plan.photosSkipped == 0 {
-                    SummaryRow(icon: "photo.badge.plus", tint: .secondary, title: "Nothing marked for Photos", details: [Self.photosHow])
+                    SummaryRow(icon: "photo.badge.plus", tint: .secondary, title: "Nothing going to Photos", details: [Self.photosHow])
                 }
                 if !plan.photosShots.isEmpty || plan.photosSkipped > 0 {
                     SummaryRow(icon: "photo.badge.plus", tint: .lake,
@@ -141,9 +141,9 @@ struct ImportPlanView: View {
     }
 
     #if os(macOS)
-    static let photosHow = "Press P on a shot in the grid or in full screen to add it to Photos"
+    static let photosHow = "Click Photos on a shot, or press P, to add it to Photos as well"
     #else
-    static let photosHow = "In Select mode, pick shots and tap Add to Photos"
+    static let photosHow = "Tap Photos on a shot, or swipe up in full screen and lean right, to add it to Photos as well"
     #endif
 
     private var photosDetails: [String] {
@@ -160,7 +160,7 @@ struct ImportPlanView: View {
         }
         #endif
         if plan.photosSkipped > 0 {
-            details.append("\(plan.photosSkipped) marked \(plan.photosSkipped == 1 ? "shot is" : "shots are") already \(plan.destination.located), so \(plan.photosSkipped == 1 ? "isn't" : "aren't") added")
+            details.append("\(plan.photosSkipped) \(plan.photosSkipped == 1 ? "shot" : "shots") sent to Photos \(plan.photosSkipped == 1 ? "is" : "are") already \(plan.destination.located), so \(plan.photosSkipped == 1 ? "isn't" : "aren't") added")
         }
         return details
     }

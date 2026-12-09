@@ -44,17 +44,23 @@ struct StatusBar: View {
         ViewThatFits(in: .horizontal) {
             #if os(macOS)
             if session.past == nil {
+                let photos = session.offersPhotos ? " · P Photos" : ""
                 if session.burst(of: session.focusedID) != nil {
-                    Text("X reject or un-reject · B keep only this in the burst · Space full screen")
+                    Text("X reject or keep\(photos) · B keep only this in the burst · Space full screen")
                 }
-                Text("X reject or un-reject · Space full screen")
+                Text("X reject or keep\(photos) · Space full screen")
             } else {
                 Text("Pick rejects to upload them · Space full screen")
             }
             #else
-            Text(session.past == nil
-                 ? "Tap to view · Touch and hold to reject"
-                 : "Select rejects to upload them")
+            if session.past == nil {
+                Text(session.offersPhotos
+                     ? "Tap a shot to view it · Tap ✕ to reject, or \(session.destination.displayName) and Photos to choose where it goes"
+                     : "Tap a shot to view it · Tap ✕ to reject it")
+                Text("Tap to view · ✕ to reject")
+            } else {
+                Text("Select rejects to upload them")
+            }
             #endif
             Color.clear.frame(width: 0, height: 0)
         }
