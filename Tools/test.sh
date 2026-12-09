@@ -18,7 +18,19 @@ case ${1:-} in mac|ipad|all) platform=$1; shift ;; esac
 xcodegen generate -q
 name=$(basename "$PWD")-$(print -rn -- "$PWD" | md5 -q | cut -c1-6)
 derived=/tmp/takeup-dd-$name
+# Packages are the same in every checkout, and the lock keeps two runs from resolving at once.
+packages=/tmp/takeup-packages
 failed=0
+
+# Each cache is 5-9 GB and agents make a checkout per task: keep the 3 most recently used, and drop
+# any whose checkout is gone.
+mkdir -p $derived
+print -r -- "$PWD" > $derived/checkout
+touch $derived
+for cache in /tmp/takeup-dd-*(N/om[4,-1]); do rm -rf $cache; done
+for cache in /tmp/takeup-dd-*(N/); do
+    [[ -f $cache/checkout && -d $(<$cache/checkout) ]] || rm -rf $cache
+done
 
 run() {
     local label=$1 scheme=$2 target=$3 destination=$4; shift 4
@@ -29,7 +41,7 @@ run() {
     fi
     rm -rf /tmp/takeup-tests
     xcodebuild test -project Takeup.xcodeproj -scheme $scheme -destination $destination \
-        -derivedDataPath $derived/$label -packageAuthorizationProvider netrc \
+        -derivedDataPath $derived/$label -clonedSourcePackagesDirPath $packages -packageAuthorizationProvider netrc \
         ${@/#/-only-testing:$target/} > $log 2>&1 || result=$?
     grep -aE "error:|recorded an issue|Test run with|Executed .* tests?" $log | sort -u | cut -c1-300 | head -30 || true
     # A filter that matches nothing passes.
