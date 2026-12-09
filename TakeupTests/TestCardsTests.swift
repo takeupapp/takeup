@@ -20,7 +20,8 @@ struct TestCardsTests {
         #expect(Set(hashes).count == hashes.count)
         let shots = shots(on: root)
         #expect(!shots.isEmpty)
-        #expect(Set(shots.map(\.captureDate)).count == shots.count)
+        // A camera that dates frames only to the second gives a burst's frames the same date.
+        if contents != .bursts { #expect(Set(shots.map(\.captureDate)).count == shots.count) }
         #expect(shots.allSatisfy { $0.captureDate < .now && $0.captureDate > .now.addingTimeInterval(-30 * 86400) })
     }
 
@@ -35,6 +36,13 @@ struct TestCardsTests {
         #expect(groups.contains(["jpg", "wav"]))
         let names = CardScanner.list(volume: root).groups.keys.map { URL(filePath: $0).lastPathComponent }
         #expect(Set(names).count < names.count)
+    }
+
+    @Test func theBurstsCardHasEachSortOfRun() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await TestCardContents.bursts.fill(root)
+        // A stall doesn't split the long one, and shots taken one at a time aren't one.
+        #expect(Bursts.group(shots(on: root)).map(\.count) == [6, 10, 40, 6])
     }
 
     @Test func nothingOnACardIsReplaced() async throws {
