@@ -168,6 +168,10 @@ final class Importer {
     /// Imports whose last change couldn't be saved. Saved again when there's a chance, as a choice
     /// to erase that's only called off in memory would come back at the next launch.
     @ObservationIgnored private var unsaved: Set<ImportRecord.ID> = []
+    /// The card files of imports waiting to erase their cards once uploaded, as they were when
+    /// copied, while the card has stayed in the reader since. Only in memory, as nothing is seen of
+    /// the card while Takeup isn't running.
+    @ObservationIgnored private var stampsSinceCopied: [ImportRecord.ID: [String: FileStamp]] = [:]
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var wake: CheckedContinuation<Void, Never>?
     /// Nudged while working rather than waiting, so the next wait is skipped.
@@ -794,6 +798,10 @@ final class Importer {
                 step = .failed("\(cardName) won't be erased, as Takeup couldn't save that choice: \(error.localizedDescription).\(untouched)")
                 return
             }
+            #if os(macOS)
+            // The Mac sees every unmount, which calls the erase off.
+            if !choice.offeredAgain, choice.volume != nil { stampsSinceCopied[id] = choice.copied }
+            #endif
             Self.note("\(cardName) will be erased once its import is uploaded and checked (import \(id)); it stays in the reader until then")
             Announcer.say("Leave \(cardName) in. It's erased once its shots are confirmed \(destination.located).", .important)
             done()
@@ -898,6 +906,7 @@ final class Importer {
     }
 
     private func saveErased(_ id: ImportRecord.ID, _ report: EraseReport) {
+        stampsSinceCopied[id] = nil
         // Erasing keeps the folders it relied on for longer.
         defer { refreshRejectBins() }
         do {
@@ -1089,6 +1098,7 @@ final class Importer {
 
     private func skipErasing(_ job: ImportRecord, because reason: ImportRecord.NotErased) {
         unansweredChecks.forget(job.id)
+        stampsSinceCopied[job.id] = nil
         // Cut short earlier, as by a crash.
         let partly = job.eraseStarted == true
         Self.note("\(job.cardName) won't be erased after its import (\(job.id)), and \(partly ? "some of it may have been already" : "nothing was deleted from it"): \(reason.rawValue)")
@@ -2253,7 +2263,11 @@ final class Importer {
                 waitToSave(job)
                 continue
             }
-            let copies = copies(for: job, erase: erase)
+            var copies = copies(for: job, erase: erase)
+            let stamps = stampsSinceCopied[job.id]
+            if let stamps { copies.copied = stamps }
+            // A file still as it was when copied needn't be read again.
+            let erase = stamps == nil ? erase : erase.trustingStamps()
             let uploads = target(job.destination), confirmed = target(erase.destination)
             let subject = UnansweredChecks.Subject(erase, uploads: uploads.key, confirmed: confirmed.key)
             let unanswered = unansweredChecks.take(job.id, of: subject)

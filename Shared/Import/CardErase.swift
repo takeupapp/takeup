@@ -35,7 +35,7 @@ nonisolated struct CardErase: Codable, Sendable {
     let shots: [[File]]
     /// Whether each imported card file is read in full again to make sure it's the one that was
     /// copied, as when the card may have left the reader since.
-    let checksCardFiles: Bool
+    private(set) var checksCardFiles: Bool
 
     init(card: URL, volume: String? = nil, mode: EraseMode, destination: Destination, shots: [[CardFile]], checksCardFiles: Bool, basis: (CardFile) -> Basis) {
         self.card = card
@@ -48,6 +48,14 @@ nonisolated struct CardErase: Codable, Sendable {
         self.shots = shots.map { shot in
             shot.map { File(path: $0.url.path(within: card), size: $0.size, basis: basis($0)) }
         }
+    }
+
+    /// This erase, for a card seen to stay in the reader since its files were copied, so that a
+    /// file still as it was then needn't be read again.
+    func trustingStamps() -> CardErase {
+        var erase = self
+        erase.checksCardFiles = false
+        return erase
     }
 
     /// Whether the card is there, and is the same one as far as its ID can tell.

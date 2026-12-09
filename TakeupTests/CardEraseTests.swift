@@ -688,6 +688,57 @@ struct ImporterEraseTests {
         #expect(ImportRecord.all().first?.pendingErase == nil)
     }
 
+    /// Changes the first byte of `url` in place, putting its date back if `keepingDate`, so that only
+    /// reading it whole tells it from the file that was copied.
+    func change(_ url: URL, keepingDate: Bool) throws {
+        var info = stat()
+        try #require(stat(url.path(percentEncoded: false), &info) == 0)
+        let handle = try FileHandle(forUpdating: url)
+        let first = try #require(try handle.read(upToCount: 1))
+        try handle.seek(toOffset: 0)
+        try handle.write(contentsOf: Data([first[0] ^ 0xFF]))
+        try handle.close()
+        if keepingDate {
+            // To the nanosecond, as FileStamp compares it.
+            let times = [info.st_atimespec, info.st_mtimespec]
+            try #require(utimensat(AT_FDCWD, url.path(percentEncoded: false), times, 0) == 0)
+        }
+    }
+
+    /// The Mac sees every unmount, which calls the erase off, so a card it has seen stay in the reader
+    /// is only read again where a file isn't as it was when copied.
+    @Test func afterUploadReadsAgainOnlyWhatChangedOnACardThatStayedIn() async throws {
+        #if os(macOS)
+        let importer = importer()
+        try await copyCard(importer, .afterUpload)
+        importer.finish(.eraseWhenUploaded)
+        try change(shot(1), keepingDate: true)
+        try change(shot(2), keepingDate: false)
+
+        try connectNAS()
+        importer.startWorking()
+        try await until("the card is erased") { importer.history.first?.card != nil }
+        // The first isn't read again, as nothing about it says it changed.
+        #expect(left == [2])
+        #expect(importer.history.first?.eraseReport?.kept.map(\.reason) == [.changedOnCard])
+        #endif
+    }
+
+    /// Nothing is seen of the card while Takeup isn't running.
+    @Test func afterUploadReadsTheWholeCardAgainOnceOpenedAgain() async throws {
+        let first = importer()
+        try await copyCard(first, .afterUpload)
+        first.finish(.eraseWhenUploaded)
+        try change(shot(1), keepingDate: true)
+
+        try connectNAS()
+        let second = importer()
+        second.startWorking()
+        try await until("the card is erased") { second.history.first?.card != nil }
+        #expect(second.history.first?.eraseReport?.kept.map(\.reason) == [.changedOnCard])
+        #expect(left == [1])
+    }
+
     @Test func aCardRemovedBeforeTheUploadIsNotErasedEvenIfItComesBack() async throws {
         let said = Said()
         let importer = importer(said)
