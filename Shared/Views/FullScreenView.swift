@@ -147,7 +147,8 @@ struct FullScreenView: View {
                 #if os(iOS)
                 if presented, !knowsSwipes, route != nil, swipeIntent == nil {
                     SwipeHint(offersPhotos: session.offersPhotos, isBurstView: isBurstView)
-                        .padding(.top, topInset + 14)
+                        // Below the burst view's title.
+                        .padding(.top, topInset + (isBurstView ? 62 : 14))
                         .frame(maxHeight: .infinity, alignment: .top)
                         .allowsHitTesting(false)
                         .transition(.opacity)
