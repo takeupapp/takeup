@@ -133,8 +133,9 @@ final class CardSession {
     private(set) var burstPicks: [MediaItem.ID: Route] = [:]
     /// Bumped by Z, which zooms the burst view in or back out.
     private(set) var burstZoomToggles = 0
-    /// Where full screen was when it opened the burst view, to go back to.
-    @ObservationIgnored private var burstReturn: (order: [MediaItem.ID], tile: MediaItem.ID)?
+    /// Where full screen was when it opened the burst view, to go back to, and which way the user
+    /// was stepping, to carry on that way once the burst is settled.
+    @ObservationIgnored private var burstReturn: (order: [MediaItem.ID], tile: MediaItem.ID, direction: Int)?
     /// What each stack rejected whole had kept, when only some of its frames, so keeping it again
     /// keeps those.
     @ObservationIgnored private var stackKeepers: [MediaItem.ID: Set<MediaItem.ID>] = [:]
@@ -153,8 +154,9 @@ final class CardSession {
     /// On the iPad, while taps pick shots out instead of opening them (Select, as in Photos).
     var isPicking = false
     /// The order full screen steps through, fixed when it opens, as the NAS check can take a shot
-    /// out of the grid meanwhile.
-    @ObservationIgnored private var fullScreenOrder: [MediaItem.ID] = []
+    /// out of the grid meanwhile. Observed, as the filmstrip shows it: opening a stack's frames
+    /// can change it without changing the shot on screen, which is the stack's first frame.
+    private var fullScreenOrder: [MediaItem.ID] = []
     /// True while full screen closes onto a different shot than the one it shows, as when the
     /// NAS check took that one out of the grid; it then fades out over it instead of shrinking
     /// into a tile that isn't there.
@@ -1062,8 +1064,9 @@ final class CardSession {
         let start = settled ? kept[0].id : order[0]
         openBurst = stack.id
         if fullScreenID != nil {
-            burstReturn = (fullScreenOrder, tile)
+            burstReturn = (fullScreenOrder, tile, stepDirection)
             fullScreenOrder = order
+            // Its frames are stepped through from the first.
             stepDirection = 1
             showInFullScreen(start, animated: false)
         } else {
@@ -1153,7 +1156,8 @@ final class CardSession {
             burstReturn = nil
             fullScreenOrder = back.order
             showInFullScreen(back.tile, animated: false)
-            if movingOn { stepFullScreen(stepDirection, animated: true) }
+            stepDirection = back.direction
+            if movingOn { stepFullScreen(back.direction, animated: true) }
         } else if let tile {
             // It shrinks back into the stack's tile.
             fullScreenID = tile

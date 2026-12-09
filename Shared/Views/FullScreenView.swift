@@ -559,7 +559,10 @@ struct FullScreenView: View {
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 2) {
                 HStack(spacing: 10) {
-                    if let burst {
+                    if let stack {
+                        Label("Burst of \(stack.frames.count)", systemImage: "square.stack")
+                            .monospacedDigit()
+                    } else if let burst {
                         Label("\(burst.position) of \(burst.count)", systemImage: "photo.stack")
                             .monospacedDigit()
                             .help("Burst: \(burst.count) shots taken in quick succession")

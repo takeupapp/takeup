@@ -447,6 +447,43 @@ struct BurstStackTests {
         #expect(rejected(session) == [ids[6], ids[7]])
     }
 
+    /// The burst opens on its first frame, which is the stack's own tile, so only the order
+    /// changing can tell the filmstrip to show the frames.
+    @Test func openingAStackFromFullScreenRedrawsTheFilmstrip() async throws {
+        let (session, ids) = try await stackedCard()
+        session.highlightOnly(ids[4])
+        session.toggleFullScreen()
+        session.moveFocus(.left)
+        #expect(session.fullScreenID == ids[0])
+        let changed = Flag()
+        withObservationTracking { _ = session.fullScreenShots } onChange: { changed.set(true) }
+        session.openBurstView(ids[0])
+        #expect(session.fullScreenID == ids[0])
+        #expect(changed.isSet)
+    }
+
+    @Test func settlingABurstCarriesOnTheWayTheUserWasGoing() async throws {
+        let (session, ids) = try await stackedCard()
+        session.highlightOnly(ids[4])
+        session.toggleFullScreen()
+        // Backwards onto the first stack, with nothing before it to go on to.
+        session.moveFocus(.left)
+        session.openBurstView(ids[0])
+        session.finishBurst()
+        #expect(session.fullScreenID == ids[0])
+
+        // Forwards onto the last, with nothing after it, though the last step inside was back.
+        session.moveFocus(.right)
+        session.moveFocus(.right)
+        #expect(session.fullScreenID == ids[5])
+        session.openBurstView(ids[5])
+        session.moveFocus(.right)
+        session.moveFocus(.left)
+        session.rejectBurst()
+        #expect(session.fullScreenID == ids[5])
+        #expect(session.stepDirection == 1)
+    }
+
     @Test func bOnAStackKeepsTheFrameOnTop() async throws {
         let (session, ids) = try await stackedCard()
         session.highlightOnly(ids[0])
