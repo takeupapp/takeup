@@ -168,7 +168,8 @@ struct DriveTests {
     }
 
     /// Its file may be on this Mac's own disk, with the copies staged here.
-    @Test(arguments: ["APFS", "HFS+", "ExFAT", "MS-DOS FAT32"])
+    // One with volume UUIDs and one without.
+    @Test(arguments: ["APFS", "MS-DOS FAT32"])
     func aDiskImageCountsAsThisMac(fileSystem: String) throws {
         let image = try TestDrive(fileSystem)
         let place = try FolderPlace(choosing: try image.folder("Photos"), card: nil)

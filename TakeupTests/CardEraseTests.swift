@@ -28,7 +28,12 @@ struct Bench {
 
     /// Bigger than what a sample reads, so a difference can hide from one.
     static func bytes(_ seed: UInt8, differingBetweenSamples: Bool = false) -> Data {
-        var data = Data((0..<1_000_000).map { UInt8(($0 + Int(seed)) % 251) })
+        // Byte i is (i + seed) % 251, built a cycle at a time: byte by byte takes a tenth of a
+        // second in a debug build, and most tests write several.
+        let cycle = (0..<251).map { UInt8(($0 + Int(seed)) % 251) }
+        var data = Data(capacity: 1_000_000 + cycle.count)
+        while data.count < 1_000_000 { data.append(contentsOf: cycle) }
+        data.removeLast(data.count - 1_000_000)
         if differingBetweenSamples { data[200_000] ^= 0xFF }
         return data
     }

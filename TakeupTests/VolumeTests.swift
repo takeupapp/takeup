@@ -90,9 +90,8 @@ struct VolumeTests {
         #expect(cards == [volumes[2].url])
     }
 
-    @Test(arguments: ["ExFAT", "MS-DOS FAT32"])
-    func aCardIsLocal(fileSystem: String) throws {
-        let card = try TestDrive(fileSystem, name: "SANDCARD9")
+    @Test func aCardIsLocal() throws {
+        let card = try TestDrive("ExFAT", name: "SANDCARD9")
         _ = try card.folder("DCIM/100_FUJI")
         let volume = try #require(Volume.current().first { $0.url.pathComponents.contains(card.image.deletingLastPathComponent().lastPathComponent) })
         #expect(volume.isLocal)

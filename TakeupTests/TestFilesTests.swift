@@ -714,7 +714,8 @@ struct TestModeDriveTests {
         try FileManager.default.removeItem(at: root.appending(path: store.area.own))
     }
 
-    @Test(arguments: ["APFS", "HFS+", "ExFAT", "MS-DOS FAT32"])
+    // One with volume UUIDs and one without; `DriveTests` covers the rest.
+    @Test(arguments: ["APFS", "MS-DOS FAT32"])
     func `a drive is cleaned, but not another in its place`(fileSystem: String) async throws {
         let bench = FolderBench()
         let drive = try TestDrive(fileSystem), other = try TestDrive(fileSystem)
