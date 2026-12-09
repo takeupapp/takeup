@@ -64,13 +64,13 @@ nonisolated final class SampleShotsTests: XCTestCase {
         let visit = try await enter()
         let session = host.model.session
         XCTAssertEqual(session.source, visit.card)
-        XCTAssertEqual(session.items.filter { $0.kind == .photo }.count, 12)
+        XCTAssertEqual(session.items.filter { $0.kind == .photo }.count, 28)
         XCTAssertEqual(session.items.filter { $0.kind == .video }.count, 1)
         XCTAssertTrue(session.items.contains { $0.aspectRatio < 1 })
         XCTAssertTrue(session.items.allSatisfy { Calendar.current.component(.month, from: $0.captureDate) == 10 })
         XCTAssertGreaterThan(Set(session.items.map { Calendar.current.component(.day, from: $0.captureDate) }).count, 1)
         XCTAssertEqual(session.allShots(in: .onNAS).count, SampleShots.alreadyOnNAS)
-        XCTAssertEqual(session.allShots(in: .selected).count, 13 - SampleShots.alreadyOnNAS)
+        XCTAssertEqual(session.allShots(in: .selected).count, 29 - SampleShots.alreadyOnNAS)
     }
 
     @MainActor func testImportingAndErasingStaysInTheVisitsFolder() async throws {
@@ -84,7 +84,7 @@ nonisolated final class SampleShotsTests: XCTestCase {
         XCTAssertEqual(model.importer.history.first?.card, .erased)
         XCTAssertEqual(files(visit.card), [])
         // All but the reject, which is in the bin.
-        XCTAssertEqual(files(visit.nas).count, 12)
+        XCTAssertEqual(files(visit.nas).count, 28)
         XCTAssertEqual(files(RejectedBin.root).count, 1)
         XCTAssertTrue(RejectedBin.root.path(percentEncoded: false).hasPrefix(visit.root.path(percentEncoded: false)))
         XCTAssertEqual(outside(), before)
@@ -118,12 +118,12 @@ nonisolated final class SampleShotsTests: XCTestCase {
         XCTAssertEqual(EraseMode.saved(), .afterUpload)
         XCTAssertEqual(host.model.session.rejects.keys, [])
         XCTAssertEqual(host.model.importer.jobs.count, 0)
-        XCTAssertEqual(files(second.card).count, 13)
+        XCTAssertEqual(files(second.card).count, 29)
 
         await host.leaveSampleShots()
         let third = try await enter()
-        XCTAssertEqual(host.model.session.items.count, 13)
-        XCTAssertEqual(files(third.card).count, 13)
+        XCTAssertEqual(host.model.session.items.count, 29)
+        XCTAssertEqual(files(third.card).count, 29)
     }
 
     /// The notice would show it over the sample shots, once they've opened after all.
@@ -247,9 +247,9 @@ nonisolated final class SampleShotsTests: XCTestCase {
         try await copyCard()
         model.importer.finish(.eraseWhenUploaded)
         try await until("the card is erased") { model.importer.erasedCard != nil }
-        XCTAssertEqual(model.session.items.count, 13)
+        XCTAssertEqual(model.session.items.count, 29)
         await model.startUp(opening: visit.card)
-        XCTAssertLessThan(model.session.items.count, 13)
+        XCTAssertLessThan(model.session.items.count, 29)
     }
 
     @MainActor func testRecoveringLeavesACardOpenedMeanwhileAlone() async throws {

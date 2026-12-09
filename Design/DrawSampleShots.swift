@@ -71,9 +71,8 @@ func burst(first: Int, taken: String, interval: Double, count: Int, focalLength:
     (0..<count).map { n in
         let offset = Double(n) * interval
         let whole = Int(offset), digits = String(format: "%02d", Int((offset - Double(whole)) * 100 + 0.5))
-        let parts = taken.split(separator: ":").map(String.init)
-        let second = String(format: "%02d", Int(parts[3])! + whole)
-        return Picture(name: String(format: "DSC_%04d", first + n), taken: "\(parts[0]):\(parts[1]):\(parts[2]):\(second)", subsecond: digits,
+        let second = String(format: "%02d", Int(taken.suffix(2))! + whole)
+        return Picture(name: String(format: "DSC_%04d", first + n), taken: taken.dropLast(2) + second, subsecond: digits,
                        focalLength: focalLength, aperture: aperture, shutter: shutter, iso: 100, shot: frame(n))
     }
 }
