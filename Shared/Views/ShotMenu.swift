@@ -15,20 +15,23 @@ struct ShotMenu: View {
             Button(rejects ? "Reject\(count)" : "Keep\(count)", systemImage: rejects ? "xmark.circle" : "checkmark.circle") {
                 session.toggleRejected(shots.map(\.id))
             }
+            .menuKey("x")
             if session.offersPhotos {
                 let toPhotos = shots.allSatisfy { session.tileRoute(of: $0) == .destinationAndPhotos }
                 Button(toPhotos ? "Don't Add\(count) to Photos" : "Add\(count) to Photos", systemImage: "photo") {
                     session.togglePhotos(shots.map(\.id))
                 }
+                .menuKey("p")
             }
             if let stack = session.stack(of: item.id) {
                 Section("Burst · \(stack.frames.count) Frames") {
                     Button("Open Burst", systemImage: "square.stack") { session.openBurstView(item.id) }
+                        .menuKey(.return)
                     Button("Spread Out", systemImage: "rectangle.split.3x1") { session.toggleSpread(item.id) }
                 }
             } else if let place = session.burst(of: item.id) {
                 Section("Burst · \(place.position) of \(place.count)") {
-                    BurstButtons(item: item, session: session, inBurst: false)
+                    BurstButtons(item: item, session: session, inBurst: false, showsKeys: true)
                 }
             }
         }
@@ -41,6 +44,8 @@ struct BurstButtons: View {
     let item: MediaItem
     let session: CardSession
     var inBurst = true
+    /// Off for accessibility actions, which aren't a menu that can show them.
+    var showsKeys = false
 
     var body: some View {
         let chosen = session.shotsActedOn(from: item.id).filter { session.burst(of: $0.id) != nil }
@@ -50,6 +55,7 @@ struct BurstButtons: View {
         Button("\(chosen.count > 1 ? "Keep Only These" : "Keep Only This")\(suffix)", systemImage: "checkmark.rectangle.stack") {
             session.keepOnly(chosen.map(\.id))
         }
+        .menuKey("b", shows: showsKeys)
         Button(rejects ? "Reject Burst" : "Keep Burst", systemImage: rejects ? "xmark.circle" : "checkmark.circle") {
             session.mark(frames.map(\.id), rejected: rejects)
         }
@@ -57,6 +63,7 @@ struct BurstButtons: View {
             if !session.highlighted.contains(item.id) { session.highlightOnly(item.id) }
             session.highlightBurst(of: [item.id])
         }
+        .menuKey("b", .shift, shows: showsKeys)
         if session.stackingBursts {
             Button("Stack Burst", systemImage: "square.stack") { session.toggleSpread(item.id) }
         }
@@ -82,5 +89,18 @@ extension CardSession {
             joinsTrailing = isSameBurst(column + 1)
         }
         return BurstBand(position: place.position, count: place.count, joinsLeading: joinsLeading, joinsTrailing: joinsTrailing)
+    }
+}
+
+extension View {
+    /// On the Mac, shows the key that does the same as a menu item, so the menu teaches the shortcuts
+    /// the buttons don't carry. The iPad's context menus don't show keys.
+    @ViewBuilder
+    func menuKey(_ key: KeyEquivalent, _ modifiers: EventModifiers = [], shows: Bool = true) -> some View {
+        #if os(macOS)
+        keyboardShortcut(shows ? KeyboardShortcut(key, modifiers: modifiers) : nil)
+        #else
+        self
+        #endif
     }
 }
