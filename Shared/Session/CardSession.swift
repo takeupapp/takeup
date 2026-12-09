@@ -127,10 +127,8 @@ final class CardSession {
         didSet { if spreadBursts != oldValue { sortingRevision += 1 } }
     }
     /// The burst open in the burst view, by its first frame, where its frames are judged against
-    /// each other and keepers ticked.
+    /// each other in full screen.
     private(set) var openBurst: MediaItem.ID?
-    /// The frames ticked as keepers in the burst view, and where each goes.
-    private(set) var burstPicks: [MediaItem.ID: Route] = [:]
     /// Bumped by Z, which zooms the burst view in or back out.
     private(set) var burstZoomToggles = 0
     /// Where full screen was when it opened the burst view, to go back to, and which way the user
@@ -918,6 +916,11 @@ final class CardSession {
     /// the burst, so one key settles a burst. Whether there was a burst to do it to.
     @discardableResult
     func keepOnlyThis() -> Bool {
+        if openBurst != nil {
+            guard let id = viewedID, keepOnly([id]) else { return false }
+            leaveBurstView(step: burstReturn?.direction)
+            return true
+        }
         let targets = targets
         // A stack keeps the frame on top of it.
         let ids = targets.map { openBurst == nil ? stack(of: $0.id)?.cover.id ?? $0.id : $0.id }
@@ -1052,77 +1055,26 @@ final class CardSession {
 
     // MARK: Burst view
 
-    /// Opens a stack in the burst view, where its frames are stepped through and keepers ticked:
-    /// from the grid, or from full screen when it comes to the stack. A burst that was settled
-    /// before has its keepers ticked already.
+    /// Goes into a stack from full screen, or from the grid by way of full screen, to step
+    /// through its frames, which X, P and swipes then act on one at a time. A burst that was
+    /// settled before opens on its first keeper.
     func openBurstView(_ tile: MediaItem.ID) {
-        guard past == nil, let stack = stack(of: tile) else { return }
-        let kept = stack.frames.filter { bucket(of: $0) == .selected }
-        let settled = !kept.isEmpty && kept.count < stack.frames.count
-        burstPicks = settled ? Dictionary(uniqueKeysWithValues: kept.compactMap { frame in route(of: frame).map { (frame.id, $0) } }) : [:]
-        let order = stack.frames.map(\.id)
-        let start = settled ? kept[0].id : order[0]
-        openBurst = stack.id
-        if fullScreenID != nil {
-            burstReturn = (fullScreenOrder, tile, stepDirection)
-            fullScreenOrder = order
-            // Its frames are stepped through from the first.
-            stepDirection = 1
-            showInFullScreen(start, animated: false)
-        } else {
-            burstReturn = nil
+        guard past == nil, openBurst == nil, let stack = stack(of: tile) else { return }
+        if fullScreenID == nil {
             highlightOnly(tile)
-            present(order, at: start)
+            present(displayOrder.map(\.id), at: tile)
         }
+        let start = stack.frames.first { bucket(of: $0) == .selected }?.id ?? stack.frames[0].id
+        openBurst = stack.id
+        burstReturn = (fullScreenOrder, tile, stepDirection)
+        fullScreenOrder = stack.frames.map(\.id)
+        // Its frames are stepped through from the first.
+        stepDirection = 1
+        showInFullScreen(start, animated: false)
     }
 
     /// The frames of the burst open in the burst view.
     var burstViewFrames: [MediaItem] { openBurst == nil ? [] : fullScreenShots }
-
-    /// Ticks the frame on screen as a keeper going `route`, or unticks it.
-    func pick(_ route: Route?) {
-        guard openBurst != nil, let id = viewedID else { return }
-        burstPicks[id] = route == .nowhere ? nil : route
-    }
-
-    /// A keeper button or key: ticks the frame on screen going `route`, or unticks it if it's
-    /// ticked to go there already.
-    func togglePick(_ route: Route) {
-        guard let id = viewedID else { return }
-        pick(burstPicks[id] == route ? nil : route)
-    }
-
-    /// A swipe in the burst view: ticks the frame, or unticks it with nil, and steps to the next.
-    func pickAndMoveOn(_ route: Route?) {
-        pick(route)
-        stepFullScreen(stepDirection, animated: true)
-    }
-
-    /// Done: keeps the ticked frames and rejects the rest, or with none ticked keeps every frame,
-    /// as one step to undo; then moves on past the burst.
-    func finishBurst() {
-        guard let burst = openBurst else { return }
-        let frames = burstViewFrames
-        if burstPicks.isEmpty {
-            mark(frames.map(\.id), rejected: false, movingOn: false)
-        } else {
-            let routes = Dictionary(uniqueKeysWithValues: frames.map { ($0.id, burstPicks[$0.id] ?? .nowhere) })
-            let kept = burstPicks.count
-            apply(routes, as: kept == 1 ? "Keep 1 Frame" : "Keep \(kept) Frames")
-            Announcer.say("\(kept) kept, \(frames.count - kept) rejected", .important)
-            sortingChanges += 1
-        }
-        stackKeepers[burst] = nil
-        leaveBurstView(movingOn: true)
-    }
-
-    /// B in the burst view: keeps only the frame on screen, and is done.
-    func keepOnlyFrame() {
-        guard openBurst != nil, let id = viewedID, let shot = item(id) else { return }
-        let route = route(of: shot)
-        burstPicks = [id: route == nil || route == .nowhere ? .destination : route!]
-        finishBurst()
-    }
 
     /// Z: zooms the burst view in on the middle of the frame, or back out.
     func toggleBurstZoom() -> Bool {
@@ -1131,41 +1083,22 @@ final class CardSession {
         return true
     }
 
-    /// Rejects every frame of the burst open in the burst view, and moves on past it.
-    func rejectBurst() {
-        guard let burst = openBurst else { return }
-        let frames = burstViewFrames
-        stackKeepers[burst] = nil
-        send(frames: frames.map(\.id), to: .nowhere)
-        leaveBurstView(movingOn: true)
-    }
-
-    /// Leaves the burst view without changing anything.
+    /// Back out to the stack in full screen.
     func closeBurstView() {
-        leaveBurstView(movingOn: false)
+        leaveBurstView(step: nil)
     }
 
-    /// Back to full screen at the stack it was opened from, moving on past it if the burst was
-    /// settled, or to the grid.
-    private func leaveBurstView(movingOn: Bool) {
-        guard let burst = openBurst else { return }
+    /// Back to full screen at the stack, then on `step` from it, if there's a shot that way.
+    private func leaveBurstView(step: Int?) {
+        guard let burst = openBurst, let back = burstReturn else { return }
         openBurst = nil
-        burstPicks = [:]
-        let tile = burstReturn?.tile ?? stackCache?.frames.first { burstIndex.place(of: $0.key)?.id == burst }?.key
-        if let back = burstReturn {
-            burstReturn = nil
-            fullScreenOrder = back.order
-            showInFullScreen(back.tile, animated: false)
-            stepDirection = back.direction
-            if movingOn { stepFullScreen(back.direction, animated: true) }
-        } else if let tile {
-            // It shrinks back into the stack's tile.
-            fullScreenID = tile
-            highlightOnly(tile)
-            toggleFullScreen()
-        } else {
-            toggleFullScreen()
-        }
+        burstReturn = nil
+        // Keepers chosen inside replace any the stack had before it was rejected whole.
+        if stack(of: back.tile).map({ $0.kept > 0 }) ?? false { stackKeepers[burst] = nil }
+        fullScreenOrder = back.order
+        showInFullScreen(back.tile, animated: false)
+        stepDirection = back.direction
+        if let step { stepFullScreen(step, animated: true) }
     }
 
     /// To the first shot beyond `frames` the way the user was going, in full screen or the grid.
@@ -1463,9 +1396,12 @@ final class CardSession {
 
     /// The big image switches instantly; only the filmstrip animates (see `lastStepAnimated`).
     private func stepFullScreen(_ step: Int, animated: Bool) {
-        guard let index = fullScreenOrder.firstIndex(of: fullScreenID ?? ""),
-              fullScreenOrder.indices.contains(index + step)
-        else { return }
+        guard let index = fullScreenOrder.firstIndex(of: fullScreenID ?? "") else { return }
+        guard fullScreenOrder.indices.contains(index + step) else {
+            // Past either end of a burst, on to the shots around its stack.
+            if openBurst != nil { leaveBurstView(step: step) }
+            return
+        }
         stepDirection = step
         showInFullScreen(fullScreenOrder[index + step], animated: animated)
     }
@@ -1504,13 +1440,10 @@ final class CardSession {
             let picked = order.filter(highlighted.contains)
             if picked.count > 1 {
                 present(picked, at: picked[0])
-            } else if let focusedID, stack(of: focusedID) != nil {
-                // A stack opens in the burst view.
-                openBurstView(focusedID)
             } else if let focusedID {
                 present(order, at: focusedID)
             }
-        } else if openBurst != nil, fullScreenPresented, !fullScreenIsClosing {
+        } else if openBurst != nil, !fullScreenIsClosing {
             closeBurstView()
         } else if fullScreenPresented, !fullScreenIsClosing {
             fullScreenIsClosing = true
@@ -1564,7 +1497,6 @@ final class CardSession {
         fullScreenPresented = false
         fullScreenClosesInPlace = false
         openBurst = nil
-        burstPicks = [:]
         burstReturn = nil
         isPicking = false
         marquee = nil

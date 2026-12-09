@@ -100,7 +100,8 @@ func makeBurstCard() async throws -> (CardSession, ids: [MediaItem.ID]) {
     for (n, (time, subsecond)) in taken.enumerated() {
         try burstPhoto(taken: "2026:11:01 \(time)", subsecond: subsecond).write(to: folder.appending(path: "DSC0000\(n + 1).JPG"))
     }
-    let session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: root.appending(path: "rejects.json")))
+    let session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: root.appending(path: "rejects.json")),
+                              photos: PhotosPicks(fileURL: root.appending(path: "photos.json")))
     await session.open(root)
     session.shotOrder = ShotOrder(key: .captureDate, ascending: true)
     session.stacksBursts = false
@@ -345,10 +346,7 @@ struct BurstStackTests {
 
     @Test func xOnAStackRejectsTheBurstAndKeepsWhatItHadKeptAgain() async throws {
         let (session, ids) = try await stackedCard()
-        session.openBurstView(ids[0])
-        session.showInFullScreen(ids[2])
-        session.togglePick(.destination)
-        session.finishBurst()
+        session.keepOnly([ids[2]])
         #expect(rejected(session) == [ids[0], ids[1], ids[3]])
         // Its keeper is now on top.
         #expect(session.stack(of: ids[0])?.cover.id == ids[2])
@@ -362,98 +360,136 @@ struct BurstStackTests {
         #expect(rejected(session) == [ids[0], ids[1], ids[3]])
     }
 
-    @Test func theBurstViewStepsThroughItsFramesTickingKeepers() async throws {
+    /// Full screen on the shot between the stacks, then left onto the first.
+    private func onFirstStack(_ session: CardSession, _ ids: [MediaItem.ID]) {
+        session.highlightOnly(ids[4])
+        session.toggleFullScreen()
+        session.moveFocus(.left)
+    }
+
+    @Test func spaceOpensAStackInFullScreenAndReturnGoesIntoItsFrames() async throws {
         let (session, ids) = try await stackedCard()
         session.highlightOnly(ids[0])
-        session.toggleFullScreen()
+        #expect(session.perform(.space, command: false))
+        #expect(session.openBurst == nil)
+        #expect(session.fullScreenID == ids[0])
+        #expect(session.fullScreenShots.map(\.id) == [ids[0], ids[4], ids[5]])
+
+        #expect(session.perform(.return, command: false))
         #expect(session.openBurst == ids[0])
         #expect(session.fullScreenShots.map(\.id) == Array(ids[0...3]))
         #expect(session.fullScreenID == ids[0])
-
-        session.pickAndMoveOn(nil)
-        #expect(session.fullScreenID == ids[1])
-        session.pickAndMoveOn(.destination)
-        #expect(session.fullScreenID == ids[2])
-        #expect(session.perform("k", command: false))
-        #expect(session.burstPicks == [ids[1]: .destination, ids[2]: .destination])
-        #expect(session.perform("x", command: false))
-        #expect(session.burstPicks == [ids[1]: .destination])
-        // Nothing changes until it's done.
-        #expect(rejected(session).isEmpty)
-
-        session.finishBurst()
-        #expect(rejected(session) == [ids[0], ids[2], ids[3]])
-        #expect(session.openBurst == nil)
-        #expect(session.undoTitle == "Undo Keep 1 Frame")
-        session.undo()
-        #expect(rejected(session).isEmpty)
+        // Return does nothing more inside, nor on a shot that's no stack.
+        #expect(!session.perform(.return, command: false))
     }
 
-    @Test func doneWithNothingTickedKeepsEveryFrameAndClosingChangesNothing() async throws {
-        let (session, ids) = try await stackedCard()
-        session.mark([ids[1]], rejected: true)
-        session.openBurstView(ids[0])
-        session.closeBurstView()
-        #expect(rejected(session) == [ids[1]])
-        #expect(session.openBurst == nil)
-
-        session.openBurstView(ids[0])
-        // A burst that was settled has its keepers ticked.
-        #expect(Set(session.burstPicks.keys) == [ids[0], ids[2], ids[3]])
-        session.togglePick(.destination)
-        session.showInFullScreen(ids[2])
-        session.togglePick(.destination)
-        session.showInFullScreen(ids[3])
-        session.togglePick(.destination)
-        #expect(session.burstPicks.isEmpty)
-        session.finishBurst()
-        #expect(rejected(session).isEmpty)
-    }
-
-    @Test func rejectBurstRejectsEveryFrame() async throws {
-        let (session, ids) = try await stackedCard()
-        session.openBurstView(ids[5])
-        session.rejectBurst()
-        #expect(rejected(session) == Set(ids[5...7]))
-    }
-
-    @Test func bInTheBurstViewKeepsOnlyTheFrameOnScreen() async throws {
-        let (session, ids) = try await stackedCard()
-        session.openBurstView(ids[5])
-        session.showInFullScreen(ids[6])
-        #expect(session.perform("b", command: false))
-        #expect(rejected(session) == [ids[5], ids[7]])
-        #expect(session.openBurst == nil)
-    }
-
-    @Test func fullScreenActsOnAStackAsOneAndOpensItInPlace() async throws {
+    @Test func returnInTheGridGoesIntoAStackByWayOfFullScreen() async throws {
         let (session, ids) = try await stackedCard()
         session.highlightOnly(ids[4])
-        session.toggleFullScreen()
-        #expect(session.fullScreenShots.map(\.id) == [ids[0], ids[4], ids[5]])
-        session.moveFocus(.right)
-        #expect(session.fullScreenID == ids[5])
-        session.send([ids[5]], to: .nowhere)
-        #expect(rejected(session) == Set(ids[5...7]))
-
-        session.openBurstView(ids[5])
+        #expect(!session.perform(.return, command: false))
+        session.highlightOnly(ids[5])
+        #expect(session.perform(.return, command: false))
+        #expect(session.openBurst == ids[5])
         #expect(session.fullScreenShots.map(\.id) == Array(ids[5...7]))
-        session.togglePick(.destination)
-        session.finishBurst()
-        // Back in full screen, past the burst it was opened on, which has nothing after it.
+        // Out one level, to the stack among the grid's shots.
+        #expect(session.perform(.escape, command: false))
         #expect(session.openBurst == nil)
-        #expect(session.fullScreenShots.map(\.id) == [ids[0], ids[4], ids[5]])
         #expect(session.fullScreenID == ids[5])
-        #expect(rejected(session) == [ids[6], ids[7]])
+        #expect(session.fullScreenShots.map(\.id) == [ids[0], ids[4], ids[5]])
+    }
+
+    @Test func escapeAndSpaceEachGoOutOneLevel() async throws {
+        let (session, ids) = try await stackedCard()
+        onFirstStack(session, ids)
+        session.openBurstView(ids[0])
+        session.moveFocus(.right)
+        #expect(session.perform(.space, command: false))
+        #expect(session.openBurst == nil)
+        #expect(session.fullScreenID == ids[0])
+        session.openBurstView(ids[0])
+        #expect(session.perform(.escape, command: false))
+        #expect(session.fullScreenID == ids[0])
+        // Once it has grown out of its tile, which closing waits for.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(session.perform(.escape, command: false))
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(session.fullScreenID == nil)
+        #expect(session.focusedID == ids[0])
+    }
+
+    @Test func insideABurstXAndSwipesActOnEachFrameAtOnce() async throws {
+        let (session, ids) = try await stackedCard()
+        onFirstStack(session, ids)
+        session.openBurstView(ids[0])
+        #expect(session.perform("X", command: false, shift: true))
+        #expect(rejected(session) == [ids[0]])
+        #expect(session.fullScreenID == ids[1])
+        session.keepAndMoveOn(to: .destination)
+        #expect(session.fullScreenID == ids[2])
+        #expect(session.perform("x", command: false))
+        #expect(rejected(session) == [ids[0], ids[2]])
+        // X stays, so the verdict can be seen to land.
+        #expect(session.fullScreenID == ids[2])
+        session.undo()
+        #expect(rejected(session) == [ids[0]])
+        // Leaving changes nothing.
+        session.closeBurstView()
+        #expect(rejected(session) == [ids[0]])
+        #expect(session.stack(of: ids[0])?.kept == 3)
+    }
+
+    @Test func steppingPastEitherEndOfABurstCarriesOnInFullScreen() async throws {
+        let (session, ids) = try await stackedCard()
+        onFirstStack(session, ids)
+        session.openBurstView(ids[0])
+        for _ in 0..<3 { session.moveFocus(.right) }
+        #expect(session.fullScreenID == ids[3])
+        session.moveFocus(.right)
+        #expect(session.openBurst == nil)
+        #expect(session.fullScreenID == ids[4])
+
+        session.moveFocus(.left)
+        session.openBurstView(ids[0])
+        session.moveFocus(.left)
+        // Nothing comes before the stack, so it stops on it.
+        #expect(session.openBurst == nil)
+        #expect(session.fullScreenID == ids[0])
+    }
+
+    @Test func shiftXOnABurstsLastFrameMovesOnPastIt() async throws {
+        let (session, ids) = try await stackedCard()
+        onFirstStack(session, ids)
+        session.openBurstView(ids[0])
+        session.showInFullScreen(ids[3])
+        #expect(session.perform("X", command: false, shift: true))
+        #expect(rejected(session) == [ids[3]])
+        #expect(session.openBurst == nil)
+        #expect(session.fullScreenID == ids[4])
+    }
+
+    @Test func bInsideABurstKeepsOnlyTheFrameAndMovesPastTheStack() async throws {
+        let (session, ids) = try await stackedCard()
+        session.highlightOnly(ids[0])
+        session.toggleFullScreen()
+        session.openBurstView(ids[0])
+        session.showInFullScreen(ids[2])
+        #expect(session.perform("b", command: false))
+        #expect(rejected(session) == [ids[0], ids[1], ids[3]])
+        #expect(session.openBurst == nil)
+        #expect(session.fullScreenID == ids[4])
+        #expect(session.undoTitle == "Undo Keep Only This")
+
+        // Going back, a settled burst opens on its keeper.
+        session.moveFocus(.left)
+        session.openBurstView(ids[0])
+        #expect(session.fullScreenID == ids[2])
     }
 
     /// The burst opens on its first frame, which is the stack's own tile, so only the order
     /// changing can tell the filmstrip to show the frames.
     @Test func openingAStackFromFullScreenRedrawsTheFilmstrip() async throws {
         let (session, ids) = try await stackedCard()
-        session.highlightOnly(ids[4])
-        session.toggleFullScreen()
-        session.moveFocus(.left)
+        onFirstStack(session, ids)
         #expect(session.fullScreenID == ids[0])
         let changed = Flag()
         withObservationTracking { _ = session.fullScreenShots } onChange: { changed.set(true) }
@@ -464,12 +500,10 @@ struct BurstStackTests {
 
     @Test func settlingABurstCarriesOnTheWayTheUserWasGoing() async throws {
         let (session, ids) = try await stackedCard()
-        session.highlightOnly(ids[4])
-        session.toggleFullScreen()
         // Backwards onto the first stack, with nothing before it to go on to.
-        session.moveFocus(.left)
+        onFirstStack(session, ids)
         session.openBurstView(ids[0])
-        session.finishBurst()
+        #expect(session.perform("b", command: false))
         #expect(session.fullScreenID == ids[0])
 
         // Forwards onto the last, with nothing after it, though the last step inside was back.
@@ -479,9 +513,35 @@ struct BurstStackTests {
         session.openBurstView(ids[5])
         session.moveFocus(.right)
         session.moveFocus(.left)
-        session.rejectBurst()
+        #expect(session.perform("b", command: false))
         #expect(session.fullScreenID == ids[5])
         #expect(session.stepDirection == 1)
+    }
+
+    @Test func aStackInTheRejectsTabStandsForItsRejectedFrames() async throws {
+        let (session, ids) = try await stackedCard()
+        session.keepOnly([ids[1]])
+        session.tab = .rejected
+        #expect(session.displayOrder.map(\.id) == [ids[0]])
+        let stack = try #require(session.stack(of: ids[0]))
+        #expect(stack.frames.map(\.id) == [ids[0], ids[2], ids[3]])
+        #expect(stack.kept == 0)
+        session.highlightOnly(ids[0])
+        session.toggleFullScreen()
+        session.openBurstView(ids[0])
+        #expect(session.fullScreenShots.map(\.id) == [ids[0], ids[2], ids[3]])
+        #expect(session.perform("x", command: false))
+        #expect(rejected(session) == [ids[2], ids[3]])
+    }
+
+    @Test func pullingTheCardWhileInsideABurstEndsIt() async throws {
+        let (session, ids) = try await stackedCard()
+        onFirstStack(session, ids)
+        session.openBurstView(ids[0])
+        session.close()
+        #expect(session.openBurst == nil)
+        #expect(session.fullScreenID == nil)
+        #expect(session.burstViewFrames.isEmpty)
     }
 
     @Test func bOnAStackKeepsTheFrameOnTop() async throws {
@@ -502,5 +562,45 @@ extension BurstAccessibilityTests {
         let stem = try #require(tile.label?.components(separatedBy: ",").first)
         try await window.perform("Reject", on: stem)
         #expect(Set(session.allShots(in: .rejected).map(\.id)) == Set(ids[0...3]))
+    }
+}
+
+@MainActor @Suite(.serialized)
+struct BurstPhotosTests {
+    init() { Sandbox.defaults.set(true, forKey: PhotosOption.key) }
+
+    @Test func pInsideABurstSendsTheFrameToPhotosAlone() async throws {
+        defer { Sandbox.defaults.removeObject(forKey: PhotosOption.key) }
+        let (session, ids) = try await makeBurstCard()
+        session.stacksBursts = true
+        #expect(session.offersPhotos)
+        session.highlightOnly(ids[0])
+        session.toggleFullScreen()
+        session.openBurstView(ids[0])
+        session.showInFullScreen(ids[1])
+        #expect(session.perform("p", command: false))
+        let frames = try ids[0...3].map { try #require(session.item($0)) }
+        #expect(frames.map(session.isForPhotos) == [false, true, false, false])
+        // Photos on a reject keeps it.
+        session.showInFullScreen(ids[2])
+        #expect(session.perform("x", command: false))
+        #expect(session.perform("p", command: false))
+        #expect(session.route(of: frames[2]) == .destinationAndPhotos)
+    }
+
+    @Test func aStackGoesToPhotosOnlyOnceEveryKeeperDoes() async throws {
+        defer { Sandbox.defaults.removeObject(forKey: PhotosOption.key) }
+        let (session, ids) = try await makeBurstCard()
+        session.stacksBursts = true
+        let tile = try #require(session.item(ids[0]))
+        session.keepOnly([ids[1], ids[2]])
+        session.send([ids[1]], to: .destinationAndPhotos)
+        #expect(session.tileRoute(of: tile) == .destination)
+        session.send([ids[2]], to: .destinationAndPhotos)
+        #expect(session.tileRoute(of: tile) == .destinationAndPhotos)
+        // Photos on the stack acts on its keepers, not its rejects.
+        session.togglePhotos([ids[0]])
+        #expect(session.tileRoute(of: tile) == .destination)
+        #expect(Set(session.allShots(in: .rejected).map(\.id)) == [ids[0], ids[3]])
     }
 }
