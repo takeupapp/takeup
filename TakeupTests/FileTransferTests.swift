@@ -64,4 +64,27 @@ struct FileTransferTests {
         #expect(copies.take(file, to: taken) != nil)
         #expect(try CardCopies.modificationDate(of: taken) == filmed)
     }
+
+    /// What the iPad sends to the NAS: hashed as it's read, so its hash is known without reading it first.
+    @Test func chunksReadForSendingAreHashedAsTheyGo() async throws {
+        let folder = URL.testFolder.appending(path: "chunks-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appending(path: "A.MOV")
+        let contents = Data((0..<9_000_000).map { UInt8(truncatingIfNeeded: $0 * 7) })
+        try contents.write(to: source)
+
+        let chunks = try FileTransfer.HashingChunks(of: source)
+        var sent = Data()
+        var count = 0
+        for try await chunk in chunks {
+            sent.append(chunk)
+            count += 1
+        }
+        #expect(sent == contents)
+        #expect(count > 1)
+        #expect(chunks.hash == (try FileTransfer.hash(of: source)))
+
+        #expect(throws: FileTransfer.Unreadable.self) { try FileTransfer.HashingChunks(of: folder.appending(path: "gone.MOV")) }
+    }
 }

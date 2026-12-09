@@ -223,15 +223,15 @@ nonisolated final class SMBNAS: NASStore {
         let name = (path as NSString).lastPathComponent
         let folder = (path as NSString).deletingLastPathComponent
         guard try await item(at: path) == nil else { throw FileTransfer.Failure.alreadyExists(name) }
-        guard try FileTransfer.hash(of: file) == hash else { throw FileTransfer.Failure.mismatch(file.lastPathComponent) }
         await removeLeftovers()
         try await makeFolders(folder)
         let partial = NASPath.join(folder, ".\(name).\(UUID().uuidString).part")
         do {
             let sent = Mutex<Int64>(0)
+            let chunks = try FileTransfer.HashingChunks(of: file)
             try await step("Sending \(path)") {
                 try await perform { manager in
-                    try await manager.uploadItem(at: file, toPath: partial) { total in
+                    try await manager.write(stream: chunks, toPath: partial) { total in
                         let delta = sent.withLock { sent in
                             defer { sent = total }
                             return total - sent
@@ -241,6 +241,8 @@ nonisolated final class SMBNAS: NASStore {
                     }
                 }
             }
+            // The file changed since it was hashed, so the copy can't be checked against that.
+            guard chunks.hash == hash else { throw FileTransfer.Failure.mismatch(file.lastPathComponent) }
             let copied = try await step("Reading back \(path)") { try await self.hash(of: partial) }
             guard copied == hash else { throw FileTransfer.Failure.mismatch(name) }
             try await step("Naming \(path)") { try await perform { try await $0.moveItem(atPath: partial, toPath: path) } }

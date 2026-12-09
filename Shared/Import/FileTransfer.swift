@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 /// Copies that are only trusted once read back: every copy is checked against the source's
 /// SHA-256 with caching off, so the check reads what reached the disk (or the NAS), not what
@@ -133,6 +134,40 @@ nonisolated enum FileTransfer {
             try body(chunk)
             return true
         }) {}
+    }
+
+    /// A file read once, uncached, in chunks for a sender that takes a stream, and hashed as it's
+    /// read: what was sent is then known without reading it beforehand. A file that can't be read
+    /// throws `Unreadable`, as when copying it.
+    final class HashingChunks: AsyncSequence, Sendable {
+        typealias Element = Data
+
+        private let reader: FileHandle
+        private let hasher = Mutex(SHA256())
+
+        init(of url: URL) throws {
+            reader = try Unreadable.telling { try uncachedReader(for: url) }
+        }
+
+        deinit { try? reader.close() }
+
+        /// The hash of what has been read so far: the whole file's once the stream has ended.
+        var hash: String { hasher.withLock { hex($0.finalize()) } }
+
+        struct AsyncIterator: AsyncIteratorProtocol {
+            let chunks: HashingChunks
+            func next() async throws -> Data? { try chunks.next() }
+        }
+
+        func makeAsyncIterator() -> AsyncIterator { AsyncIterator(chunks: self) }
+
+        private func next() throws -> Data? {
+            try autoreleasepool {
+                guard let chunk = try Unreadable.telling({ try reader.read(upToCount: chunkSize) }), !chunk.isEmpty else { return nil }
+                hasher.withLock { $0.update(data: chunk) }
+                return chunk
+            }
+        }
     }
 
     /// A hash of three 64 KB pieces, at the start, middle and end of the file, for telling copies
