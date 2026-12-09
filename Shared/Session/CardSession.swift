@@ -1265,13 +1265,7 @@ final class CardSession {
         sortingChanges += 1
     }
 
-    /// The destination's chip or button: rejects the shots, or keeps them again as they were, as X
-    /// does but without moving on.
-    func toggleDestination(_ ids: [MediaItem.ID]) {
-        toggleRejected(ids)
-    }
-
-    /// Photos's chip or button: sends the shots to Photos as well, rejects included, or takes them
+    /// Photos's button: sends the shots to Photos as well, rejects included, or takes them
     /// off it if they all go already.
     func togglePhotos(_ ids: [MediaItem.ID]) {
         guard offersPhotos else { return }
@@ -1280,7 +1274,7 @@ final class CardSession {
         send(frames: shots.map(\.id), to: shots.allSatisfy { route(of: $0) == .destinationAndPhotos } ? .destination : .destinationAndPhotos)
     }
 
-    /// P: as Photos's chip, for what X acts on.
+    /// P: as the Photos button, for what X acts on.
     func togglePhotos() {
         togglePhotos(targets.map(\.id))
     }

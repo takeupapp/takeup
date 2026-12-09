@@ -1,87 +1,52 @@
 import SwiftUI
 
-/// Where a shot can be sent from its tile.
+/// What a tile's buttons do.
 enum TileAction {
-    /// The reject button: rejects the shot, or keeps it again as it was.
+    /// Rejects the shot, or keeps it again as it was.
     case reject
-    /// The destination's chip: the same, from the other end.
-    case destination
-    /// Photos's chip: sends it there as well, or takes it off.
+    /// Sends it to Photos as well, or takes it off.
     case photos
 }
 
-/// A tile's destinations, each lit while the shot goes there: tapping one sends it there or takes
-/// it off. Photos only ever goes as well as the destination, so a reject has every chip dark.
-struct RouteStrip: View {
+/// A tile's corner: Photos and Reject, the marks full screen gives a shot. Shown where the shot can
+/// be touched, or on the Mac under the pointer or the cursor; Photos stays lit, as what it is,
+/// while the shot goes there.
+struct TileMarks: View {
     let route: CardSession.Route
-    let destination: Destination
-    /// Whether Photos is a place shots go as well.
     let offersPhotos: Bool
+    let showsButtons: Bool
     let act: (TileAction) -> Void
 
-    #if os(iOS)
-    private static let height: CGFloat = 30
-    #else
-    private static let height: CGFloat = 22
-    #endif
+    var body: some View {
+        HStack(spacing: 6) {
+            if offersPhotos, showsButtons || route == .destinationAndPhotos {
+                TilePhotosButton(isOn: route == .destinationAndPhotos) { act(.photos) }
+            }
+            if showsButtons {
+                TileRejectButton(isRejected: route == .nowhere) { act(.reject) }
+            }
+        }
+    }
+}
+
+/// Photos's button in a tile's corner, filled with its colours while the shot goes there.
+struct TilePhotosButton: View {
+    let isOn: Bool
+    let action: () -> Void
 
     var body: some View {
-        // Names where the tile is wide enough, icons alone where it isn't.
-        ViewThatFits(in: .horizontal) {
-            chips(named: true)
-            chips(named: false)
-        }
-    }
-
-    private func chips(named: Bool) -> some View {
-        HStack(spacing: 2) {
-            chip(destination.displayName, symbol: destination.symbol, isOn: route != .nowhere, named: named, action: .destination,
-                 help: route == .nowhere ? "Keep: import to \(destination.phrase)" : "Reject: don't import it")
-            if offersPhotos {
-                chip("Photos", symbol: "photo.on.rectangle", isOn: route == .destinationAndPhotos, named: named, action: .photos,
-                     help: route == .destinationAndPhotos ? "Don't add to Photos" : "Add to Photos as well")
-            }
-        }
-        .padding(2)
-        .background(.black.opacity(0.55), in: Capsule())
-        .fixedSize()
-    }
-
-    private func chip(_ title: String, symbol: String, isOn: Bool, named: Bool, action: TileAction, help: String) -> some View {
-        Button { act(action) } label: {
-            HStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .imageScale(.small)
-                if named {
-                    Text(title)
-                        .lineLimit(1)
-                        .frame(maxWidth: 110)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .font(Self.font)
-            .foregroundStyle(isOn ? Color.rejectShade : .white.opacity(0.7))
-            .padding(.horizontal, named ? 9 : 7)
-            .frame(minWidth: Self.height, minHeight: Self.height)
-            .background {
-                if isOn {
-                    Capsule().fill(.white)
-                } else {
-                    Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1)
-                }
-            }
-            .contentShape(Capsule())
+        Button(action: action) {
+            PhotosGlyph(isOn: isOn, size: TileRejectButton.size * 0.5)
+                .foregroundStyle(.white)
+                .frame(width: TileRejectButton.size, height: TileRejectButton.size)
+                .background(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.black.opacity(0.55)), in: Circle())
+                .overlay { Circle().strokeBorder(.white.opacity(isOn ? 0 : 0.25), lineWidth: 1) }
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(help)
+        .help(isOn ? "Don't add to Photos (P)" : "Add to Photos as well (P)")
         .animation(.easeOut(duration: 0.15), value: isOn)
     }
-
-    #if os(iOS)
-    private static let font = Font.footnote.weight(.semibold)
-    #else
-    private static let font = Font.caption.weight(.semibold)
-    #endif
 }
 
 /// The ✕ in a tile's corner: one tap rejects the shot, and the same spot keeps it again.
@@ -90,9 +55,9 @@ struct TileRejectButton: View {
     let action: () -> Void
 
     #if os(iOS)
-    private static let size: CGFloat = 32
+    static let size: CGFloat = 32
     #else
-    private static let size: CGFloat = 26
+    static let size: CGFloat = 26
     #endif
 
     var body: some View {
@@ -106,7 +71,7 @@ struct TileRejectButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(isRejected ? "Keep it again" : "Reject: don't import it")
+        .help(isRejected ? "Keep it again (X)" : "Reject: don't import it (X)")
         .animation(.easeOut(duration: 0.15), value: isRejected)
     }
 }
@@ -126,75 +91,13 @@ struct PickMark: View {
     }
 }
 
-/// Every place a shot can be sent, as large buttons with the current one lit: in full screen, and
-/// for everything picked out in Select mode. Nil `current` lights none, for a mixed selection.
-struct RouteButtons: View {
-    let current: CardSession.Route?
-    let destination: Destination
-    let offersPhotos: Bool
-    /// Keys shown on each, on the Mac.
-    var showsKeys = false
-    let send: (CardSession.Route) -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            button(.nowhere, "Reject", symbol: "xmark", key: "X")
-            button(.destination, destination.displayName, symbol: destination.symbol, key: current == .nowhere ? "X" : nil)
-            if offersPhotos {
-                button(.destinationAndPhotos, "\(destination.displayName) + Photos", symbol: "photo.on.rectangle", key: "P")
-            }
-        }
-    }
-
-    private func button(_ route: CardSession.Route, _ title: String, symbol: String, key: String?) -> some View {
-        let isOn = current == route
-        let isReject = route == .nowhere
-        return Button { send(route) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .imageScale(.medium)
-                Text(title)
-                    .lineLimit(1)
-                if showsKeys, let key {
-                    Text(key)
-                        .font(.caption.weight(.semibold).monospaced())
-                        .padding(.horizontal, 4)
-                        .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary.opacity(0.6), lineWidth: 1) }
-                        .opacity(0.8)
-                }
-            }
-            .font(.callout.weight(.semibold))
-            .padding(.horizontal, 14)
-            .frame(minHeight: Self.height)
-            .foregroundStyle(isOn ? (isReject ? Color.white : Color.rejectShade) : (isReject ? Color.tomato : Color.white.opacity(0.85)))
-            .background {
-                if isOn {
-                    Capsule().fill(isReject ? AnyShapeStyle(Color.tomato) : AnyShapeStyle(.white))
-                } else {
-                    Capsule().strokeBorder(isReject ? Color.tomato.opacity(0.7) : .white.opacity(0.3), lineWidth: 1.5)
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .animation(.easeOut(duration: 0.15), value: isOn)
-    }
-
-    #if os(iOS)
-    private static let height: CGFloat = 44
-    #else
-    private static let height: CGFloat = 32
-    #endif
-}
-
 extension CardSession {
-    /// A tap on a tile's reject button or chip, which acts on everything picked out with the tile,
+    /// A tap on a tile's reject or Photos button, which acts on everything picked out with the tile,
     /// as X does.
     func act(_ action: TileAction, on id: MediaItem.ID) {
         let ids = shotsActedOn(from: id).map(\.id)
         switch action {
-        case .reject, .destination: toggleDestination(ids)
+        case .reject: toggleRejected(ids)
         case .photos: togglePhotos(ids)
         }
     }

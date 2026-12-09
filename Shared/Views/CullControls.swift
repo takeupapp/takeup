@@ -1,0 +1,200 @@
+import SwiftUI
+#if os(iOS)
+import GameController
+#endif
+
+/// The same two marks wherever a shot is judged: Reject, which keeps it again once it's a reject,
+/// and Photos, which sends it there as well as to the destination. With a burst's action after
+/// them. In full screen, inside a burst, and over shots picked out in the grid.
+struct CullControls: View {
+    /// Whether Reject rejects: false once every shot it acts on is a reject, when it keeps them.
+    let rejects: Bool
+    /// Whether every shot it acts on goes to Photos as well; nil where Photos isn't offered.
+    let isForPhotos: Bool?
+    var burst: BurstAction?
+    let reject: () -> Void
+    let photos: () -> Void
+    var burstAction: () -> Void = {}
+
+    enum BurstAction: Equatable {
+        /// Keeps only these frames, rejecting the rest of their bursts.
+        case keepOnly(count: Int)
+        /// Goes into a stack's frames.
+        case open(frames: Int)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            CullButton(rejects ? "Reject" : "Keep", isOn: !rejects, tint: .tomato,
+                       help: rejects ? "Reject: don't import it (X)" : "Keep it again (X)", action: reject) {
+                Image(systemName: rejects ? "xmark" : "arrow.uturn.backward")
+            }
+            if let isForPhotos {
+                CullButton("Photos", isOn: isForPhotos, tint: .white,
+                           help: isForPhotos ? "Don't add to Photos (P)" : "Add to Photos as well (P)", action: photos) {
+                    PhotosGlyph(isOn: isForPhotos)
+                }
+            }
+            switch burst {
+            case .keepOnly(let count):
+                CullButton(count > 1 ? "Keep Only These" : "Keep Only This", isOn: false, tint: .white,
+                           help: "Keep \(count > 1 ? "these" : "this") and reject the rest of the burst (B)", action: burstAction) {
+                    Image(systemName: "checkmark.rectangle.stack")
+                }
+            case .open(let frames):
+                CullButton("\(frames) Frames", isOn: false, tint: .white, help: "See the burst's frames (Return)", action: burstAction) {
+                    Image(systemName: "square.stack")
+                }
+            case nil:
+                EmptyView()
+            }
+        }
+        .font(.callout.weight(.semibold))
+        .lineLimit(1)
+    }
+}
+
+/// One of `CullControls`'s buttons: quiet until it's on, when it fills with `tint`.
+private struct CullButton<Icon: View>: View {
+    let title: String
+    let isOn: Bool
+    let tint: Color
+    let help: String
+    let action: () -> Void
+    @ViewBuilder let icon: Icon
+
+    init(_ title: String, isOn: Bool, tint: Color, help: String, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) {
+        self.title = title
+        self.isOn = isOn
+        self.tint = tint
+        self.help = help
+        self.action = action
+        self.icon = icon()
+    }
+
+    private var height: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        32
+        #endif
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                icon
+                Text(title)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: height)
+            .foregroundStyle(isOn ? (tint == .white ? Color.rejectShade : .white) : .white.opacity(0.9))
+            .background(isOn ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .animation(.easeOut(duration: 0.15), value: isOn)
+    }
+}
+
+/// Photos's mark: a photo, outlined while a shot isn't going there and filled with colours like
+/// Photos's own once it is. Takeup's own drawing, as Apple's app icons can't be used in other apps.
+struct PhotosGlyph: View {
+    let isOn: Bool
+    @ScaledMetric private var size: CGFloat
+
+    init(isOn: Bool, size: CGFloat = 16) {
+        self.isOn = isOn
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .callout)
+    }
+
+    static let colours: [Color] = [
+        Color(red: 0.97, green: 0.71, blue: 0), Color(red: 0.95, green: 0.33, blue: 0.36),
+        Color(red: 0.56, green: 0.42, blue: 0.94), Color(red: 0.18, green: 0.71, blue: 0.91),
+    ]
+
+    var body: some View {
+        let frame = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        let inside = isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.foreground)
+        ZStack {
+            if isOn {
+                frame.fill(LinearGradient(colors: Self.colours, startPoint: .topLeading, endPoint: .bottomTrailing))
+            } else {
+                frame.strokeBorder(.foreground, lineWidth: max(1.25, size * 0.09))
+            }
+            Circle()
+                .fill(inside)
+                .frame(width: size * 0.2, height: size * 0.2)
+                .offset(x: -size * 0.17, y: -size * 0.12)
+            Hills()
+                .fill(inside)
+                .padding(size * 0.12)
+        }
+        .frame(width: size, height: size * 0.84)
+        .accessibilityHidden(true)
+    }
+
+    nonisolated private struct Hills: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y) }
+                path.move(to: point(0, 1))
+                path.addLine(to: point(0.38, 0.5))
+                path.addLine(to: point(0.6, 0.74))
+                path.addLine(to: point(0.76, 0.58))
+                path.addLine(to: point(1, 1))
+                path.closeSubpath()
+            }
+        }
+    }
+}
+
+/// The keys full screen and the Select bar take, in one faint line, until they've been used
+/// enough to be known. With a keyboard: always on the Mac, on the iPad once one is attached.
+struct ShortcutLegend: View {
+    let items: [(key: String, label: String)]
+
+    static let usesKey = "cullingKeyUses"
+    /// How many times the keys are used before the line goes.
+    static let learnedAfter = 25
+
+    @AppStorage(usesKey) private var uses = 0
+
+    var body: some View {
+        if uses < Self.learnedAfter, Keyboard.isAttached {
+            HStack(spacing: 12) {
+                ForEach(items, id: \.key) { item in
+                    HStack(spacing: 4) {
+                        Text(item.key)
+                            .font(.caption2.weight(.semibold).monospaced())
+                            .foregroundStyle(.white.opacity(0.75))
+                        Text(item.label)
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                }
+            }
+            .font(.caption)
+            .lineLimit(1)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// Counts a key culling took, toward the line going.
+    static func used() {
+        let defaults = Sandbox.defaults
+        defaults.set(defaults.integer(forKey: usesKey) + 1, forKey: usesKey)
+    }
+}
+
+enum Keyboard {
+    /// Whether keys can be pressed: on the iPad, once a keyboard is attached.
+    static var isAttached: Bool {
+        #if os(iOS)
+        GCKeyboard.coalesced != nil
+        #else
+        true
+        #endif
+    }
+}

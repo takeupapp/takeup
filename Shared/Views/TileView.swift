@@ -17,7 +17,7 @@ struct TileView: View {
     var route: CardSession.Route? = nil
     /// Whether Photos is a place it can go as well.
     var offersPhotos = false
-    /// What its reject button and chips do.
+    /// What its reject and Photos buttons do.
     var act: (TileAction) -> Void = { _ in }
     /// Its place in a burst, while the grid shows bursts.
     var burst: BurstBand? = nil
@@ -54,7 +54,7 @@ struct TileView: View {
     @ViewBuilder
     private var burstPlace: some View {
         if let burst, hovering || isFocused || (toggleSpread != nil && burst.position == 1) {
-            let label = Label("\(burst.position) of \(burst.count)", systemImage: "photo.stack")
+            let label = Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
                 .labelStyle(.titleAndIcon)
                 .font(.caption2.weight(.medium))
                 .monospacedDigit()
@@ -76,7 +76,7 @@ struct TileView: View {
     private var badge: some View {
         if let stack {
             Button { toggleSpread?() } label: {
-                Label(stackCount(stack), systemImage: stack.kept == 0 ? "xmark" : stack.kept == stack.frames.count ? "square.stack" : "checkmark")
+                Label(stackCount(stack), systemImage: "square.stack")
                     .labelStyle(.titleAndIcon)
                     .font(.caption2.weight(.semibold))
                     .monospacedDigit()
@@ -92,7 +92,7 @@ struct TileView: View {
     }
 
     private func stackCount(_ stack: CardSession.Stack) -> String {
-        stack.kept == 0 || stack.kept == stack.frames.count ? "\(stack.frames.count)" : "\(stack.kept) of \(stack.frames.count)"
+        stack.kept == 0 || stack.kept == stack.frames.count ? "\(stack.frames.count)" : "\(stack.kept) of \(stack.frames.count) kept"
     }
 
     private var formats: some View {
@@ -121,21 +121,13 @@ struct TileView: View {
         return "Burst of \(stack.frames.count), \(kept)"
     }
 
-    @ViewBuilder
-    private var routeStrip: some View {
-        if let route {
-            RouteStrip(route: route, destination: destination, offersPhotos: offersPhotos, act: act)
-                // The tile's own actions say the same for VoiceOver.
-                .accessibilityHidden(true)
-        }
-    }
-
-    /// Always on the iPad, where it's how a shot is rejected by touch; under the pointer on the Mac.
-    private var showsRejectButton: Bool {
+    /// Always on the iPad, where they're how a shot is culled by touch; on the Mac under the
+    /// pointer, and on the cursor's shot.
+    private var showsButtons: Bool {
         #if os(iOS)
         true
         #else
-        hovering
+        hovering || isFocused
         #endif
     }
 
@@ -184,9 +176,10 @@ struct TileView: View {
                     PickMark(isPicked: isFocused)
                         .padding(6)
                         .accessibilityHidden(true)
-                } else if let route, showsRejectButton {
-                    TileRejectButton(isRejected: route == .nowhere) { act(.reject) }
+                } else if let route {
+                    TileMarks(route: route, offersPhotos: offersPhotos, showsButtons: showsButtons, act: act)
                         .padding(6)
+                        // The tile's own actions say the same for VoiceOver.
                         .accessibilityHidden(true)
                 } else if bucket == .rejected, isLifted {
                     Image(systemName: "xmark.circle.fill")
@@ -222,26 +215,17 @@ struct TileView: View {
                 // Side by side where the tile is wide enough, otherwise the name above the badge.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .bottom, spacing: 4) {
-                        routeStrip
                         name
                         burstPlace
                         Spacer(minLength: 0)
                         badge
                     }
-                    VStack(spacing: 4) {
-                        HStack(alignment: .bottom, spacing: 4) {
-                            name
-                            burstPlace
-                            Spacer(minLength: 0)
-                        }
-                        HStack(alignment: .bottom, spacing: 4) {
-                            routeStrip
-                            Spacer(minLength: 0)
-                            badge
-                        }
+                    HStack(alignment: .bottom, spacing: 4) {
+                        burstPlace
+                        Spacer(minLength: 0)
+                        badge
                     }
                     HStack(alignment: .bottom, spacing: 4) {
-                        routeStrip
                         Spacer(minLength: 0)
                         badge
                     }

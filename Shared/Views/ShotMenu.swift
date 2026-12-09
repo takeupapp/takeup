@@ -15,6 +15,12 @@ struct ShotMenu: View {
             Button(rejects ? "Reject\(count)" : "Keep\(count)", systemImage: rejects ? "xmark.circle" : "checkmark.circle") {
                 session.toggleRejected(shots.map(\.id))
             }
+            if session.offersPhotos {
+                let toPhotos = shots.allSatisfy { session.tileRoute(of: $0) == .destinationAndPhotos }
+                Button(toPhotos ? "Don't Add\(count) to Photos" : "Add\(count) to Photos", systemImage: "photo") {
+                    session.togglePhotos(shots.map(\.id))
+                }
+            }
             if let stack = session.stack(of: item.id) {
                 Section("Burst · \(stack.frames.count) Frames") {
                     Button("Open Burst", systemImage: "square.stack") { session.openBurstView(item.id) }

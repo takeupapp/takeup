@@ -180,10 +180,10 @@ struct PhotosImportTests {
         await session.open(card)
         let first = try #require(session.items.first)
         session.send([first.id], to: .destinationAndPhotos)
-        session.toggleDestination([first.id])
+        session.toggleRejected([first.id])
         #expect(session.route(of: first) == .nowhere)
         #expect(!session.isForPhotos(first))
-        session.toggleDestination([first.id])
+        session.toggleRejected([first.id])
         #expect(session.route(of: first) == .destinationAndPhotos)
     }
 

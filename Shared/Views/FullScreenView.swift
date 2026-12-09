@@ -8,12 +8,12 @@ struct FullScreenView: View {
     /// The status bar's height, when full screen extends under it.
     var topInset: CGFloat = 0
 
-    /// Room at the top for the close button, and at the bottom for the filmstrip and the buttons
-    /// under it.
+    /// Room at the top for the close button, and at the bottom for the filmstrip, the buttons
+    /// under it and the line of keys under those.
     #if os(iOS)
-    private static let insets = EdgeInsets(top: 56, leading: 12, bottom: Filmstrip.height + 84, trailing: 12)
+    private static let insets = EdgeInsets(top: 56, leading: 12, bottom: Filmstrip.height + 104, trailing: 12)
     #else
-    private static let insets = EdgeInsets(top: 48, leading: 12, bottom: Filmstrip.height + 70, trailing: 12)
+    private static let insets = EdgeInsets(top: 48, leading: 12, bottom: Filmstrip.height + 92, trailing: 12)
     #endif
     /// The iPad's toolbar sits right behind the close button, so it's hidden entirely there.
     #if os(iOS)
@@ -29,7 +29,8 @@ struct FullScreenView: View {
 
     #if os(iOS)
     static let knowsSwipesKey = "knowsFullScreenSwipes"
-    /// Set once a swipe has kept or rejected a shot, after which the hint at the top goes.
+    /// Set once a swipe has sent a shot to Photos, or where Photos isn't offered has kept or
+    /// rejected one, after which the hint at the top goes: leaning is the part not seen otherwise.
     @AppStorage(knowsSwipesKey) private var knowsSwipes = false
     #endif
 
@@ -129,8 +130,7 @@ struct FullScreenView: View {
                 #if os(iOS)
                 if presented, !knowsSwipes, route != nil, swipeIntent == nil {
                     SwipeHint(offersPhotos: session.offersPhotos)
-                        // Below the burst view's title.
-                        .padding(.top, topInset + (isBurstView ? 62 : 14))
+                        .padding(.top, topInset + 14)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .allowsHitTesting(false)
                         .transition(.opacity)
@@ -145,7 +145,7 @@ struct FullScreenView: View {
                 if let sent {
                     // Where the target it was swiped to showed, so that target seems to confirm.
                     SwipeConfirmation(route: sent.route, destination: session.destination)
-                        .padding(sent.route == .nowhere ? .bottom : .top, sent.route == .nowhere ? Filmstrip.height + 110 : topInset + 12)
+                        .padding(sent.route == .nowhere ? .bottom : .top, sent.route == .nowhere ? Filmstrip.height + 130 : topInset + 12)
                         .frame(maxHeight: .infinity, alignment: sent.route == .nowhere ? .bottom : .top)
                         .allowsHitTesting(false)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
@@ -169,13 +169,6 @@ struct FullScreenView: View {
                     .environment(\.colorScheme, .dark)
                     .opacity(presented && swipeIntent == nil ? 1 - min(pullProgress * 4, 1) : 0)
 
-                if isBurstView, presented, swipeIntent == nil {
-                    burstTitle
-                        .padding(.top, topInset + 12)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .environment(\.colorScheme, .dark)
-                        .allowsHitTesting(false)
-                }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
@@ -300,7 +293,7 @@ struct FullScreenView: View {
             if let intent, far, sameWay {
                 pull = .zero
                 #if os(iOS)
-                knowsSwipes = true
+                if intent.route == .destinationAndPhotos || !session.offersPhotos { knowsSwipes = true }
                 #endif
                 confirm(intent.route)
                 if intent.route == .nowhere {
@@ -360,7 +353,16 @@ struct FullScreenView: View {
     /// A past import's reject that's still in the Rejected bin.
     private var canRecover: Bool { bucket == .rejected && session.past?.bin != nil }
 
+    @ViewBuilder
     private var closeButton: some View {
+        if isBurstView {
+            backButton
+        } else {
+            xButton
+        }
+    }
+
+    private var xButton: some View {
         Button { session.toggleFullScreen() } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 15, weight: .semibold))
@@ -378,73 +380,70 @@ struct FullScreenView: View {
         #endif
     }
 
-    /// At the top of the burst view: where in the burst, and how many frames are ticked.
-    private var burstTitle: some View {
+    /// Inside a burst, in place of the close button: back out to the stack, saying where in the
+    /// burst and how many frames are kept.
+    private var backButton: some View {
         let frames = session.burstViewFrames
         let index = (frames.firstIndex { $0.id == item.id } ?? 0) + 1
         let kept = frames.filter { session.bucket(of: $0) == .selected }.count
-        return HStack(spacing: 8) {
-            Label("Burst · \(index) of \(frames.count)", systemImage: "square.stack")
-                .monospacedDigit()
-            if kept < frames.count {
-                Text("\(kept) kept")
-                    .foregroundStyle(Color.rejectShade)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(.white, in: Capsule())
+        return Button { session.closeBurstView() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.left")
+                Text("Burst · \(index) of \(frames.count)")
+                    .monospacedDigit()
+                Text(kept == frames.count ? "all kept" : "\(kept) kept")
+                    .foregroundStyle(.white.opacity(0.6))
+                    .monospacedDigit()
             }
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(.white.opacity(0.16), in: Capsule())
+            .contentShape(Capsule())
         }
-        .font(.callout.weight(.semibold))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.white.opacity(0.14), in: Capsule())
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .help("Back to the stack (Esc)")
+        .accessibilityLabel("Back to the stack, burst, \(index) of \(frames.count), \(kept) kept")
+        #if os(iOS)
+        .keyboardShortcut(.cancelAction)
+        #endif
     }
 
-    #if os(iOS)
-    private static let buttonHeight: CGFloat = 44
-    #else
-    private static let buttonHeight: CGFloat = 32
-    #endif
+    private var hud: some View {
+        VStack(spacing: 4) {
+            culledHUD
+            ShortcutLegend(items: shortcuts)
+        }
+        .padding(.bottom, 6)
+    }
 
-    private var hud: some View { culledHUD }
+    /// What `ShortcutLegend` lists for the shot on screen.
+    private var shortcuts: [(key: String, label: String)] {
+        guard route != nil else { return [("← →", "step"), ("Esc", "close")] }
+        var keys: [(key: String, label: String)] = [("X", "reject"), ("⇧X", "reject and next")]
+        if session.offersPhotos { keys.append(("P", "Photos")) }
+        if stack != nil {
+            keys.append(("↩", "frames"))
+        } else if burst != nil {
+            keys.append(("B", "keep only this"))
+        }
+        if item.kind == .video { keys.append(("K", "play")) }
+        keys.append(("← →", "step"))
+        keys.append(("Esc", isBurstView ? "back to the stack" : "close"))
+        return keys
+    }
 
     private var culledHUD: some View {
         HStack(spacing: 14) {
-            if let stack, let route {
-                RouteButtons(current: route, destination: session.destination, offersPhotos: session.offersPhotos, showsKeys: showsKeys) { chosen in
-                    session.send([item.id], to: chosen)
-                }
-                Button { session.openBurstView(item.id) } label: {
-                    HStack(spacing: 6) {
-                        Label(stack.kept > 0 && stack.kept < stack.frames.count ? "Open Burst · \(stack.kept) of \(stack.frames.count) Kept" : "Open Burst of \(stack.frames.count)",
-                              systemImage: "square.stack")
-                        #if os(macOS)
-                        KeyHint(key: "↩", label: "")
-                        #endif
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.lake)
-                .controlSize(.large)
-            } else if let route {
-                RouteButtons(current: route, destination: session.destination, offersPhotos: session.offersPhotos, showsKeys: showsKeys) { chosen in
-                    session.send([item.id], to: chosen)
-                }
-                if burst != nil {
-                    Button { session.keepOnlyThis() } label: {
-                        HStack(spacing: 6) {
-                            Label("Keep Only This", systemImage: "checkmark.rectangle.stack")
-                            #if os(macOS)
-                            KeyHint(key: "B", label: "")
-                            #endif
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .accessibilityLabel("Keep Only This in Burst")
-                }
+            if let route {
+                CullControls(rejects: route != .nowhere, isForPhotos: session.offersPhotos ? route == .destinationAndPhotos : nil,
+                             burst: stack.map { .open(frames: $0.frames.count) } ?? (burst != nil ? .keepOnly(count: 1) : nil),
+                             reject: { session.toggleRejected([item.id]) },
+                             photos: { session.togglePhotos([item.id]) },
+                             burstAction: {
+                                 if stack != nil { session.openBurstView(item.id) } else { session.keepOnlyThis() }
+                             })
             } else {
                 Group {
                     if let pillTone {
@@ -464,9 +463,7 @@ struct FullScreenView: View {
                     Button("Upload to \(session.library.destination.displayName)", systemImage: "arrow.up.circle") { session.toggleRejected() }
                         .buttonStyle(.bordered)
                         .tint(.lake)
-                    #if os(macOS)
-                    KeyHint(key: "X", label: "")
-                    #endif
+                        .help("Upload to \(session.library.destination.phrase) (X)")
                 }
             }
             Spacer(minLength: 0)
@@ -475,8 +472,8 @@ struct FullScreenView: View {
                     if let stack {
                         Label("Burst of \(stack.frames.count)", systemImage: "square.stack")
                             .monospacedDigit()
-                    } else if let burst {
-                        Label("\(burst.position) of \(burst.count)", systemImage: "photo.stack")
+                    } else if let burst, !isBurstView {
+                        Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
                             .monospacedDigit()
                             .help("Burst: \(burst.count) shots taken in quick succession")
                     }
@@ -490,13 +487,6 @@ struct FullScreenView: View {
             }
             .font(.callout)
             .layoutPriority(-1)
-            #if os(macOS)
-            HStack(spacing: 10) {
-                if item.kind == .video { KeyHint(key: "K", label: "play") }
-                KeyHint(key: "← →", label: "next")
-            }
-            .layoutPriority(-2)
-            #endif
         }
         .font(.callout)
         .lineLimit(1)
@@ -504,14 +494,6 @@ struct FullScreenView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-    }
-
-    private var showsKeys: Bool {
-        #if os(macOS)
-        true
-        #else
-        false
-        #endif
     }
 
     private var partialNote: String? {
@@ -861,7 +843,7 @@ private struct SwipeTargets: View {
                     .background(Color.tomato.opacity(intent.progress >= 1 ? 1 : 0.6), in: Capsule())
                     .scaleEffect(intent.progress >= 1 ? 1.08 : 1)
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, Filmstrip.height + 110)
+                    .padding(.bottom, Filmstrip.height + 130)
                     .transition(.opacity)
             }
         }

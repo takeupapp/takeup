@@ -166,30 +166,30 @@ final class GridClickTests {
         #expect(abs(grid.minX - CardGridView.inset) < 1)
     }
 
-    /// The destination's chip, in a tile's bottom left corner.
-    private func destinationChip(of id: MediaItem.ID) throws -> CGPoint {
+    /// The ✕ in a tile's top right corner, shown on the cursor's shots.
+    private func rejectButton(of id: MediaItem.ID) throws -> CGPoint {
         let tile = try #require(session.layout.tiles[id])
-        return CGPoint(x: tile.minX + 22, y: tile.maxY - 19)
+        return CGPoint(x: tile.maxX - 6 - TileRejectButton.size / 2, y: tile.minY + 6 + TileRejectButton.size / 2)
     }
 
-    @Test func clickingAShotsDestinationRejectsItWithoutPickingItOut() async throws {
+    @Test func clickingAShotsRejectButtonRejectsItWithoutOpeningIt() async throws {
         let shown = session.displayOrder.prefix(2).map(\.id)
-        session.highlightOnly(shown[1])
+        session.highlightOnly(shown[0])
         try await settle()
-        try await click(try destinationChip(of: shown[0]))
+        try await click(try rejectButton(of: shown[0]))
         #expect(session.bucket(of: try #require(session.item(shown[0]))) == .rejected)
-        #expect(session.highlighted == [shown[1]])
+        #expect(session.highlighted == [shown[0]])
         #expect(session.fullScreenID == nil)
-        try await click(try destinationChip(of: shown[0]))
+        try await click(try rejectButton(of: shown[0]))
         #expect(session.bucket(of: try #require(session.item(shown[0]))) == .selected)
     }
 
-    @Test func clickingAChipOnAPickedOutShotSendsThemAll() async throws {
+    @Test func clickingTheRejectButtonOnAPickedOutShotRejectsThemAll() async throws {
         let shown = session.displayOrder.prefix(3).map(\.id)
         session.highlightOnly(shown[0])
         session.click(shown[2], modifiers: .command)
         try await settle()
-        try await click(try destinationChip(of: shown[2]))
+        try await click(try rejectButton(of: shown[2]))
         let rejected = shown.filter { session.bucket(of: session.item($0)!) == .rejected }
         #expect(rejected == [shown[0], shown[2]])
         #expect(session.highlighted == [shown[0], shown[2]])

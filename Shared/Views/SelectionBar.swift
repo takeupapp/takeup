@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// Floats over the grid while several shots are picked out: on the iPad in Select mode, on the
-/// Mac once more than one is highlighted. Its buttons send every one of them to the same place, as
-/// full screen's do for one shot. On the iPad that ends Select mode, and the bar briefly becomes a
-/// note of what changed, with Undo, as the shots changed may be off screen.
+/// Mac once more than one is highlighted. Its buttons are full screen's, acting on every one of
+/// them. On the iPad that ends Select mode, and the bar briefly becomes a note of what changed,
+/// with Undo, as the shots changed may be off screen.
 struct SelectionOverlay: View {
     let session: CardSession
 
@@ -28,7 +28,7 @@ struct SelectionOverlay: View {
                     if self.applied == applied { withAnimation(.snappy) { self.applied = nil } }
                 }
             } else if isShown {
-                SelectionBar(session: session, picked: picked, sent: sent)
+                SelectionBar(session: session, picked: picked, done: done)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -53,17 +53,12 @@ struct SelectionOverlay: View {
         #endif
     }
 
-    private func sent(_ shots: [MediaItem], to route: CardSession.Route) {
-        session.send(shots.map(\.id), to: route)
+    /// On the iPad, ends Select mode once its shots are sent somewhere, saying what changed, as the
+    /// shots may be off screen.
+    private func done(_ message: String) {
         #if os(iOS)
         session.isPicking = false
         session.clearHighlight()
-        let what = "\(shots.count) \(shots.count == 1 ? "shot" : "shots")"
-        let message = switch route {
-        case .nowhere: "\(what) rejected"
-        case .destination: "\(what) going to \(session.destination.displayName)"
-        case .destinationAndPhotos: "\(what) going to \(session.destination.displayName) and Photos"
-        }
         withAnimation(.snappy) { applied = Applied(message: message) }
         #endif
     }
@@ -72,11 +67,15 @@ struct SelectionOverlay: View {
 private struct SelectionBar: View {
     let session: CardSession
     let picked: [MediaItem]
-    let sent: ([MediaItem], CardSession.Route) -> Void
+    let done: (String) -> Void
 
     var body: some View {
         let cullable = picked.filter { session.route(of: $0) != nil }
-        let inBursts = picked.filter { session.burst(of: $0.id) != nil }
+        let ids = cullable.map(\.id)
+        // A stack stands for a whole burst, so it has no one frame to keep.
+        let inBursts = picked.filter { session.burst(of: $0.id) != nil && session.stack(of: $0.id) == nil }
+        let rejects = session.wouldReject(cullable)
+        let what = "\(cullable.count) \(cullable.count == 1 ? "shot" : "shots")"
         HStack(spacing: 14) {
             Text("\(picked.count) selected")
                 .font(.callout.weight(.semibold))
@@ -84,36 +83,24 @@ private struct SelectionBar: View {
                 .foregroundStyle(.white)
                 .padding(.leading, 6)
                 .fixedSize()
-            RouteButtons(current: session.sharedRoute(of: cullable), destination: session.destination,
-                         offersPhotos: session.offersPhotos) { route in
-                sent(cullable, route)
-            }
+            CullControls(
+                rejects: rejects,
+                isForPhotos: session.offersPhotos ? !cullable.isEmpty && cullable.allSatisfy { session.route(of: $0) == .destinationAndPhotos } : nil,
+                burst: inBursts.isEmpty ? nil : .keepOnly(count: inBursts.count),
+                reject: {
+                    session.toggleRejected(ids)
+                    done(rejects ? "\(what) rejected" : "\(what) kept")
+                },
+                photos: {
+                    let adding = !cullable.allSatisfy { session.route(of: $0) == .destinationAndPhotos }
+                    session.togglePhotos(ids)
+                    done(adding ? "\(what) going to \(session.destination.displayName) and Photos" : "\(what) not going to Photos")
+                },
+                burstAction: {
+                    session.keepOnly(inBursts.map(\.id))
+                    done("Kept only \(inBursts.count == 1 ? "1 shot" : "\(inBursts.count) shots") in \(inBursts.count == 1 ? "its burst" : "their bursts")")
+                })
             .disabled(cullable.isEmpty)
-            if !inBursts.isEmpty {
-                Menu {
-                    Button(inBursts.count > 1 ? "Keep Only These" : "Keep Only This", systemImage: "checkmark.rectangle.stack") {
-                        session.keepOnly(inBursts.map(\.id))
-                        #if os(iOS)
-                        session.isPicking = false
-                        session.clearHighlight()
-                        #endif
-                    }
-                    Button("Select Burst", systemImage: "rectangle.stack.badge.plus") {
-                        session.highlightBurst(of: inBursts.map(\.id))
-                    }
-                } label: {
-                    Image(systemName: "photo.stack")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 40, height: 40)
-                        .contentShape(Circle())
-                }
-                .menuIndicator(.hidden)
-                .buttonStyle(.plain)
-                .fixedSize()
-                .help("Burst")
-                .accessibilityLabel("Burst actions")
-            }
         }
         .padding(8)
         .background(.black.opacity(0.78), in: Capsule())

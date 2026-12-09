@@ -52,9 +52,9 @@ struct PhotosSection: View {
             return "Send your favorites, or every keeper, to your Photos library as well as importing them, so you can edit and share them on your other devices."
         }
         #if os(macOS)
-        let how = "Click Photos on a shot, or press P"
+        let how = "Click the Photos button on a shot, or press P"
         #else
-        let how = "Tap Photos on a shot, or swipe up in full screen and lean right"
+        let how = "Tap the Photos button on a shot, or swipe up in full screen and lean right"
         #endif
         let which = addsEvery
             ? "Every keeper goes to Photos too. \(how) to keep one off it."

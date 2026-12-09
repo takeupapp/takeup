@@ -141,9 +141,9 @@ struct ImportPlanView: View {
     }
 
     #if os(macOS)
-    static let photosHow = "Click Photos on a shot, or press P, to add it to Photos as well"
+    static let photosHow = "Click the Photos button on a shot, or press P, to add it to Photos as well"
     #else
-    static let photosHow = "Tap Photos on a shot, or swipe up in full screen and lean right, to add it to Photos as well"
+    static let photosHow = "Tap the Photos button on a shot, or swipe up in full screen and lean right, to add it to Photos as well"
     #endif
 
     private var photosDetails: [String] {

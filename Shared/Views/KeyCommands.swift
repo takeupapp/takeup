@@ -20,6 +20,12 @@ extension CardSession {
     /// Space, Return, X, ⇧X, B, ⇧B, P, K, Z, ⌘A and Escape, as both apps take them, with the same
     /// meaning in the grid, full screen and a burst. Whether the key did anything.
     func perform(_ key: KeyEquivalent, command: Bool, shift: Bool = false) -> Bool {
+        let done = performKey(key, command: command, shift: shift)
+        if done, !command, ["x", "X", "p", "b", "B", .return].contains(key) { ShortcutLegend.used() }
+        return done
+    }
+
+    private func performKey(_ key: KeyEquivalent, command: Bool, shift: Bool) -> Bool {
         switch key == "X" ? "x" : key == "B" ? "b" : key {
         case .space:
             toggleFullScreen()

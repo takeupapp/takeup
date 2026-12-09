@@ -248,7 +248,7 @@ extension CardSession {
             #else
             let verb = "Click"
             #endif
-            parts.append(photos > 0 || keepers == 0 ? "\(photos) also to Photos" : "\(verb) Photos on a shot to add it there too")
+            parts.append(photos > 0 || keepers == 0 ? "\(photos) also to Photos" : "\(verb) a shot's Photos button to add it there too")
         }
         return parts.joined(separator: " · ")
     }
@@ -301,9 +301,9 @@ extension CardSession {
             return past == nil ? "Every shot is rejected" : "Nothing imported"
         case .photos:
             #if os(macOS)
-            return "Nothing is going to Photos yet. Click Photos on a shot, or press P, to add it."
+            return "Nothing is going to Photos yet. Click the Photos button on a shot, or press P, to add it."
             #else
-            return "Nothing is going to Photos yet. Tap Photos on a shot to add it."
+            return "Nothing is going to Photos yet. Tap the Photos button on a shot to add it."
             #endif
         case .rejected:
             guard past == nil else { return "Nothing was rejected" }
