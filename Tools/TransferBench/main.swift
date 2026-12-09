@@ -5,18 +5,22 @@ import Foundation
 
 struct Options {
     var from: URL?
+    /// Where to make a source file of random bytes, when there's no `from`: on a card, to time reading one.
+    var makeOn: URL?
     var to: URL
     var gigabytes = 2.0
 }
 
 func parse() -> Options {
     var from: URL?
+    var makeOn: URL?
     var to: URL?
     var gigabytes = 2.0
     var args = CommandLine.arguments.dropFirst().makeIterator()
     while let arg = args.next() {
         switch arg {
         case "--from": from = args.next().map { URL(filePath: $0) }
+        case "--make-on": makeOn = args.next().map { URL(filePath: $0, directoryHint: .isDirectory) }
         case "--to": to = args.next().map { URL(filePath: $0, directoryHint: .isDirectory) }
         case "--gb": gigabytes = args.next().flatMap(Double.init) ?? gigabytes
         default:
@@ -25,10 +29,10 @@ func parse() -> Options {
         }
     }
     guard let to else {
-        FileHandle.standardError.write(Data("Usage: bench-transfer --to <folder> [--from <file or folder>] [--gb 2]\n".utf8))
+        FileHandle.standardError.write(Data("Usage: bench-transfer --to <folder> [--from <file or folder> | --make-on <folder>] [--gb 2]\n".utf8))
         exit(2)
     }
-    return Options(from: from, to: to, gigabytes: gigabytes)
+    return Options(from: from, makeOn: makeOn, to: to, gigabytes: gigabytes)
 }
 
 /// Files to copy from `from`, largest first, until they add up to `bytes`. Only read.
@@ -56,6 +60,8 @@ func makeSource(bytes: Int64, in folder: URL) throws -> URL {
     let url = folder.appending(path: "source.bin")
     FileManager.default.createFile(atPath: url.path(percentEncoded: false), contents: nil)
     let handle = try FileHandle(forWritingTo: url)
+    // Or reading it would time memory rather than the drive.
+    _ = fcntl(handle.fileDescriptor, F_NOCACHE, 1)
     var generator = SystemRandomNumberGenerator()
     var chunk = Data(count: 8 << 20)
     var written: Int64 = 0
@@ -66,6 +72,7 @@ func makeSource(bytes: Int64, in folder: URL) throws -> URL {
         try handle.write(contentsOf: chunk)
         written += Int64(chunk.count)
     }
+    try handle.synchronize()
     try handle.close()
     return url
 }
@@ -88,7 +95,7 @@ func report(_ what: String, bytes: Int64, seconds: Double) {
 
 setvbuf(stdout, nil, _IONBF, 0)
 let options = parse()
-let scratch = FileManager.default.temporaryDirectory.appending(path: "transfer-bench-\(UUID().uuidString)", directoryHint: .isDirectory)
+let scratch = (options.makeOn ?? FileManager.default.temporaryDirectory).appending(path: "transfer-bench-\(UUID().uuidString)", directoryHint: .isDirectory)
 let target = options.to.appending(path: "transfer-bench-\(UUID().uuidString)", directoryHint: .isDirectory)
 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
 try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
@@ -100,7 +107,7 @@ defer {
 let wanted = Int64(options.gigabytes * 1_000_000_000)
 let files = try options.from.map { sources(in: $0, upTo: wanted) } ?? [makeSource(bytes: wanted, in: scratch)]
 let bytes = files.reduce(0) { $0 + size(of: $1) }
-print("\(files.count) file(s), \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)), from \(options.from?.path(percentEncoded: false) ?? "this Mac") to \(options.to.path(percentEncoded: false))\n")
+print("\(files.count) file(s), \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)), from \(options.from?.path(percentEncoded: false) ?? options.makeOn?.path(percentEncoded: false) ?? "this Mac") to \(options.to.path(percentEncoded: false))\n")
 
 /// Reads on one thread while writing on another, with `depth` chunks of `chunk` bytes between them.
 func pipelinedCopy(_ source: URL, to destination: URL, chunk: Int, depth: Int) throws {
