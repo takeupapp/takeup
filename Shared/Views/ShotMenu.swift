@@ -13,9 +13,14 @@ struct ShotMenu: View {
             let rejects = session.wouldReject(shots)
             let count = shots.count > 1 ? " \(shots.count) Shots" : ""
             Button(rejects ? "Reject\(count)" : "Keep\(count)", systemImage: rejects ? "xmark.circle" : "checkmark.circle") {
-                session.mark(shots.map(\.id), rejected: rejects)
+                session.toggleRejected(shots.map(\.id))
             }
-            if let place = session.burst(of: item.id) {
+            if let stack = session.stack(of: item.id) {
+                Section("Burst · \(stack.frames.count) Frames") {
+                    Button("Open Burst", systemImage: "square.stack") { session.openBurstView(item.id) }
+                    Button("Spread Out", systemImage: "rectangle.split.3x1") { session.toggleSpread(item.id) }
+                }
+            } else if let place = session.burst(of: item.id) {
                 Section("Burst · \(place.position) of \(place.count)") {
                     BurstButtons(item: item, session: session, inBurst: false)
                 }
@@ -45,6 +50,9 @@ struct BurstButtons: View {
         Button("Select Burst", systemImage: "rectangle.stack.badge.plus") {
             if !session.highlighted.contains(item.id) { session.highlightOnly(item.id) }
             session.highlightBurst(of: [item.id])
+        }
+        if session.stackingBursts {
+            Button("Stack Burst", systemImage: "square.stack") { session.toggleSpread(item.id) }
         }
     }
 }

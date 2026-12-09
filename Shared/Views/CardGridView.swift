@@ -152,9 +152,13 @@ struct CardGridView: View {
                     let highlighted = session.highlighted
                     let isHighlighted = highlighted.contains(item.id)
                     let bucket = session.bucket(of: item)
-                    TileView(item: item, bucket: bucket, isFocused: isHighlighted, alreadyOnNAS: bucket == .onNAS ? [] : session.filesOnNAS(item), note: session.past?.notes[item.id], isPast: session.past != nil,
-                             route: session.route(of: item), offersPhotos: offersPhotos, act: { session.act($0, on: item.id) },
-                             burst: session.burstBand(of: item.id), isPicking: isPicking)
+                    let stack = session.stack(of: item.id)
+                    let stacking = session.stackingBursts
+                    TileView(item: stack?.cover ?? item, bucket: stack.map { $0.kept == 0 ? .rejected : .selected } ?? bucket, isFocused: isHighlighted,
+                             alreadyOnNAS: bucket == .onNAS || stack != nil ? [] : session.filesOnNAS(item), note: session.past?.notes[item.id], isPast: session.past != nil,
+                             route: session.tileRoute(of: item), offersPhotos: offersPhotos, act: { session.act($0, on: item.id) },
+                             burst: stack == nil ? session.burstBand(of: item.id) : nil, isPicking: isPicking,
+                             stack: stack, toggleSpread: stacking ? { session.toggleSpread(item.id) } : nil)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.tiles[item.id] = $0 }
                         .id(item.id)
                         // The full-screen image stands in for the tile while it is open.

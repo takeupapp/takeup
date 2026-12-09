@@ -7,6 +7,7 @@ struct CardWorkspace<Placeholder: View>: View {
 
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
     @AppStorage(Bursts.shownKey) private var showsBursts = true
+    @AppStorage(Bursts.stackedKey) private var stacksBursts = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,6 +35,7 @@ struct CardWorkspace<Placeholder: View>: View {
         .environment(\.destination, session.destination)
         .onChange(of: order, initial: true) { session.shotOrder = order }
         .onChange(of: showsBursts, initial: true) { session.showsBursts = showsBursts }
+        .onChange(of: stacksBursts, initial: true) { session.stacksBursts = stacksBursts }
         // Photos's tab goes when Photos is turned off.
         .onChange(of: session.tabs) { _, tabs in
             if !tabs.contains(session.tab) { session.tab = .all }
@@ -97,6 +99,7 @@ struct TabPicker: View {
 struct SortMenu: View {
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
     @AppStorage(Bursts.shownKey) private var showsBursts = true
+    @AppStorage(Bursts.stackedKey) private var stacksBursts = true
 
     var body: some View {
         Menu {
@@ -113,6 +116,9 @@ struct SortMenu: View {
                 Toggle("Show Bursts", isOn: $showsBursts)
                     .disabled(order.key != .captureDate)
                     .help("Marks shots taken in quick succession. Only when sorted by capture date.")
+                Toggle("Stack Bursts", isOn: $stacksBursts)
+                    .disabled(order.key != .captureDate || !showsBursts)
+                    .help("Shows each burst as one stack, to open and choose keepers from.")
             }
         } label: {
             Label("Sort", systemImage: "arrow.up.arrow.down")

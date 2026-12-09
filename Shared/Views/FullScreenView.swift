@@ -41,12 +41,26 @@ struct FullScreenView: View {
     @State private var pinch: CGFloat = 1
     /// Where the last swipe sent its shot, shown for a moment over the next one.
     @State private var sent: SentShot?
+    /// In the burst view, how far the photo is zoomed in, kept from frame to frame so focus can be
+    /// compared at the same spot; and where it's panned to.
+    @State private var zoom: CGFloat = 1
+    @State private var zoomBase: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var panBase: CGSize = .zero
     /// Pulling down closes a shot that can't be culled, and rejects one that can.
     private var pullProgress: CGFloat {
         let closing = route == nil ? min(max(pull.height / 500, 0), 1) : 0
         return max(closing, min(max((1 - pinch) / 0.5, 0), 1))
     }
-    private var route: CardSession.Route? { session.route(of: item) }
+    private var isBurstView: Bool { session.openBurst != nil }
+    /// The stacked burst on screen, outside the burst view, which stands for all its frames.
+    private var stack: CardSession.Stack? { isBurstView ? nil : session.stack(of: item.id) }
+    /// What's on screen: a stack's frame on top.
+    private var shown: MediaItem { stack?.cover ?? item }
+    private var shownBucket: Bucket { stack.map { $0.kept == 0 ? .rejected : .selected } ?? bucket }
+    private var route: CardSession.Route? { session.tileRoute(of: item) }
+    /// Where the frame on screen goes if ticked, in the burst view.
+    private var pick: CardSession.Route? { session.burstPicks[item.id] }
     /// What letting go now would do, while a swipe up or down is under way.
     private var swipeIntent: SwipeIntent? {
         guard swipeAxis == .vertical, let route, pull.height != 0 else { return nil }
@@ -59,7 +73,7 @@ struct FullScreenView: View {
         } else if pull.width < -Self.lean {
             .destination
         } else {
-            route == .destinationAndPhotos ? .destinationAndPhotos : .destination
+            (isBurstView ? pick : route) == .destinationAndPhotos ? .destinationAndPhotos : .destination
         }
         return SwipeIntent(route: target, progress: progress)
     }
@@ -75,7 +89,7 @@ struct FullScreenView: View {
             let presented = session.fullScreenPresented
             // With Reduce Motion it only fades.
             let source = session.fullScreenClosesInPlace || reduceMotion ? nil : sourceFrame(in: container)
-            let target = fittedFrame(in: geometry.size, below: topInset)
+            let target = fittedFrame(in: geometry.size, below: topInset, aspect: shown.aspectRatio)
             let frame = presented ? target : (source ?? target)
 
             ZStack(alignment: .bottom) {
@@ -86,21 +100,42 @@ struct FullScreenView: View {
                     .position(x: target.midX, y: target.midY)
                     .allowsHitTesting(false)
 
-                SwipeWash(intent: swipeIntent)
+                SwipeWash(intent: swipeIntent, isBurstView: isBurstView)
                     .allowsHitTesting(false)
 
-                FullScreenImage(session: session, item: item, rounded: !presented)
+                FullScreenImage(session: session, item: shown, rounded: !presented)
                     .frame(width: frame.width, height: frame.height)
+                    .scaleEffect(isBurstView ? zoom : 1)
+                    .offset(isBurstView ? pan : .zero)
+                    .frame(width: frame.width, height: frame.height)
+                    .clipped()
                     .overlay {
                         // Rejected shots keep their true colour so the decision can be judged
-                        // fairly; the outline marks them instead.
-                        if bucket == .rejected {
+                        // fairly; the outline marks them instead. In the burst view, ticks do.
+                        if isBurstView, pick != nil {
+                            RoundedRectangle(cornerRadius: 3)
+                                .stroke(.white, lineWidth: 3)
+                                .padding(-6)
+                        } else if !isBurstView, shownBucket == .rejected {
                             RoundedRectangle(cornerRadius: presented ? 3 : 7)
                                 .stroke(.red, lineWidth: 3)
                                 .padding(presented ? -6 : 0)
                         }
                     }
-                    .animation(.easeOut(duration: 0.2), value: bucket)
+                    .overlay(alignment: .topTrailing) {
+                        if isBurstView, let pick {
+                            Label(pick == .destinationAndPhotos ? "Keeper + Photos" : "Keeper", systemImage: "checkmark.circle.fill")
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(Color.rejectShade)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(.white, in: Capsule())
+                                .padding(12)
+                                .transition(.scale(scale: 0.8).combined(with: .opacity))
+                        }
+                    }
+                    .animation(.easeOut(duration: 0.2), value: shownBucket)
+                    .animation(.snappy(duration: 0.2), value: pick)
                     // With no tile to shrink into, it sinks back slightly as it fades.
                     .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * pullProgress) * (1 - 0.06 * (swipeIntent?.progress ?? 0)))
                     .position(x: frame.midX, y: frame.midY)
@@ -111,7 +146,7 @@ struct FullScreenView: View {
 
                 #if os(iOS)
                 if presented, !knowsSwipes, route != nil, swipeIntent == nil {
-                    SwipeHint(offersPhotos: session.offersPhotos)
+                    SwipeHint(offersPhotos: session.offersPhotos, isBurstView: isBurstView)
                         .padding(.top, topInset + 14)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .allowsHitTesting(false)
@@ -119,14 +154,14 @@ struct FullScreenView: View {
                 }
                 #endif
 
-                SwipeTargets(intent: swipeIntent, destination: session.destination, offersPhotos: session.offersPhotos)
+                SwipeTargets(intent: swipeIntent, destination: session.destination, offersPhotos: session.offersPhotos, isBurstView: isBurstView)
                     .padding(.top, topInset + 12)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .allowsHitTesting(false)
 
                 if let sent {
                     // Where the target it was swiped to showed, so that target seems to confirm.
-                    SwipeConfirmation(route: sent.route, destination: session.destination)
+                    SwipeConfirmation(route: sent.route, destination: session.destination, isBurstView: sent.inBurstView)
                         .padding(sent.route == .nowhere ? .bottom : .top, sent.route == .nowhere ? Filmstrip.height + 110 : topInset + 12)
                         .frame(maxHeight: .infinity, alignment: sent.route == .nowhere ? .bottom : .top)
                         .allowsHitTesting(false)
@@ -150,6 +185,14 @@ struct FullScreenView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .environment(\.colorScheme, .dark)
                     .opacity(presented && swipeIntent == nil ? 1 - min(pullProgress * 4, 1) : 0)
+
+                if isBurstView, presented, swipeIntent == nil {
+                    burstTitle
+                        .padding(.top, topInset + 12)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .environment(\.colorScheme, .dark)
+                        .allowsHitTesting(false)
+                }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
@@ -159,15 +202,25 @@ struct FullScreenView: View {
             #if os(iOS)
             .contentShape(Rectangle())
             .gesture(swipe)
-            .simultaneousGesture(pinchToClose)
+            .simultaneousGesture(isBurstView ? nil : pinchToClose)
+            .simultaneousGesture(isBurstView ? zoomGesture : nil)
+            .simultaneousGesture(isBurstView ? TapGesture(count: 2).onEnded { toggleZoom() } : nil)
             .gesture(TrackpadSwipe(moved: swipeMoved, ended: swipeEnded))
             #else
+            .simultaneousGesture(isBurstView ? zoomGesture : nil)
             .background { TrackpadSwipeArea(monitor: trackpad).allowsHitTesting(false).accessibilityHidden(true) }
             .onAppear {
                 trackpad.start(leavesAlone: { session.layout.filmstrip.contains($0) }, moved: swipeMoved, ended: swipeEnded)
             }
             .onDisappear { trackpad.stop() }
             #endif
+            .onChange(of: session.burstZoomToggles) { toggleZoom() }
+            .onChange(of: isBurstView) {
+                zoom = 1
+                zoomBase = 1
+                pan = .zero
+                panBase = .zero
+            }
             .onChange(of: presented) { _, presented in
                 // Closing shrinks the photo into its tile from wherever the finger left it.
                 guard !presented, pull != .zero else { return }
@@ -199,11 +252,35 @@ struct FullScreenView: View {
     }
     #endif
 
+    /// Pinching in the burst view zooms, up to 4×, to judge focus.
+    private var zoomGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { zoom = min(max(zoomBase * $0.magnification, 1), 4) }
+            .onEnded { _ in
+                if zoom < 1.1 { toggleZoom(to: 1) }
+                zoomBase = zoom
+            }
+    }
+
+    /// Double-tapping, or Z, zooms in to 2.5× or back out.
+    private func toggleZoom(to scale: CGFloat? = nil) {
+        withAnimation(.snappy(duration: 0.25)) {
+            zoom = scale ?? (zoom > 1 ? 1 : 2.5)
+            if zoom == 1 { pan = .zero }
+        }
+        zoomBase = zoom
+        panBase = pan
+    }
+
     /// A swipe sideways steps to the next or previous shot, as in Photos. Up keeps the shot, leaning
     /// toward where it goes, and down rejects it; either moves on once let go far enough, or springs
     /// back. A shot that can't be culled is pulled down to close instead.
     private func swipeMoved(_ translation: CGSize) {
         let x = translation.width, y = translation.height
+        if isBurstView, zoom > 1 {
+            pan = CGSize(width: panBase.width + x, height: panBase.height + y)
+            return
+        }
         if swipeAxis == nil {
             swipeAxis = abs(y) > abs(x) ? .vertical : .horizontal
         }
@@ -218,6 +295,10 @@ struct FullScreenView: View {
     }
 
     private func swipeEnded(_ translation: CGSize, predicted: CGSize) {
+        if isBurstView, zoom > 1 {
+            panBase = pan
+            return
+        }
         let axis = swipeAxis
         let intent = swipeIntent
         swipeAxis = nil
@@ -231,7 +312,9 @@ struct FullScreenView: View {
                 knowsSwipes = true
                 #endif
                 confirm(intent.route)
-                if intent.route == .nowhere {
+                if isBurstView {
+                    session.pickAndMoveOn(intent.route == .nowhere ? nil : intent.route)
+                } else if intent.route == .nowhere {
                     session.rejectAndMoveOn()
                 } else {
                     session.keepAndMoveOn(to: intent.route)
@@ -249,7 +332,7 @@ struct FullScreenView: View {
     }
 
     private func confirm(_ route: CardSession.Route) {
-        let shot = SentShot(route: route)
+        let shot = SentShot(route: route, inBurstView: isBurstView)
         withAnimation(.snappy(duration: 0.18)) { sent = shot }
         Task {
             try? await Task.sleep(for: .milliseconds(550))
@@ -267,11 +350,11 @@ struct FullScreenView: View {
     }
 
     /// Fitted under the status bar, which full screen leaves showing.
-    private func fittedFrame(in size: CGSize, below top: CGFloat) -> CGRect {
+    private func fittedFrame(in size: CGSize, below top: CGFloat, aspect: Double) -> CGRect {
         var insets = Self.insets
         insets.top += top
         let available = CGRect(origin: .zero, size: size).inset(by: insets)
-        let aspect = CGFloat(item.aspectRatio)
+        let aspect = CGFloat(aspect)
         var fitted = available
         if available.width / available.height > aspect {
             fitted.size.width = available.height * aspect
@@ -306,9 +389,132 @@ struct FullScreenView: View {
         #endif
     }
 
+    /// At the top of the burst view: where in the burst, and how many frames are ticked.
+    private var burstTitle: some View {
+        let frames = session.burstViewFrames
+        let index = (frames.firstIndex { $0.id == item.id } ?? 0) + 1
+        let ticked = session.burstPicks.count
+        return HStack(spacing: 8) {
+            Label("Burst · \(index) of \(frames.count)", systemImage: "square.stack")
+                .monospacedDigit()
+            if ticked > 0 {
+                Text("\(ticked) ticked")
+                    .foregroundStyle(Color.rejectShade)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(.white, in: Capsule())
+            }
+        }
+        .font(.callout.weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.white.opacity(0.14), in: Capsule())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The burst view's: tick the frame on screen as a keeper, with Photos as well; then keep the
+    /// ticked frames and reject the rest, or reject the whole burst.
+    private var burstHUD: some View {
+        let frames = session.burstViewFrames.count
+        let ticked = session.burstPicks.count
+        return HStack(spacing: 10) {
+            keeperButton("Keeper", route: .destination, key: "K")
+            if session.offersPhotos {
+                keeperButton("Keeper + Photos", route: .destinationAndPhotos, key: "P")
+            }
+            Spacer(minLength: 8)
+            Button(role: .destructive) { session.rejectBurst() } label: {
+                Label("Reject Burst", systemImage: "xmark")
+            }
+            .buttonStyle(.bordered)
+            .tint(.tomato)
+            .controlSize(.large)
+            Button { session.finishBurst() } label: {
+                HStack(spacing: 6) {
+                    Text(ticked == 0 ? "Keep All \(frames)" : "Done · Keep \(ticked), Reject \(frames - ticked)")
+                    #if os(macOS)
+                    KeyHint(key: "↩", label: "")
+                    #endif
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.lake)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+        }
+        .font(.callout.weight(.semibold))
+        .lineLimit(1)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private func keeperButton(_ title: String, route: CardSession.Route, key: String) -> some View {
+        let isOn = pick == route
+        return Button { session.togglePick(route) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                Text(title)
+                if showsKeys {
+                    Text(key)
+                        .font(.caption.weight(.semibold).monospaced())
+                        .padding(.horizontal, 4)
+                        .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary.opacity(0.6), lineWidth: 1) }
+                        .opacity(0.8)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: Self.buttonHeight)
+            .foregroundStyle(isOn ? Color.rejectShade : .white.opacity(0.9))
+            .background {
+                if isOn {
+                    Capsule().fill(.white)
+                } else {
+                    Capsule().strokeBorder(.white.opacity(0.3), lineWidth: 1.5)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .animation(.easeOut(duration: 0.15), value: isOn)
+    }
+
+    #if os(iOS)
+    private static let buttonHeight: CGFloat = 44
+    #else
+    private static let buttonHeight: CGFloat = 32
+    #endif
+
+    @ViewBuilder
     private var hud: some View {
+        if isBurstView {
+            burstHUD
+        } else {
+            culledHUD
+        }
+    }
+
+    private var culledHUD: some View {
         HStack(spacing: 14) {
-            if let route {
+            if let stack, let route {
+                RouteButtons(current: route, destination: session.destination, offersPhotos: session.offersPhotos, showsKeys: showsKeys) { chosen in
+                    session.send([item.id], to: chosen)
+                }
+                Button { session.openBurstView(item.id) } label: {
+                    HStack(spacing: 6) {
+                        Label(stack.kept > 0 && stack.kept < stack.frames.count ? "Open Burst · \(stack.kept) of \(stack.frames.count) Kept" : "Open Burst of \(stack.frames.count)",
+                              systemImage: "square.stack")
+                        #if os(macOS)
+                        KeyHint(key: "↩", label: "")
+                        #endif
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.lake)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+            } else if let route {
                 RouteButtons(current: route, destination: session.destination, offersPhotos: session.offersPhotos, showsKeys: showsKeys) { chosen in
                     session.send([item.id], to: chosen)
                 }
@@ -357,12 +563,12 @@ struct FullScreenView: View {
                             .monospacedDigit()
                             .help("Burst: \(burst.count) shots taken in quick succession")
                     }
-                    Text("\(item.stem) · \(item.label)")
+                    Text("\(shown.stem) · \(shown.label)")
                 }
                 if let partialNote {
                     Text(partialNote).foregroundStyle(.fern)
                 } else {
-                    Text(item.captureDate.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+                    Text(shown.captureDate.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
                 }
             }
             .font(.callout)
@@ -535,7 +741,11 @@ private struct Filmstrip: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: Self.spacing) {
                     ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
-                        FilmstripThumb(item: shot, rejected: session.bucket(of: shot) == .rejected)
+                        let inBurstView = session.openBurst != nil
+                        let stack = inBurstView ? nil : session.stack(of: shot.id)
+                        FilmstripThumb(item: stack?.cover ?? shot,
+                                       rejected: !inBurstView && (stack.map { $0.kept == 0 } ?? (session.bucket(of: shot) == .rejected)),
+                                       picked: inBurstView && session.burstPicks[shot.id] != nil, isStack: stack != nil)
                             .frame(width: widths[index], height: Self.height)
                             .opacity(index == current ? 1 : 0.55)
                             .onTapGesture { session.showInFullScreen(shot.id) }
@@ -590,6 +800,9 @@ private struct CentreSnapping: ScrollTargetBehavior {
 private struct FilmstripThumb: View {
     let item: MediaItem
     let rejected: Bool
+    /// Ticked as a keeper, in the burst view.
+    var picked = false
+    var isStack = false
 
     var body: some View {
         ShotThumbnail(item: item)
@@ -612,10 +825,27 @@ private struct FilmstripThumb: View {
                         .padding(4)
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if picked {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.lake)
+                        .padding(3)
+                } else if isStack {
+                    Image(systemName: "square.stack.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white)
+                        .shadow(radius: 2)
+                        .padding(4)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 3))
             .overlay {
                 if rejected {
                     RoundedRectangle(cornerRadius: 3).strokeBorder(.red, lineWidth: 1.5)
+                } else if picked {
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(.white, lineWidth: 2)
                 }
             }
             .contentShape(Rectangle())
@@ -632,10 +862,13 @@ private struct SwipeIntent: Equatable {
 /// Tints the screen from the edge the swipe heads for: the destination's colour above, a reject's below.
 private struct SwipeWash: View {
     let intent: SwipeIntent?
+    /// Down passes a frame over in the burst view, rather than rejecting it.
+    let isBurstView: Bool
 
     var body: some View {
         let rejecting = intent?.route == .nowhere
-        LinearGradient(colors: [(rejecting ? Color.tomato : Color.lake).opacity(0.55), .clear],
+        let below = isBurstView ? Color.gray : Color.tomato
+        LinearGradient(colors: [(rejecting ? below : Color.lake).opacity(0.55), .clear],
                        startPoint: rejecting ? .bottom : .top, endPoint: .center)
             .opacity(intent.map { 0.25 + 0.75 * $0.progress } ?? 0)
             .animation(.easeOut(duration: 0.12), value: intent)
@@ -648,34 +881,38 @@ private struct SwipeWash: View {
 private struct SentShot: Equatable {
     let id = UUID()
     let route: CardSession.Route
+    /// Ticked or passed over, rather than sent.
+    let inBurstView: Bool
 }
 
 /// Where a swiped shot went, shown for a moment as the next one comes in.
 private struct SwipeConfirmation: View {
     let route: CardSession.Route
     let destination: Destination
+    /// Ticked as a keeper or passed over, rather than sent.
+    let isBurstView: Bool
 
     var body: some View {
         let isReject = route == .nowhere
         Label {
             Text(title)
         } icon: {
-            Image(systemName: isReject ? "xmark" : "checkmark")
+            Image(systemName: isReject ? (isBurstView ? "arrow.down" : "xmark") : "checkmark")
         }
         .font(.title3.weight(.bold))
         .foregroundStyle(isReject ? Color.white : Color.rejectShade)
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
-        .background(isReject ? AnyShapeStyle(Color.tomato) : AnyShapeStyle(.white), in: Capsule())
+        .background(isReject ? AnyShapeStyle(isBurstView ? Color.gray : Color.tomato) : AnyShapeStyle(.white), in: Capsule())
         .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
         .accessibilityHidden(true)
     }
 
     private var title: String {
         switch route {
-        case .nowhere: "Rejected"
-        case .destination: destination.displayName
-        case .destinationAndPhotos: "\(destination.displayName) + Photos"
+        case .nowhere: isBurstView ? "Not a Keeper" : "Rejected"
+        case .destination: isBurstView ? "Keeper" : destination.displayName
+        case .destinationAndPhotos: isBurstView ? "Keeper + Photos" : "\(destination.displayName) + Photos"
         }
     }
 }
@@ -683,11 +920,17 @@ private struct SwipeConfirmation: View {
 /// How to keep or reject by swiping, until it has been done once.
 private struct SwipeHint: View {
     let offersPhotos: Bool
+    let isBurstView: Bool
 
     var body: some View {
         HStack(spacing: 14) {
-            Label(offersPhotos ? "Swipe up to keep, leaning right for Photos too" : "Swipe up to keep", systemImage: "arrow.up")
-            Label("Down to reject", systemImage: "arrow.down")
+            if isBurstView {
+                Label("Swipe up to tick a keeper", systemImage: "arrow.up")
+                Label("Down to pass", systemImage: "arrow.down")
+            } else {
+                Label(offersPhotos ? "Swipe up to keep, leaning right for Photos too" : "Swipe up to keep", systemImage: "arrow.up")
+                Label("Down to reject", systemImage: "arrow.down")
+            }
         }
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.white.opacity(0.9))
@@ -702,26 +945,30 @@ private struct SwipeTargets: View {
     let intent: SwipeIntent?
     let destination: Destination
     let offersPhotos: Bool
+    /// Up ticks a keeper and down passes the frame over, in the burst view.
+    let isBurstView: Bool
 
     var body: some View {
         ZStack {
             if let intent, intent.route != .nowhere {
                 HStack(spacing: 12) {
-                    target(destination.displayName, detail: "Keep", symbol: destination.symbol, isOn: intent.route == .destination, ready: intent.progress >= 1)
+                    target(isBurstView ? "Keeper" : destination.displayName, detail: isBurstView ? "To \(destination.displayName)" : "Keep",
+                           symbol: isBurstView ? "checkmark.circle" : destination.symbol, isOn: intent.route == .destination, ready: intent.progress >= 1)
                     if offersPhotos {
-                        target("\(destination.displayName) + Photos", detail: "Keep and add to Photos", symbol: "photo.on.rectangle",
+                        target(isBurstView ? "Keeper + Photos" : "\(destination.displayName) + Photos",
+                               detail: isBurstView ? "To \(destination.displayName) and Photos" : "Keep and add to Photos", symbol: "photo.on.rectangle",
                                isOn: intent.route == .destinationAndPhotos, ready: intent.progress >= 1)
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if let intent, intent.route == .nowhere {
-                Label("Reject", systemImage: "xmark")
+                Label(isBurstView ? "Not a Keeper" : "Reject", systemImage: isBurstView ? "arrow.down" : "xmark")
                     .font(.title2.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 22)
                     .padding(.vertical, 12)
-                    .background(Color.tomato.opacity(intent.progress >= 1 ? 1 : 0.6), in: Capsule())
+                    .background((isBurstView ? Color.gray : Color.tomato).opacity(intent.progress >= 1 ? 1 : 0.6), in: Capsule())
                     .scaleEffect(intent.progress >= 1 ? 1.08 : 1)
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, Filmstrip.height + 110)

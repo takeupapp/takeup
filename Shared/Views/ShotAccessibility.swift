@@ -110,7 +110,7 @@ struct ShotActions: ViewModifier {
         if session.past != nil {
             session.requestRecovery(shots.filter { session.bucket(of: $0) == .rejected })
         } else {
-            session.mark(shots.map(\.id), rejected: session.wouldReject(shots))
+            session.toggleRejected(shots.map(\.id))
         }
     }
 

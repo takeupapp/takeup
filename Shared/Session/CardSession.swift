@@ -115,7 +115,29 @@ final class CardSession {
     }
     /// From the sort menu's setting. Bursts are shown only in capture-date order, the only one
     /// that keeps their frames side by side.
-    var showsBursts = true
+    var showsBursts = true {
+        didSet { if showsBursts != oldValue { sortingRevision += 1 } }
+    }
+    /// From the sort menu's setting: a burst shows as one stacked tile, until it's spread out.
+    var stacksBursts = true {
+        didSet { if stacksBursts != oldValue { sortingRevision += 1 } }
+    }
+    /// Bursts spread out in the grid while the rest are stacked, by their first frames.
+    private(set) var spreadBursts: Set<MediaItem.ID> = [] {
+        didSet { if spreadBursts != oldValue { sortingRevision += 1 } }
+    }
+    /// The burst open in the burst view, by its first frame, where its frames are judged against
+    /// each other and keepers ticked.
+    private(set) var openBurst: MediaItem.ID?
+    /// The frames ticked as keepers in the burst view, and where each goes.
+    private(set) var burstPicks: [MediaItem.ID: Route] = [:]
+    /// Bumped by Z, which zooms the burst view in or back out.
+    private(set) var burstZoomToggles = 0
+    /// Where full screen was when it opened the burst view, to go back to.
+    @ObservationIgnored private var burstReturn: (order: [MediaItem.ID], tile: MediaItem.ID)?
+    /// What each stack rejected whole had kept, when only some of its frames, so keeping it again
+    /// keeps those.
+    @ObservationIgnored private var stackKeepers: [MediaItem.ID: Set<MediaItem.ID>] = [:]
     /// The keyboard cursor: the shot arrows move from and full screen opens on.
     var focusedID: MediaItem.ID?
     /// Shots picked out in the grid by click, ⇧/⌘-click, ⇧-arrows or drag-select. Called
@@ -508,7 +530,7 @@ final class CardSession {
     private var standingKey: StandingKey { StandingKey(revision: sortingRevision, rejects: rejects.revision) }
 
     @ObservationIgnored private var bucketCache: (key: StandingKey, buckets: [MediaItem.ID: Bucket], grouped: [Bucket: [MediaItem]])?
-    @ObservationIgnored private var orderCache: (revision: Int, all: [MediaItem], shown: [MediaItem])?
+    @ObservationIgnored private var orderCache: (revision: Int, all: [MediaItem], shown: [MediaItem], tiles: [MediaItem])?
     @ObservationIgnored private var rowsCache: (revision: Int, width: CGFloat, rows: JustifiedLayout)?
 
     private var standings: (buckets: [MediaItem.ID: Bucket], grouped: [Bucket: [MediaItem]]) {
@@ -524,15 +546,37 @@ final class CardSession {
     private var buckets: [MediaItem.ID: Bucket] { standings.buckets }
     private var grouped: [Bucket: [MediaItem]] { standings.grouped }
 
-    /// Every shot in the sort menu's order, and those of them the tab shows.
-    private var ordered: (all: [MediaItem], shown: [MediaItem]) {
-        _ = (items, nasCopies, past, tab, tabMembers, shotOrder)
-        if let orderCache, orderCache.revision == sortingRevision { return (orderCache.all, orderCache.shown) }
+    /// Every shot in the sort menu's order, those of them the tab shows, and the grid's tiles for
+    /// those: a stacked burst's first frame there stands for all of them.
+    private var ordered: (all: [MediaItem], shown: [MediaItem], tiles: [MediaItem]) {
+        _ = (items, nasCopies, past, tab, tabMembers, shotOrder, showsBursts, stacksBursts, spreadBursts)
+        if let orderCache, orderCache.revision == sortingRevision { return (orderCache.all, orderCache.shown, orderCache.tiles) }
         let all = shotOrder.sorted(items)
         let shown = all.filter(isInTab)
-        orderCache = (sortingRevision, all, shown)
-        return (all, shown)
+        let stacks = stacks(in: shown)
+        let tiles = stacks.isEmpty ? shown : shown.filter { shot in
+            guard let burst = burstIndex.place(of: shot.id)?.id, let frames = stacks[burst] else { return true }
+            return frames[0].id == shot.id
+        }
+        orderCache = (sortingRevision, all, shown, tiles)
+        stackCache = (sortingRevision, Dictionary(uniqueKeysWithValues: stacks.map { ($1[0].id, $1) }))
+        return (all, shown, tiles)
     }
+
+    /// The frames of each burst stacked in the grid, by burst: those the tab shows, when it shows
+    /// more than one.
+    private func stacks(in shown: [MediaItem]) -> [MediaItem.ID: [MediaItem]] {
+        guard stackingBursts else { return [:] }
+        let index = burstIndex
+        var frames: [MediaItem.ID: [MediaItem]] = [:]
+        for shot in shown {
+            if let burst = index.place(of: shot.id)?.id, !spreadBursts.contains(burst) { frames[burst, default: []].append(shot) }
+        }
+        return frames.filter { $0.value.count > 1 }
+    }
+
+    /// Each stack's frames, by its tile.
+    @ObservationIgnored private var stackCache: (revision: Int, frames: [MediaItem.ID: [MediaItem]])?
 
     private func isInTab(_ item: MediaItem) -> Bool {
         switch tab {
@@ -560,7 +604,7 @@ final class CardSession {
     var changedInTab: Int {
         guard tab.keepsItsShots else { return 0 }
         let tab = tab
-        let left = displayOrder.count { !belongs($0, in: tab) }
+        let left = tabShots.count { !belongs($0, in: tab) }
         let joined = items.count { belongs($0, in: tab) && !tabMembers.contains($0.id) && !isAlreadyThere($0) }
         return left + joined
     }
@@ -583,8 +627,11 @@ final class CardSession {
 
     // MARK: Picking out shots
 
-    /// Every shot the tab shows, in the grid's order.
-    var displayOrder: [MediaItem] { ordered.shown }
+    /// The grid's tiles, in order: every shot the tab shows, but a stacked burst's first.
+    var displayOrder: [MediaItem] { ordered.tiles }
+
+    /// Every shot the tab shows, in the grid's order, stacked bursts' frames included.
+    var tabShots: [MediaItem] { ordered.shown }
 
     func highlightOnly(_ id: MediaItem.ID) {
         highlighted = [id]
@@ -611,7 +658,7 @@ final class CardSession {
 
     /// The first shot shown after `id` in the grid's order, or failing that the last one before it.
     private func nearestShown(to id: MediaItem.ID) -> MediaItem.ID? {
-        let (all, shown) = ordered
+        let (all, _, shown) = ordered
         guard let index = all.firstIndex(where: { $0.id == id }) else { return nil }
         let ids = Set(shown.map(\.id))
         let isShown = { (item: MediaItem) in ids.contains(item.id) }
@@ -750,7 +797,15 @@ final class CardSession {
             if past.bin != nil, !rejects.isEmpty { requestRecovery(rejects) }
             return
         }
-        mark(targets.map(\.id), rejected: wouldReject(targets))
+        toggleRejected(targets.map(\.id), movingOn: true)
+    }
+
+    /// Rejects the shots, or keeps them again as they were, as X does: a stacked burst all its
+    /// frames, and keeping it again, those it had kept.
+    func toggleRejected(_ ids: [MediaItem.ID], movingOn: Bool = false) {
+        let rejecting = wouldReject(ids.compactMap(item))
+        if rejecting { rememberKeepers(of: ids) }
+        mark(frames(of: ids, keeping: !rejecting), rejected: rejecting, movingOn: movingOn, from: ids)
     }
 
     /// What a key acts on: the shot in full screen; in the grid, everything picked out, or the
@@ -765,8 +820,12 @@ final class CardSession {
     func rejectAndMoveOn() {
         guard past == nil else { return }
         let targets = targets.filter { bucket(of: $0) != .onNAS }
-        let changes = targets.contains { bucket(of: $0) == .selected }
-        if changes { mark(targets.map(\.id), rejected: true) }
+        let frames = frames(of: targets.map(\.id), keeping: false)
+        let changes = frames.contains { item($0).map { bucket(of: $0) == .selected } ?? false }
+        if changes {
+            rememberKeepers(of: targets.map(\.id))
+            mark(frames, rejected: true, from: targets.map(\.id))
+        }
         if viewedID != nil {
             stepFullScreen(stepDirection, animated: true)
         } else if !changes, targets.count == 1, let next = shot(from: targets[0].id, step: stepDirection) {
@@ -777,20 +836,22 @@ final class CardSession {
     /// What flipping `shots` together does, as in Finder's and Lightroom's toggles: if any is
     /// selected they're all rejected, and only if all are rejects are they selected again.
     func wouldReject(_ shots: [MediaItem]) -> Bool {
-        shots.contains { bucket(of: $0) == .selected }
+        frames(of: shots.map(\.id), keeping: false).contains { item($0).map { bucket(of: $0) == .selected } ?? false }
     }
 
     /// Rejects shots, or selects them again, where they are: nothing in the grid moves. One shot
     /// flipped in the grid moves the cursor on to the next, so a card can be culled with X alone;
     /// several stay picked out, so the user can see what changed. Undo is how they get a mistake
     /// back.
-    func mark(_ ids: [MediaItem.ID], rejected: Bool, movingOn: Bool = true) {
+    /// `tiles` are what the user acted on, when a stack's frames stand in for it.
+    func mark(_ ids: [MediaItem.ID], rejected: Bool, movingOn: Bool = true, from tiles: [MediaItem.ID]? = nil) {
         guard past == nil else { return }
         let target: Bucket = rejected ? .rejected : .selected
         let changing = ids.compactMap(item).filter { bucket(of: $0) != .onNAS && bucket(of: $0) != target }
         guard !changing.isEmpty else { return }
         rejects.set(changing, rejected: rejected)
-        if movingOn, viewedID == nil, ids.count == 1, let next = shot(from: ids[0], step: stepDirection) {
+        let tiles = tiles ?? ids
+        if movingOn, viewedID == nil, tiles.count == 1, let next = shot(from: tiles[0], step: stepDirection) {
             moveCursor(to: next)
         }
         announceMove(of: changing, to: target)
@@ -848,7 +909,7 @@ final class CardSession {
     func burstFrames(of ids: [MediaItem.ID]) -> [MediaItem] {
         let bursts = Set(ids.compactMap { burst(of: $0)?.id })
         guard !bursts.isEmpty else { return [] }
-        return displayOrder.filter { burst(of: $0.id).map { bursts.contains($0.id) } ?? false }
+        return tabShots.filter { burst(of: $0.id).map { bursts.contains($0.id) } ?? false }
     }
 
     /// B: keeps what a key acts on and rejects the other frames of its burst, then moves on past
@@ -856,7 +917,9 @@ final class CardSession {
     @discardableResult
     func keepOnlyThis() -> Bool {
         let targets = targets
-        return keepOnly(targets.map(\.id), movingOn: targets.count == 1)
+        // A stack keeps the frame on top of it.
+        let ids = targets.map { openBurst == nil ? stack(of: $0.id)?.cover.id ?? $0.id : $0.id }
+        return keepOnly(ids, movingOn: targets.count == 1)
     }
 
     /// Keeps `ids` and rejects every other frame of their bursts the tab shows; shots in no burst
@@ -891,6 +954,8 @@ final class CardSession {
 
     @discardableResult
     func highlightBurst(of ids: [MediaItem.ID]) -> Bool {
+        // Its frames can only be picked out once they're in the grid.
+        for id in ids { if let stack = stack(of: id) { spreadBursts.insert(stack.id) } }
         let frames = burstFrames(of: ids).map(\.id)
         guard !frames.isEmpty else { return false }
         #if os(iOS)
@@ -901,6 +966,202 @@ final class CardSession {
         if focusedID.map({ !highlighted.contains($0) }) ?? true { focusedID = frames[0] }
         anchorID = frames[0]
         return true
+    }
+
+    // MARK: Stacks
+
+    /// Whether bursts are stacked in the grid, each one tile until it's spread out.
+    var stackingBursts: Bool { showingBursts && stacksBursts }
+
+    /// A burst stacked in the grid, as its tile shows it.
+    struct Stack: Equatable {
+        /// The burst's first frame.
+        let id: MediaItem.ID
+        /// Those the tab shows, in the grid's order.
+        let frames: [MediaItem]
+        /// The frame on top: its first keeper, or its first frame if it has none.
+        let cover: MediaItem
+        let kept: Int
+    }
+
+    /// The stacked burst a tile stands for, if it stands for one.
+    func stack(of id: MediaItem.ID?) -> Stack? {
+        _ = ordered
+        guard let id, let frames = stackCache?.frames[id], let burst = burstIndex.place(of: id)?.id else { return nil }
+        let kept = frames.filter { bucket(of: $0) == .selected }
+        return Stack(id: burst, frames: frames, cover: kept.first ?? frames[0], kept: kept.count)
+    }
+
+    /// Where a tile's shots go: a stack's frames all rejected, or kept, to Photos as well if every
+    /// keeper goes there.
+    func tileRoute(of item: MediaItem) -> Route? {
+        guard let stack = stack(of: item.id) else { return route(of: item) }
+        let kept = stack.frames.filter { bucket(of: $0) == .selected }
+        if kept.isEmpty { return stack.frames.contains { route(of: $0) != nil } ? .nowhere : nil }
+        return kept.allSatisfy(isForPhotos) ? .destinationAndPhotos : .destination
+    }
+
+    /// The frames that acting on `ids` changes, as a stack stands for its burst outside the burst
+    /// view: every one of them when rejecting, and when keeping, its keepers, or failing those
+    /// the ones it had before it was rejected whole, or failing those every one.
+    private func frames(of ids: [MediaItem.ID], keeping: Bool) -> [MediaItem.ID] {
+        var seen: Set<MediaItem.ID> = []
+        return ids.flatMap { id -> [MediaItem.ID] in
+            guard openBurst == nil, let stack = stack(of: id) else { return [id] }
+            let all = stack.frames.map(\.id)
+            guard keeping else { return all }
+            let kept = stack.frames.filter { bucket(of: $0) == .selected }.map(\.id)
+            if !kept.isEmpty { return kept }
+            let before = stackKeepers[stack.id].map { keepers in all.filter(keepers.contains) } ?? []
+            return before.isEmpty ? all : before
+        }
+        .filter { seen.insert($0).inserted }
+    }
+
+    /// Remembers which frames the stacks among `ids` keep, before they're rejected whole.
+    private func rememberKeepers(of ids: [MediaItem.ID]) {
+        guard openBurst == nil else { return }
+        for id in ids {
+            guard let stack = stack(of: id), stack.kept > 0 else { continue }
+            let kept = stack.frames.filter { bucket(of: $0) == .selected }.map(\.id)
+            stackKeepers[stack.id] = kept.count < stack.frames.count ? Set(kept) : nil
+        }
+    }
+
+    /// The tiles `ids` are shown in: a stacked frame's stack, or the shot's own.
+    private func tiles(of ids: some Sequence<MediaItem.ID>) -> Set<MediaItem.ID> {
+        _ = ordered
+        var tileOf: [MediaItem.ID: MediaItem.ID] = [:]
+        for (tile, frames) in stackCache?.frames ?? [:] { for frame in frames { tileOf[frame.id] = tile } }
+        return Set(ids.map { tileOf[$0] ?? $0 })
+    }
+
+    /// Spreads a stacked burst out in the grid, or stacks it again.
+    func toggleSpread(_ id: MediaItem.ID) {
+        guard let burst = burst(of: id)?.id else { return }
+        let tile = stack(of: id) != nil ? id : nil
+        if spreadBursts.contains(burst) { spreadBursts.remove(burst) } else { spreadBursts.insert(burst) }
+        // The cursor goes with the burst, to its first frame or back to its tile.
+        if let first = tile ?? displayOrder.first(where: { self.burst(of: $0.id)?.id == burst })?.id {
+            highlightOnly(first)
+            scrollRequest += 1
+        }
+    }
+
+    // MARK: Burst view
+
+    /// Opens a stack in the burst view, where its frames are stepped through and keepers ticked:
+    /// from the grid, or from full screen when it comes to the stack. A burst that was settled
+    /// before has its keepers ticked already.
+    func openBurstView(_ tile: MediaItem.ID) {
+        guard past == nil, let stack = stack(of: tile) else { return }
+        let kept = stack.frames.filter { bucket(of: $0) == .selected }
+        let settled = !kept.isEmpty && kept.count < stack.frames.count
+        burstPicks = settled ? Dictionary(uniqueKeysWithValues: kept.compactMap { frame in route(of: frame).map { (frame.id, $0) } }) : [:]
+        let order = stack.frames.map(\.id)
+        let start = settled ? kept[0].id : order[0]
+        openBurst = stack.id
+        if fullScreenID != nil {
+            burstReturn = (fullScreenOrder, tile)
+            fullScreenOrder = order
+            stepDirection = 1
+            showInFullScreen(start, animated: false)
+        } else {
+            burstReturn = nil
+            highlightOnly(tile)
+            present(order, at: start)
+        }
+    }
+
+    /// The frames of the burst open in the burst view.
+    var burstViewFrames: [MediaItem] { openBurst == nil ? [] : fullScreenShots }
+
+    /// Ticks the frame on screen as a keeper going `route`, or unticks it.
+    func pick(_ route: Route?) {
+        guard openBurst != nil, let id = viewedID else { return }
+        burstPicks[id] = route == .nowhere ? nil : route
+    }
+
+    /// A keeper button or key: ticks the frame on screen going `route`, or unticks it if it's
+    /// ticked to go there already.
+    func togglePick(_ route: Route) {
+        guard let id = viewedID else { return }
+        pick(burstPicks[id] == route ? nil : route)
+    }
+
+    /// A swipe in the burst view: ticks the frame, or unticks it with nil, and steps to the next.
+    func pickAndMoveOn(_ route: Route?) {
+        pick(route)
+        stepFullScreen(stepDirection, animated: true)
+    }
+
+    /// Done: keeps the ticked frames and rejects the rest, or with none ticked keeps every frame,
+    /// as one step to undo; then moves on past the burst.
+    func finishBurst() {
+        guard let burst = openBurst else { return }
+        let frames = burstViewFrames
+        if burstPicks.isEmpty {
+            mark(frames.map(\.id), rejected: false, movingOn: false)
+        } else {
+            let routes = Dictionary(uniqueKeysWithValues: frames.map { ($0.id, burstPicks[$0.id] ?? .nowhere) })
+            let kept = burstPicks.count
+            apply(routes, as: kept == 1 ? "Keep 1 Frame" : "Keep \(kept) Frames")
+            Announcer.say("\(kept) kept, \(frames.count - kept) rejected", .important)
+            sortingChanges += 1
+        }
+        stackKeepers[burst] = nil
+        leaveBurstView(movingOn: true)
+    }
+
+    /// B in the burst view: keeps only the frame on screen, and is done.
+    func keepOnlyFrame() {
+        guard openBurst != nil, let id = viewedID, let shot = item(id) else { return }
+        let route = route(of: shot)
+        burstPicks = [id: route == nil || route == .nowhere ? .destination : route!]
+        finishBurst()
+    }
+
+    /// Z: zooms the burst view in on the middle of the frame, or back out.
+    func toggleBurstZoom() -> Bool {
+        guard openBurst != nil else { return false }
+        burstZoomToggles += 1
+        return true
+    }
+
+    /// Rejects every frame of the burst open in the burst view, and moves on past it.
+    func rejectBurst() {
+        guard let burst = openBurst else { return }
+        let frames = burstViewFrames
+        stackKeepers[burst] = nil
+        send(frames: frames.map(\.id), to: .nowhere)
+        leaveBurstView(movingOn: true)
+    }
+
+    /// Leaves the burst view without changing anything.
+    func closeBurstView() {
+        leaveBurstView(movingOn: false)
+    }
+
+    /// Back to full screen at the stack it was opened from, moving on past it if the burst was
+    /// settled, or to the grid.
+    private func leaveBurstView(movingOn: Bool) {
+        guard let burst = openBurst else { return }
+        openBurst = nil
+        burstPicks = [:]
+        let tile = burstReturn?.tile ?? stackCache?.frames.first { burstIndex.place(of: $0.key)?.id == burst }?.key
+        if let back = burstReturn {
+            burstReturn = nil
+            fullScreenOrder = back.order
+            showInFullScreen(back.tile, animated: false)
+            if movingOn { stepFullScreen(stepDirection, animated: true) }
+        } else if let tile {
+            // It shrinks back into the stack's tile.
+            fullScreenID = tile
+            highlightOnly(tile)
+            toggleFullScreen()
+        } else {
+            toggleFullScreen()
+        }
     }
 
     /// To the first shot beyond `frames` the way the user was going, in full screen or the grid.
@@ -943,7 +1204,7 @@ final class CardSession {
             guard let self else { return }
             setVerdicts(before)
             if viewedID == nil {
-                highlighted = Set(displayOrder.map(\.id)).intersection(before.keys)
+                highlighted = Set(displayOrder.map(\.id)).intersection(tiles(of: before.keys))
                 focusedID = displayOrder.first { highlighted.contains($0.id) }?.id
                 anchorID = focusedID
                 scrollRequest += 1
@@ -995,26 +1256,41 @@ final class CardSession {
     /// so keeping it again puts it back as it was.
     func send(_ ids: [MediaItem.ID], to route: Route) {
         guard past == nil else { return }
+        if route == .nowhere { rememberKeepers(of: ids) }
+        send(frames: frames(of: ids, keeping: route != .nowhere), to: route)
+    }
+
+    /// As `send`, for frames rather than tiles.
+    private func send(frames ids: [MediaItem.ID], to route: Route) {
         let shots = ids.compactMap(item).filter { self.route(of: $0).map { $0 != route } ?? false }
         guard !shots.isEmpty else { return }
-        let before = Dictionary(uniqueKeysWithValues: shots.map { ($0.id, RouteState(rejected: bucket(of: $0) == .rejected, photos: photos.decision(for: $0))) })
-        let wasRejected = before.values.contains(where: \.rejected)
-        switch route {
-        case .nowhere:
-            rejects.set(shots, rejected: true)
-        case .destination:
-            rejects.set(shots, rejected: false)
-            if offersPhotos { photos.set(shots, to: false) }
-        case .destinationAndPhotos:
-            rejects.set(shots, rejected: false)
-            photos.set(shots, to: true)
-        }
+        let wasRejected = shots.contains { bucket(of: $0) == .rejected }
         let name = switch route {
         case .nowhere: "Reject"
         case .destination: wasRejected ? "Keep" : "Don't Add to Photos"
         case .destinationAndPhotos: "Add to Photos"
         }
+        apply(Dictionary(uniqueKeysWithValues: shots.map { ($0.id, route) }), as: name)
         announce(shots, sentTo: route)
+    }
+
+    /// Sends each shot where `routes` says, as one step to undo.
+    private func apply(_ routes: [MediaItem.ID: Route], as name: String) {
+        let shots = routes.keys.compactMap(item).filter { shot in route(of: shot).map { $0 != routes[shot.id] } ?? false }
+        guard !shots.isEmpty else { return }
+        let before = Dictionary(uniqueKeysWithValues: shots.map { ($0.id, RouteState(rejected: bucket(of: $0) == .rejected, photos: photos.decision(for: $0))) })
+        for (route, shots) in Dictionary(grouping: shots, by: { routes[$0.id] ?? .nowhere }) {
+            switch route {
+            case .nowhere:
+                rejects.set(shots, rejected: true)
+            case .destination:
+                rejects.set(shots, rejected: false)
+                if offersPhotos { photos.set(shots, to: false) }
+            case .destinationAndPhotos:
+                rejects.set(shots, rejected: false)
+                photos.set(shots, to: true)
+            }
+        }
         registerUndo(of: before, as: name)
     }
 
@@ -1055,17 +1331,16 @@ final class CardSession {
     /// The destination's chip or button: rejects the shots, or keeps them again as they were, as X
     /// does but without moving on.
     func toggleDestination(_ ids: [MediaItem.ID]) {
-        let shots = ids.compactMap(item)
-        mark(ids, rejected: wouldReject(shots), movingOn: false)
+        toggleRejected(ids)
     }
 
     /// Photos's chip or button: sends the shots to Photos as well, rejects included, or takes them
     /// off it if they all go already.
     func togglePhotos(_ ids: [MediaItem.ID]) {
         guard offersPhotos else { return }
-        let shots = ids.compactMap(item).filter { route(of: $0) != nil }
+        let shots = frames(of: ids, keeping: true).compactMap(item).filter { route(of: $0) != nil }
         guard !shots.isEmpty else { return }
-        send(shots.map(\.id), to: shots.allSatisfy { route(of: $0) == .destinationAndPhotos } ? .destination : .destinationAndPhotos)
+        send(frames: shots.map(\.id), to: shots.allSatisfy { route(of: $0) == .destinationAndPhotos } ? .destination : .destinationAndPhotos)
     }
 
     /// P: as Photos's chip, for what X acts on.
@@ -1129,7 +1404,7 @@ final class CardSession {
         let items = ids.compactMap(item)
         rejects.set(items, rejected: bucket == .rejected)
         if viewedID == nil {
-            highlighted = Set(displayOrder.map(\.id)).intersection(ids)
+            highlighted = Set(displayOrder.map(\.id)).intersection(tiles(of: ids))
             focusedID = displayOrder.first { highlighted.contains($0.id) }?.id
             anchorID = focusedID
             scrollRequest += 1
@@ -1223,24 +1498,16 @@ final class CardSession {
         if fullScreenID == nil {
             let order = displayOrder.map(\.id)
             let picked = order.filter(highlighted.contains)
-            let start: MediaItem.ID?
             if picked.count > 1 {
-                fullScreenOrder = picked
-                start = picked[0]
-            } else {
-                fullScreenOrder = order
-                start = focusedID
+                present(picked, at: picked[0])
+            } else if let focusedID, stack(of: focusedID) != nil {
+                // A stack opens in the burst view.
+                openBurstView(focusedID)
+            } else if let focusedID {
+                present(order, at: focusedID)
             }
-            guard let start else { return }
-            focusedID = start
-            fullScreenID = start
-            fullScreenIsClosing = false
-            prefetchNeighbors()
-            Task {
-                try? await Task.sleep(for: .milliseconds(16))
-                guard fullScreenID != nil else { return }
-                withAnimation(.snappy(duration: 0.32)) { fullScreenPresented = true }
-            }
+        } else if openBurst != nil, fullScreenPresented, !fullScreenIsClosing {
+            closeBurstView()
         } else if fullScreenPresented, !fullScreenIsClosing {
             fullScreenIsClosing = true
             lookAhead?.cancel()
@@ -1271,6 +1538,20 @@ final class CardSession {
         }
     }
 
+    /// Opens full screen stepping through `order`, on `start`.
+    private func present(_ order: [MediaItem.ID], at start: MediaItem.ID) {
+        fullScreenOrder = order
+        focusedID = start
+        fullScreenID = start
+        fullScreenIsClosing = false
+        prefetchNeighbors()
+        Task {
+            try? await Task.sleep(for: .milliseconds(16))
+            guard fullScreenID != nil else { return }
+            withAnimation(.snappy(duration: 0.32)) { fullScreenPresented = true }
+        }
+    }
+
     /// What the user was in the middle of goes with the shots it was about, as when the card is
     /// pulled: full screen, Select mode, and a drag-select or sweep, whose gesture may never end.
     private func endInteraction() {
@@ -1278,6 +1559,9 @@ final class CardSession {
         fullScreenID = nil
         fullScreenPresented = false
         fullScreenClosesInPlace = false
+        openBurst = nil
+        burstPicks = [:]
+        burstReturn = nil
         isPicking = false
         marquee = nil
         marqueeBase = []
