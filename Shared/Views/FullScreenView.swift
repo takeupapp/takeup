@@ -672,7 +672,11 @@ private struct FullScreenImage: View {
 private struct Filmstrip: View {
     let session: CardSession
 
-    static let height: CGFloat = 54
+    #if os(iOS)
+    static let height: CGFloat = 72
+    #else
+    static let height: CGFloat = 62
+    #endif
     fileprivate static let spacing: CGFloat = 4
 
     @State private var position = ScrollPosition()
@@ -693,8 +697,11 @@ private struct Filmstrip: View {
                     ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
                         let inBurstView = session.openBurst != nil
                         let stack = inBurstView ? nil : session.stack(of: shot.id)
+                        let route = inBurstView ? session.route(of: shot) : session.tileRoute(of: shot)
                         FilmstripThumb(item: stack?.cover ?? shot,
-                                       rejected: stack.map { $0.kept == 0 } ?? (session.bucket(of: shot) == .rejected), isStack: stack != nil)
+                                       rejected: stack.map { $0.kept == 0 } ?? (session.bucket(of: shot) == .rejected),
+                                       frames: stack?.frames.count,
+                                       isForPhotos: session.offersPhotos && route == .destinationAndPhotos)
                             .frame(width: widths[index], height: Self.height)
                             .opacity(index == current ? 1 : 0.55)
                             .onTapGesture { session.showInFullScreen(shot.id) }
@@ -752,7 +759,9 @@ private struct CentreSnapping: ScrollTargetBehavior {
 private struct FilmstripThumb: View {
     let item: MediaItem
     let rejected: Bool
-    var isStack = false
+    /// A stack's frame count.
+    var frames: Int?
+    var isForPhotos = false
 
     var body: some View {
         ShotThumbnail(item: item)
@@ -776,12 +785,23 @@ private struct FilmstripThumb: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if isStack {
-                    Image(systemName: "square.stack.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white)
-                        .shadow(radius: 2)
+                if isForPhotos {
+                    PhotosGlyph(isOn: true, size: 12)
+                        .shadow(color: .black.opacity(0.4), radius: 1.5)
                         .padding(4)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let frames {
+                    Label("\(frames)", systemImage: "square.stack.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1.5)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(3)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 3))
@@ -807,9 +827,13 @@ private struct SwipeWash: View {
 
     var body: some View {
         let rejecting = intent?.route == .nowhere
+        let progress = intent?.progress ?? 0
+        // It rises from the edge the swipe heads for, reaching halfway up as the swipe completes.
+        let reach = 0.15 + 0.35 * progress
         LinearGradient(colors: [(rejecting ? Color.tomato : Color.lake).opacity(0.55), .clear],
-                       startPoint: rejecting ? .bottom : .top, endPoint: .center)
-            .opacity(intent.map { 0.25 + 0.75 * $0.progress } ?? 0)
+                       startPoint: rejecting ? .bottom : .top,
+                       endPoint: UnitPoint(x: 0.5, y: rejecting ? 1 - reach : reach))
+            .opacity(intent == nil ? 0 : 0.4 + 0.6 * progress)
             .animation(.easeOut(duration: 0.12), value: intent)
             .accessibilityHidden(true)
     }
