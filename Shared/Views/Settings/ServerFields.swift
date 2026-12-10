@@ -6,7 +6,7 @@ import SwiftUI
 struct ServerFields: View {
     @Binding var settings: NASSettings
     @Binding var password: String
-    /// Why the share can't be changed now, as something else is used instead.
+    /// The share Test Mode uses instead, which stops this one being changed.
     var shareNote: String?
 
     var body: some View {
@@ -18,7 +18,7 @@ struct ServerFields: View {
         SettingsField("Share", text: $settings.share, prompt: "Photos")
             .disabled(shareNote != nil)
             .foregroundStyle(shareNote == nil ? .primary : .secondary)
-        if let shareNote { Text(shareNote).font(.callout).foregroundStyle(.secondary) }
+        if let shareNote { TestModeNote(shareNote) }
         SettingsField("Import folder", text: $settings.importFolder, prompt: "The whole share")
     }
 }

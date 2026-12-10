@@ -36,7 +36,7 @@ struct SharedNASSheet: View {
     }
 
     private var form: some View {
-        Form {
+        BrandForm {
             #if os(iOS)
             Section {
                 heading
@@ -78,7 +78,6 @@ struct SharedNASSheet: View {
                 Text(refusal).font(.callout).foregroundStyle(.red)
             }
         }
-        .formStyle(.grouped)
         #if os(macOS)
         // Not a row, which would be boxed: the Mac's grouped forms ignore `listRowBackground`.
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -86,7 +85,7 @@ struct SharedNASSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 30)
                 .padding(.top, 20)
-                .background(.background)
+                .background(Color.paper)
         }
         #else
         .contentMargins(.top, 0, for: .scrollContent)
@@ -146,7 +145,7 @@ struct SharedNASSheet: View {
         .padding()
         .frame(maxWidth: .infinity)
         #if os(iOS)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Color.paper)
         #else
         .background(.bar)
         #endif

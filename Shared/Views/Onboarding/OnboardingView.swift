@@ -52,7 +52,7 @@ struct OnboardingPage<Content: View>: View {
     @AccessibilityFocusState private var isHeadingFocused: Bool
 
     var body: some View {
-        Form {
+        BrandForm {
             #if os(iOS)
             Section {
                 heading
@@ -62,7 +62,6 @@ struct OnboardingPage<Content: View>: View {
             #endif
             content
         }
-        .formStyle(.grouped)
         #if os(macOS)
         // Not a row, which would be boxed: the Mac's grouped forms ignore `listRowBackground`.
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -70,7 +69,7 @@ struct OnboardingPage<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 30)
                 .padding(.top, 20)
-                .background(.background)
+                .background(Color.paper)
         }
         #endif
         .safeAreaInset(edge: .bottom) {
@@ -91,7 +90,7 @@ struct OnboardingPage<Content: View>: View {
             .padding()
             .frame(maxWidth: .infinity)
             #if os(iOS)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Color.paper)
             #else
             .background(.bar)
             #endif

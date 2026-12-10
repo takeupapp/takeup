@@ -72,7 +72,7 @@ nonisolated struct Acknowledgement: Identifiable, Sendable {
 
 struct AcknowledgementsView: View {
     var body: some View {
-        Form {
+        BrandForm {
             Section {
                 Text("Takeup is built with the following open-source software. Thank you to everyone who made it.")
             }
@@ -95,7 +95,6 @@ struct AcknowledgementsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
         .navigationTitle("Acknowledgments")
     }
 }

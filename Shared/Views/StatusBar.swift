@@ -9,8 +9,12 @@ struct StatusBar: View {
     var body: some View {
         HStack(spacing: 14) {
             #if TEST_MODE
-            if Sandbox.isOn, !SampleShots.isOn {
-                Text(Sandbox.isTestMode ? "TEST MODE" : "SANDBOX").font(.caption.weight(.bold)).foregroundStyle(.paper)
+            if Sandbox.isTestMode {
+                Label("Test Mode", systemImage: "testtube.2").font(.caption.weight(.semibold)).foregroundStyle(.marigoldBadgeText)
+                    .padding(.horizontal, 8).padding(.vertical, 1).background(.marigoldBadge, in: Capsule())
+                    .help("Data, log and destination are in \(Sandbox.root?.path(percentEncoded: false) ?? "")")
+            } else if Sandbox.isOn, !SampleShots.isOn {
+                Text("SANDBOX").font(.caption.weight(.bold)).foregroundStyle(.paper)
                     .padding(.horizontal, 6).background(.ink, in: Capsule())
                     .help("Data, log and destination are in \(Sandbox.root?.path(percentEncoded: false) ?? "")")
             }

@@ -16,9 +16,6 @@ struct SettingsView: View {
 
     static let paneKey = "settingsPane"
     @AppStorage(Self.paneKey) private var pane = Pane.general
-    #if TEST_MODE
-    @AppStorage(Sandbox.testModeKey) private var testMode = false
-    #endif
 
     var body: some View {
         TabView(selection: shownPane) {
@@ -30,8 +27,10 @@ struct SettingsView: View {
                 Tab("Destination", systemImage: "externaldrive.connected.to.line.below", value: .destination) {
                     pinned(DestinationSettings(destinations: destinations, sync: sync))
                 }
-                Tab("Network", systemImage: "network", value: .network) {
-                    pinned(NetworkSettings(destinations: destinations))
+                if destinations.current.kind == .smb {
+                    Tab("Network", systemImage: "network", value: .network) {
+                        pinned(NetworkSettings(destinations: destinations))
+                    }
                 }
             }
             Tab("About", systemImage: "info.circle", value: .about) {
@@ -47,6 +46,7 @@ struct SettingsView: View {
         }
         // Tall enough for Destination's Connect button.
         .frame(width: 520, height: 560)
+        .containerBackground(Color.paper, for: .window)
     }
 
     /// The pane last used, unless it isn't there now.
@@ -57,7 +57,8 @@ struct SettingsView: View {
     private func isShown(_ pane: Pane) -> Bool {
         switch pane {
         case .general, .about: true
-        case .destination, .network: !SampleShots.isOn
+        case .destination: !SampleShots.isOn
+        case .network: !SampleShots.isOn && destinations.current.kind == .smb
         case .testing:
             #if TEST_MODE
             !SampleShots.isOn
@@ -67,22 +68,17 @@ struct SettingsView: View {
         }
     }
 
-    /// With the Test Mode notice above, while Test Mode waits for Takeup to reopen.
+    /// With Test Mode's banner above while it's on or switched, on every pane.
     private func pinned(_ content: some View) -> some View {
-        #if TEST_MODE
         content.safeAreaInset(edge: .top, spacing: 0) {
-            if testMode != Sandbox.isTestMode {
-                TestModePendingBadge()
-                    .padding(.top, 8)
-            }
+            TestModeBanner()
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
         }
-        #else
-        content
-        #endif
     }
 }
 
-/// Waiting for cards, and what happens to a card after importing it.
+/// Waiting for cards, what happens to a card after importing it, and updates.
 private struct GeneralSettings: View {
     let destinations: Destinations
     let updater: SPUUpdater?
@@ -90,13 +86,11 @@ private struct GeneralSettings: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Form {
+        BrandForm {
             CardWaitingSection(waiting: .shared)
             EraseModeSection(destination: destinations.current)
-            PhotosSection()
             if let updater { UpdaterSettings(updater: updater) }
             ResetSection { dismiss() }
         }
-        .formStyle(.grouped)
     }
 }

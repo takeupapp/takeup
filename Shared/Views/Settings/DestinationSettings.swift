@@ -18,24 +18,28 @@ struct DestinationSettings: View {
 
     var body: some View {
         ScrollViewReader { scroll in
-            Form {
+            BrandForm {
                 if let blockedReason {
                     Section {
                         Label(blockedReason, systemImage: "lock")
                             .foregroundStyle(.secondary)
                     }
                 }
-                #if TEST_MODE
-                if Sandbox.isTestMode { TestModeNotice(destination: editor.destinations.current) }
-                #endif
                 Section {
                     Picker("Imports go to", selection: Binding(get: { editor.draft.kind }, set: { editor.choose($0) })) {
                         Text("A NAS").tag(Destination.Kind.smb)
                         Text("A folder").tag(Destination.Kind.folder)
                         Text("Photos").tag(Destination.Kind.photos)
                     }
+                    .disabled(blockedReason != nil || editor.check.isRunning)
+                    #if TEST_MODE
+                    if Sandbox.isTestMode {
+                        TestModeNote(editor.destinations.current.isConfigured
+                                     ? "Test imports go to \(editor.destinations.current.testPlace)."
+                                     : "Once this is set up, test imports go to a folder of their own in it.")
+                    }
+                    #endif
                 }
-                .disabled(blockedReason != nil || editor.check.isRunning)
                 if isNAS, sync.isAvailable {
                     SharedNASSection(sync: sync)
                         .disabled(blockedReason != nil || editor.check.isRunning)
@@ -44,19 +48,19 @@ struct DestinationSettings: View {
                 if isNAS, Sandbox.isTestMode {
                     Section {
                         Toggle("Same on all my devices", isOn: .constant(false))
-                    } footer: {
-                        Text("Not used in Test Mode. It's back as it was when you turn Test Mode off.")
+                            .disabled(true)
+                        TestModeNote("Not used in Test Mode. It's back as it was when Test Mode ends.")
                     }
-                    .disabled(true)
                 }
                 #endif
                 if isPhotos {
                     Section {
                         Label("The Photos library on this \(Device.name)", systemImage: "photo.on.rectangle")
+                        PhotosRawToggle()
                     } header: {
                         Text("Photos")
                     } footer: {
-                        Text(Destination.photosNote)
+                        Text(photosFooter)
                     }
                 } else {
                     Section {
@@ -71,9 +75,9 @@ struct DestinationSettings: View {
                         Text(isFolder ? "Folder" : "NAS")
                     } footer: {
                         if isFolder {
-                            Text(editor.draft.folder?.note ?? "Choose a folder on an external drive, or in the folder your Dropbox, Google Drive, OneDrive or iCloud Drive app keeps.")
+                            Text(editor.draft.folder?.note ?? "A folder on an external drive, or in Dropbox, Google Drive, OneDrive or iCloud Drive.")
                         } else {
-                            Text("Changes here are used once Connect checks that Takeup can reach the folder and write to it.")
+                            Text("Changes are used once Connect checks them.")
                         }
                     }
                     .disabled(blockedReason != nil || editor.check.isRunning)
@@ -114,12 +118,14 @@ struct DestinationSettings: View {
                     } header: {
                         Text("Folder Layout")
                     } footer: {
-                        Text("Changing the layout files new imports differently. Shots already in the import folder stay where they are and are still recognized.")
+                        Text("Only new imports are filed differently. Shots already there are still recognized.")
                     }
                     .disabled(blockedReason != nil || editor.check.isRunning)
                 }
+                if !isPhotos, PhotosOption.isAvailable {
+                    PhotosSection(destination: editor.destinations.current)
+                }
             }
-            .formStyle(.grouped)
             // The steps run below the fields, out of sight on a short sheet.
             .onChange(of: editor.check.isRunning) { _, running in
                 if running { withAnimation(Motion.unlessReduced(.default)) { scroll.scrollTo(Self.connectID, anchor: .top) } }
@@ -139,10 +145,17 @@ struct DestinationSettings: View {
     private var shareNote: String? {
         #if TEST_MODE
         guard Sandbox.isTestMode, editor.destinations.current.usesTestShare else { return nil }
-        return "Test Mode uses the share “\(editor.destinations.current.smb.testShare)” instead, set in Testing."
+        return "Test Mode uses the share “\(editor.destinations.current.smb.testShare)”, set in Testing."
         #else
         return nil
         #endif
+    }
+
+    @AppStorage(PhotosOption.rawKey) private var includesRaw = PhotosOption.includesRawByDefault
+
+    private var photosFooter: String {
+        let raw = includesRaw ? "" : " Only the JPEG or HEIF of a RAW pair is added, so that shot is left on the card when it's erased."
+        return Destination.photosNote + raw
     }
 
     private var isFolder: Bool { editor.draft.kind == .folder }

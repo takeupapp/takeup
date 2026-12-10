@@ -18,7 +18,7 @@ struct CardWaitingSection: View {
             }
         } footer: {
             VStack(alignment: .leading) {
-                Text("Takeup opens at login and waits in the menu bar. When you insert a camera card, Takeup opens with it. It also finishes any uploads that were interrupted by quitting or shutting down.")
+                Text("Takeup waits in the menu bar from login and opens when you insert a camera card. It also finishes uploads cut short by quitting or shutting down.")
                 if let problem = waiting.problem {
                     Text(problem).foregroundStyle(.red)
                 }

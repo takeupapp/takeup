@@ -28,8 +28,13 @@ struct ResetSection: View {
                 } message: {
                     Text(message(host.model))
                 }
+                if Sandbox.isTestMode, let blockedReason {
+                    TestModeNote(blockedReason)
+                }
             } footer: {
-                Text(blockedReason ?? "Clears Takeup's settings on this \(Device.name) and sets it up again.")
+                if !Sandbox.isTestMode {
+                    Text(blockedReason ?? "Clears Takeup's settings on this \(Device.name) and sets it up again.")
+                }
             }
         }
     }

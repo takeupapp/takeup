@@ -33,10 +33,10 @@ struct SharedNASSection: View {
 
     private var footer: String {
         if sync.isOn {
-            return "Your devices share this NAS and its password through iCloud Keychain, and ask before changing where imports go. Turn this off to use a different NAS on this \(Device.name)."
+            return "This NAS and its password are shared with your other devices through iCloud Keychain."
         }
-        guard let nas = sync.shared?.nas else { return "This \(Device.name) has its own NAS settings." }
-        return "This \(Device.name) has its own NAS settings. Your other devices use \(nas.summary). Turn this on to use it here too."
+        guard let nas = sync.shared?.nas else { return "Share this NAS and its password with your other devices through iCloud Keychain." }
+        return "Your other devices use \(nas.summary). Turn this on to use it here too."
     }
 
     private func set(_ on: Bool) {

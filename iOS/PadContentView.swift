@@ -42,6 +42,7 @@ struct PadContentView: View {
                                    testCards: testCards, open: open)
                     }
                 }
+                .background(Color.paper)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     StatusBar(session: session, library: model.library, importer: model.importer)
                 }
@@ -53,6 +54,7 @@ struct PadContentView: View {
             .inspector(isPresented: importsShown) {
                 NavigationStack {
                     ImportsPanel(importer: model.importer, openJob: session.past?.job) { model.openPast($0) }
+                        .background(Color.paper)
                         .navigationTitle("Imports")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {

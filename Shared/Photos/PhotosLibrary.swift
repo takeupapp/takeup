@@ -1,7 +1,7 @@
 import Foundation
 import Photos
 
-/// Settings → Photos: whether shots are added to the Photos library as well as imported, whether a
+/// Settings → Destination → Photos: whether shots are added to the Photos library as well as imported, whether a
 /// keeper goes there unless the user says otherwise, and what of each goes. Off unless the user
 /// turns it on.
 nonisolated enum PhotosOption {

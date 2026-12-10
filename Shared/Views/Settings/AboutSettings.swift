@@ -22,7 +22,7 @@ struct AboutSettings: View {
     #endif
 
     var body: some View {
-        Form {
+        BrandForm {
             Section {
                 LabeledContent("Version", value: Self.version)
                     .textSelection(.enabled)
@@ -48,14 +48,13 @@ struct AboutSettings: View {
                 Toggle("Send Error Reports", isOn: $sendsErrorReports)
                     .onChange(of: sendsErrorReports) { _, on in ErrorReporting.setEnabled(on) }
             } footer: {
-                Text("When something goes wrong, Takeup tells its developer what happened, and on which version and kind of device, without the names of your files, folders, cards or NAS.")
+                Text("Tells the developer what went wrong and on which version and device, never the names of your files, folders, cards or NAS.")
             }
             ShareActivityLogSection()
             #if os(iOS)
             TipJarSection()
             #endif
         }
-        .formStyle(.grouped)
         #if os(iOS)
         .loadsTips()
         #endif

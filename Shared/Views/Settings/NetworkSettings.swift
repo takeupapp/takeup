@@ -22,13 +22,12 @@ struct NetworkSettings: View {
     var body: some View {
         Group {
             if destinations.current.kind != .smb {
-                Form {
+                BrandForm {
                     Section {
-                        Text("Imports go to \(destinations.current.summary), which needs no network settings.")
+                        Text("Network settings are only for a NAS.")
                             .foregroundStyle(.secondary)
                     }
                 }
-                .formStyle(.grouped)
             } else {
                 nasSettings
             }
@@ -41,7 +40,7 @@ struct NetworkSettings: View {
     }
 
     private var nasSettings: some View {
-        Form {
+        BrandForm {
             if let blockedReason = destinations.blockedReason {
                 Section {
                     Label(blockedReason, systemImage: "lock").foregroundStyle(.secondary)
@@ -54,7 +53,7 @@ struct NetworkSettings: View {
                 }
                 SettingsField("Away address", text: $settings.awayAddress, prompt: "Optional")
             } footer: {
-                Text("The home address is the server set in Destination. To upload away from home, add the address the NAS has there, such as a Tailscale or VPN address.")
+                Text("The home address is the server in Destination. To upload away from home, add another, such as a Tailscale or VPN address.")
             }
             .disabled(destinations.isChangeBlocked || !destinations.current.isConfigured)
             Section {
@@ -74,7 +73,6 @@ struct NetworkSettings: View {
                 }
             }
         }
-        .formStyle(.grouped)
         .task(id: [settings.trimmed.homeNetwork, server, settings.trimmed.awayAddress]) {
             await checkNowUsing()
         }
@@ -141,7 +139,7 @@ struct HomeWiFiField: View {
     @Binding var problem: String?
 
     static var explanation: String {
-        "On the home Wi-Fi, Takeup tries the home address first; anywhere else, the away address. \(Device.system) only tells apps the Wi-Fi's name if you allow them your location, which Takeup uses for nothing else."
+        "On this Wi-Fi, Takeup tries the home address first. Seeing its name needs location access, which Takeup uses for nothing else."
     }
 
     var body: some View {

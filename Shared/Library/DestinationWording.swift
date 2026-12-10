@@ -192,7 +192,7 @@ nonisolated extension EraseMode {
 nonisolated extension Destination {
     /// What's true of Photos as the destination, said wherever it's chosen.
     static var photosNote: String {
-        "Each shot is added as one photo or video, with its RAW file paired if you choose that in Settings → Photos. Takeup can only add to Photos, not see what's there, so it only knows the shots it added itself."
+        "Each shot is added as one photo or video. Takeup can add to Photos but not see what's there, so it only knows the shots it added."
     }
 
     /// What erasing a card would leave, when the destination's copies are on this device.

@@ -34,6 +34,7 @@ struct ContentView: View {
         }
         .coordinateSpace(.named(LayoutTracker.space))
         .clipped()
+        .containerBackground(Color.paper, for: .window)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             StatusBar(session: session, library: model.library, importer: model.importer)
         }

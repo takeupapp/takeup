@@ -149,7 +149,7 @@ struct ImportPlanView: View {
     private var photosDetails: [String] {
         var details: [String] = []
         if plan.photosTakesEvery {
-            details.append("Every keeper, as set in Settings → Photos")
+            details.append("Every keeper, as set in Settings → Destination")
         }
         if !plan.photosShots.isEmpty {
             details.append("Once \(plan.photosShots.count == 1 ? "it's" : "they're") \(plan.destination.located)\(plan.photosIncludesRaw ? ", with RAW files paired" : "")")
@@ -169,7 +169,7 @@ struct ImportPlanView: View {
         let files = plan.leftOut
         var details: [String] = []
         if !plan.photosIncludesRaw, files.contains(where: { CardScanner.rawExtensions.contains($0.ext) }) {
-            details.append("RAW files, as Include RAW Files is off in Settings → Photos")
+            details.append("RAW files, as Include RAW Files is off in Settings → Destination")
         }
         if files.contains(where: { CardScanner.isSideFile($0.ext) }) {
             details.append("Edits, voice memos and clips' extras, which Photos doesn't take")

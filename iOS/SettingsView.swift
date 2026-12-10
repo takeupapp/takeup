@@ -10,98 +10,88 @@ struct SettingsView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage(EraseMode.key) private var eraseMode = EraseMode.default
     @AppStorage(PhotosOption.key) private var addsToPhotos = false
-    @AppStorage(PhotosOption.everyKey) private var addsEveryKeeper = false
-    @AppStorage(PhotosOption.rawKey) private var includesRaw = PhotosOption.includesRawByDefault
-    #if TEST_MODE
-    @AppStorage(Sandbox.testModeKey) private var testMode = false
-    #endif
 
     private var destinations: Destinations { model.destinations }
     private var destination: Destination { destinations.current }
 
-    private var photosSummary: String {
-        if destination.kind == .photos { return includesRaw ? "With RAW Files" : "Without RAW Files" }
-        guard addsToPhotos else { return "Off" }
-        return addsEveryKeeper ? "Every Keeper" : "Shots You Choose"
+    /// Where imports go, and Photos too when shots are added there as well.
+    private var destinationSummary: String {
+        guard destination.isConfigured, destination.kind != .photos, addsToPhotos, PhotosOption.isAvailable else { return destination.summary }
+        return "\(destination.summary), plus Photos library"
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                #if TEST_MODE
-                if testMode != Sandbox.isTestMode {
-                    TestModePendingBadge()
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
+            BrandForm { rows }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    TestModeBanner()
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
                 }
-                #endif
-                // Sample shots have a destination of their own, and the real one is set up after leaving them.
-                if !SampleShots.isOn {
-                    Section {
-                        NavigationLink {
-                            DestinationSettings(destinations: destinations, sync: model.sync)
-                                .navigationTitle("Destination")
-                        } label: {
-                            row("Destination", systemImage: destination.symbol, detail: destination.summary) {
-                                connectionBadge
-                            }
-                        }
-                        if destination.kind == .smb {
-                            NavigationLink {
-                                NetworkSettings(destinations: destinations)
-                                    .navigationTitle("Network")
-                            } label: {
-                                row("Network", systemImage: "network", detail: networkSummary) { EmptyView() }
-                            }
-                        }
+                .navigationTitle("Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
                     }
                 }
-                Section {
+        }
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        // Sample shots have a destination of their own, and the real one is set up after leaving them.
+        if !SampleShots.isOn {
+            Section {
+                NavigationLink {
+                    DestinationSettings(destinations: destinations, sync: model.sync)
+                        .navigationTitle("Destination")
+                } label: {
+                    row("Destination", systemImage: destination.symbol, detail: destinationSummary) {
+                        connectionBadge
+                    }
+                }
+                if destination.kind == .smb {
                     NavigationLink {
-                        Form { EraseModeSection(destination: destination) }
-                            .navigationTitle("After Importing")
+                        NetworkSettings(destinations: destinations)
+                            .navigationTitle("Network")
                     } label: {
-                        row("After Importing", systemImage: "sdcard", detail: eraseMode.title) { EmptyView() }
+                        row("Network", systemImage: "network", detail: networkSummary) { EmptyView() }
                     }
-                    if PhotosOption.isAvailable {
-                        NavigationLink {
-                            Form { PhotosSection(destination: destination) }
-                                .navigationTitle("Photos")
-                        } label: {
-                            row("Photos", systemImage: "photo.on.rectangle", detail: photosSummary) { EmptyView() }
-                        }
-                    }
-                }
-                Section {
-                    NavigationLink {
-                        AboutSettings()
-                            .navigationTitle("About")
-                    } label: {
-                        row("About", systemImage: "info.circle", detail: "Version \(AboutSettings.version)") { EmptyView() }
-                    }
-                }
-                #if TEST_MODE
-                if !SampleShots.isOn {
-                    Section {
-                        NavigationLink {
-                            TestingSettings(destinations: destinations, importer: model.importer)
-                                .navigationTitle("Testing")
-                        } label: {
-                            row("Testing", systemImage: "testtube.2", detail: Sandbox.isTestMode ? "Test Mode is on" : "Test Mode is off") { EmptyView() }
-                        }
-                    }
-                }
-                #endif
-                ResetSection { dismiss() }
-            }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
                 }
             }
         }
+        Section {
+            NavigationLink {
+                BrandForm { EraseModeSection(destination: destination) }
+                    .navigationTitle("After Importing")
+            } label: {
+                row("After Importing", systemImage: "sdcard", detail: eraseMode.title) { EmptyView() }
+            }
+        }
+        Section {
+            NavigationLink {
+                AboutSettings()
+                    .navigationTitle("About")
+            } label: {
+                row("About", systemImage: "info.circle", detail: "Version \(AboutSettings.version)") { EmptyView() }
+            }
+        }
+        #if TEST_MODE
+        if !SampleShots.isOn {
+            Section {
+                NavigationLink {
+                    TestingSettings(destinations: destinations, importer: model.importer)
+                        .navigationTitle("Testing")
+                } label: {
+                    row("Testing", systemImage: "testtube.2", detail: "Test Mode and test tools") {
+                        if Sandbox.isTestMode { StatusBadge("On", tone: .marigold) }
+                    }
+                }
+            }
+        }
+        #endif
+        ResetSection { dismiss() }
     }
 
     private func row(_ title: String, systemImage: String, detail: String, @ViewBuilder badge: () -> some View) -> some View {

@@ -2,7 +2,7 @@ import Foundation
 
 /// Which shots the user has said go to Photos or not, remembered across sessions as rejects are, so
 /// a card closed and opened again before it's imported keeps them. A shot with no say of its own
-/// follows Settings → Photos.
+/// follows Settings → Destination → Photos.
 @Observable
 final class PhotosPicks {
     /// Whether each shot goes, by `MediaItem.memoryKey`.

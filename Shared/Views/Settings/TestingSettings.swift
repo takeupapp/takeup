@@ -25,14 +25,14 @@ struct TestingSettings: View {
     private var destination: Destination { destinations.current }
 
     var body: some View {
-        Form {
+        BrandForm {
             Section {
                 Toggle("Test Mode", isOn: $testMode)
                     .disabled(!testMode && !destination.isConfigured)
                     .onChange(of: testMode) { askingToQuit = true }
             } footer: {
                 Text(destination.isConfigured
-                     ? "Imports go to a place of their own at your destination, and are removed again once they've been checked. Only cards named \(Sandbox.cardPrefix)… open, and Takeup keeps a separate log and import history. Outside Test Mode, \(Sandbox.cardPrefix)… cards are left alone."
+                     ? "Imports go to a test folder at your destination and are removed once checked. Only \(Sandbox.cardPrefix)… cards open, with a separate log and history."
                      : "Set up a destination first.")
             }
             if destination.isConfigured {
@@ -46,7 +46,6 @@ struct TestingSettings: View {
                 TestExamplesSection(destination: destination, importer: importer)
             }
         }
-        .formStyle(.grouped)
         .alert(testMode ? "Test Mode starts when Takeup next opens" : "Test Mode ends when Takeup next opens", isPresented: $askingToQuit) {
             // Internal builds never reach App Review, which doesn't allow an app to quit itself.
             Button("Quit Now") { exit(0) }
@@ -81,7 +80,7 @@ struct TestingSettings: View {
         } header: {
             Text("Where Test Files Go")
         } footer: {
-            Text("Test files go to \(destination.testPlace).\(!destination.isTestFolderVisible ? " Photo programs such as Immich skip hidden folders. Show it if your server or cloud service doesn't accept them." : "")")
+            Text("Test files go to \(destination.testPlace).\(!destination.isTestFolderVisible ? " Some photo apps, such as Immich, skip hidden folders." : "")")
         }
         .disabled(destinations.isChangeBlocked)
     }
@@ -106,7 +105,7 @@ struct TestingSettings: View {
         } header: {
             Text("After a Test Import")
         } footer: {
-            Text("Takeup only removes files it put there itself, and only if they haven't changed since.")
+            Text("Takeup only removes files it added that haven't changed.")
         }
     }
 
@@ -143,43 +142,4 @@ struct TestingSettings: View {
         }
     }
 }
-
-/// Says in Destination what becomes of it in Test Mode.
-struct TestModeNotice: View {
-    let destination: Destination
-
-    var body: some View {
-        Section {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Test Mode is on").font(.body.weight(.medium))
-                    Text(destination.isConfigured ? "Imports go to \(destination.testPlace) instead." : "Set up a destination, and test imports go to a folder of their own in it.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } icon: {
-                Image(systemName: "testtube.2").foregroundStyle(.marigold).accessibilityHidden(true)
-            }
-        }
-    }
-}
 #endif
-
-import SwiftUI
-
-/// Shown at the top of Settings while Test Mode has been switched but Takeup hasn't reopened.
-struct TestModePendingBadge: View {
-    #if TEST_MODE
-    @AppStorage(Sandbox.testModeKey) private var testMode = false
-    #endif
-
-    var body: some View {
-        #if TEST_MODE
-        if testMode != Sandbox.isTestMode {
-            StatusBadge(testMode ? "Test Mode on next launch" : "Test Mode off next launch", tone: .marigold)
-        }
-        #else
-        EmptyView()
-        #endif
-    }
-}
