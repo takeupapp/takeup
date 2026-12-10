@@ -73,10 +73,38 @@ struct TabPicker: View {
         #else
         ViewThatFits(in: .horizontal) {
             tabs.pickerStyle(.segmented).fixedSize()
-            tabs.pickerStyle(.menu).fixedSize()
+            menu
         }
         #endif
     }
+
+    #if os(iOS)
+    /// A menu's own label is a bare tinted title, which reads as a heading; this one looks like
+    /// the segmented control it stands in for, showing the tab it's on.
+    private var menu: some View {
+        Menu {
+            tabs.pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                Text("\(session.title(of: session.tab)) \(session.count(of: session.tab))")
+                    .monospacedDigit()
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.body.weight(.medium))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(.fill.tertiary, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .fixedSize()
+        .disabled(session.fullScreenID != nil || session.isScanning)
+        .accessibilityLabel("Show")
+        .accessibilityValue(session.spokenTitle(of: session.tab))
+    }
+    #endif
 
     private var tabs: some View {
         Picker("Show", selection: $session.tab) {

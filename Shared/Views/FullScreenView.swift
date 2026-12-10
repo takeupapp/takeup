@@ -32,6 +32,9 @@ struct FullScreenView: View {
     /// Set once a swipe has sent a shot to Photos, or where Photos isn't offered has kept or
     /// rejected one, after which the hint at the top goes: leaning is the part not seen otherwise.
     @AppStorage(knowsSwipesKey) private var knowsSwipes = false
+    static let burstGesturesKey = "burstGestureUses"
+    /// How often a tap or pinch has gone into a burst or back out, until which a hint says they can.
+    @AppStorage(burstGesturesKey) private var burstGestures = 0
     #endif
 
     /// How far the photo has been pulled, following the finger.
@@ -109,6 +112,19 @@ struct FullScreenView: View {
                     .offset(isBurstView ? pan : .zero)
                     .frame(width: frame.width, height: frame.height)
                     .clipped()
+                    // Going into a burst comes forward and back out recedes, so the change of level
+                    // reads as one, though the photo on screen may be the same.
+                    .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { content, progress in
+                        let depth = reduceMotion ? 0 : 0.08 * (1 - progress)
+                        content
+                            .scaleEffect(isBurstView ? 1 - depth : 1 + depth)
+                            .opacity(0.35 + 0.65 * progress)
+                    } keyframes: { _ in
+                        MoveKeyframe(0)
+                        SpringKeyframe(1, duration: 0.35, spring: .snappy)
+                    }
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(stack != nil ? TapGesture().onEnded { openBurst(byGesture: true) } : nil)
                     .overlay {
                         // Rejected shots keep their true colour so the decision can be judged
                         // fairly; the outline marks them instead.
@@ -128,8 +144,8 @@ struct FullScreenView: View {
                     .transition(.identity)
 
                 #if os(iOS)
-                if presented, !knowsSwipes, route != nil, swipeIntent == nil {
-                    SwipeHint(offersPhotos: session.offersPhotos)
+                if presented, swipeIntent == nil, let hint = touchHint {
+                    hint
                         .padding(.top, topInset + 14)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .allowsHitTesting(false)
@@ -156,6 +172,12 @@ struct FullScreenView: View {
                     Filmstrip(session: session)
                         // `FullScreenShot` steps through the shots instead.
                         .accessibilityHidden(true)
+                        .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { content, progress in
+                            content.opacity(progress)
+                        } keyframes: { _ in
+                            MoveKeyframe(0)
+                            LinearKeyframe(1, duration: 0.3)
+                        }
                     hud
                 }
                 .padding(.top, 10)
@@ -219,7 +241,7 @@ struct FullScreenView: View {
             .onChanged { pinch = min($0.magnification, 1) }
             .onEnded { value in
                 if value.magnification > 1.25, stack != nil {
-                    session.openBurstView(item.id)
+                    openBurst(byGesture: true)
                     pinch = 1
                 } else if value.magnification < 0.8 {
                     session.toggleFullScreen()
@@ -238,6 +260,9 @@ struct FullScreenView: View {
             .onChanged { zoom = min(max(zoomBase * $0.magnification, 1), 4) }
             .onEnded { value in
                 if zoomBase == 1, value.magnification < 0.8 {
+                    #if os(iOS)
+                    burstGestures += 1
+                    #endif
                     session.closeBurstView()
                     return
                 }
@@ -245,6 +270,29 @@ struct FullScreenView: View {
                 zoomBase = zoom
             }
     }
+
+    private func openBurst(byGesture: Bool) {
+        #if os(iOS)
+        if byGesture { burstGestures += 1 }
+        #endif
+        session.openBurstView(item.id)
+    }
+
+    #if os(iOS)
+    /// At the top, until each has been done: how to cull by swiping, and how to go into a burst
+    /// and back out, which a pinch or tap does with nothing on screen to say so.
+    private var touchHint: AnyView? {
+        let swipes = !knowsSwipes && route != nil
+        let burst: String? = burstGestures >= 3 ? nil
+            : stack.map { "Tap or pinch out to see its \($0.frames.count) frames" }
+            ?? (isBurstView && zoom == 1 ? "Pinch in to go back to the stack" : nil)
+        guard swipes || burst != nil else { return nil }
+        return AnyView(VStack(spacing: 8) {
+            if swipes { SwipeHint(offersPhotos: session.offersPhotos) }
+            if let burst { HintCapsule { Label(burst, systemImage: "hand.pinch") } }
+        })
+    }
+    #endif
 
     /// Double-tapping, or Z, zooms in to 2.5× or back out.
     private func toggleZoom(to scale: CGFloat? = nil) {
@@ -803,16 +851,26 @@ private struct SwipeHint: View {
     let offersPhotos: Bool
 
     var body: some View {
-        HStack(spacing: 14) {
-            Label(offersPhotos ? "Swipe up to keep, leaning right for Photos too" : "Swipe up to keep", systemImage: "arrow.up")
-            Label("Down to reject", systemImage: "arrow.down")
+        HintCapsule {
+            HStack(spacing: 14) {
+                Label(offersPhotos ? "Swipe up to keep, leaning right for Photos too" : "Swipe up to keep", systemImage: "arrow.up")
+                Label("Down to reject", systemImage: "arrow.down")
+            }
         }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(.white.opacity(0.9))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .background(.white.opacity(0.12), in: Capsule())
-        .accessibilityHidden(true)
+    }
+}
+
+private struct HintCapsule<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white.opacity(0.9))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(.white.opacity(0.12), in: Capsule())
+            .accessibilityHidden(true)
     }
 }
 

@@ -49,7 +49,7 @@ struct TilePhotosButton: View {
     }
 }
 
-/// The ✕ in a tile's corner: one tap rejects the shot, and the same spot keeps it again.
+/// The ✕ in a tile's corner, red while the shot is rejected: one tap rejects it, and another keeps it again.
 struct TileRejectButton: View {
     let isRejected: Bool
     let action: () -> Void
@@ -62,7 +62,7 @@ struct TileRejectButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isRejected ? "arrow.uturn.backward" : "xmark")
+            Image(systemName: "xmark")
                 .font(.system(size: Self.size * 0.42, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: Self.size, height: Self.size)
