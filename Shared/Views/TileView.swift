@@ -29,6 +29,9 @@ struct TileView: View {
     var toggleSpread: (() -> Void)? = nil
 
     @State private var hovering = false
+    /// Set when the shot under the pointer is rejected, so the reject shows until the pointer
+    /// leaves rather than being lifted away the moment it's made.
+    @State private var liftHeld = false
 
     private let cornerRadius: CGFloat = 7
 
@@ -133,7 +136,7 @@ struct TileView: View {
 
     /// The shot under the pointer is shown in its true colour even when rejected, so it can be
     /// judged against its neighbours. The cursor's stays shaded, so moving onto a reject still shows it.
-    private var isLifted: Bool { hovering }
+    private var isLifted: Bool { hovering && !liftHeld }
 
     var body: some View {
         if stack != nil {
@@ -252,7 +255,13 @@ struct TileView: View {
             .accessibilityIdentifier(item.stem)
             // As an image too, so VoiceOver can describe it.
             .accessibilityAddTraits([.isButton, .isImage])
-            .onHover { hovering = $0 }
+            .onHover { inside in
+                hovering = inside
+                if !inside { liftHeld = false }
+            }
+            .onChange(of: bucket) { _, bucket in
+                liftHeld = hovering && bucket == .rejected
+            }
             .animation(.easeOut(duration: 0.15), value: bucket)
             .animation(.easeOut(duration: 0.15), value: isLifted)
     }
