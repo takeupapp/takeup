@@ -793,9 +793,12 @@ private struct FilmstripThumb: View {
             }
             .overlay(alignment: .topTrailing) {
                 if isForPhotos {
-                    PhotosGlyph(isOn: true, size: 12)
-                        .shadow(color: .black.opacity(0.4), radius: 1.5)
-                        .padding(4)
+                    // As on a tile's Photos button when on.
+                    PhotosGlyph(isOn: true, size: 11)
+                        .frame(width: 20, height: 20)
+                        .background(.white, in: Circle())
+                        .shadow(color: .black.opacity(0.3), radius: 1.5)
+                        .padding(3)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -856,16 +859,25 @@ private struct SwipeWash: View {
     let intent: SwipeIntent?
 
     var body: some View {
-        let rejecting = intent?.route == .nowhere
-        let progress = intent?.progress ?? 0
-        // It rises from the edge the swipe heads for, reaching halfway up as the swipe completes.
-        let reach = 0.15 + 0.35 * progress
-        LinearGradient(colors: [(rejecting ? Color.tomato : Color.lake).opacity(0.55), .clear],
-                       startPoint: rejecting ? .bottom : .top,
-                       endPoint: UnitPoint(x: 0.5, y: rejecting ? 1 - reach : reach))
-            .opacity(intent == nil ? 0 : 0.4 + 0.6 * progress)
-            .animation(.easeOut(duration: 0.12), value: intent)
-            .accessibilityHidden(true)
+        // One wash for each edge, so only how far each reaches changes, never where it starts.
+        ZStack {
+            wash(.tomato, from: .bottom, progress: progress { $0 == .nowhere })
+            wash(.lake, from: .top, progress: progress { $0 != .nowhere })
+        }
+        .animation(.easeOut(duration: 0.12), value: intent)
+        .accessibilityHidden(true)
+    }
+
+    private func progress(_ matches: (CardSession.Route) -> Bool) -> Double? {
+        intent.flatMap { matches($0.route) ? $0.progress : nil }
+    }
+
+    /// Rises from the edge the swipe heads for, reaching halfway across as the swipe completes.
+    private func wash(_ colour: Color, from edge: UnitPoint, progress: Double?) -> some View {
+        let reach = 0.15 + 0.35 * (progress ?? 0)
+        return LinearGradient(colors: [colour.opacity(0.55), .clear], startPoint: edge,
+                              endPoint: UnitPoint(x: 0.5, y: edge == .bottom ? 1 - reach : reach))
+            .opacity(progress.map { 0.4 + 0.6 * $0 } ?? 0)
     }
 }
 
