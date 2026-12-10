@@ -106,42 +106,45 @@ struct FullScreenView: View {
                 SwipeWash(intent: swipeIntent)
                     .allowsHitTesting(false)
 
-                FullScreenImage(session: session, item: shown, rounded: !presented)
-                    .frame(width: frame.width, height: frame.height)
-                    .scaleEffect(isBurstView ? zoom : 1)
-                    .offset(isBurstView ? pan : .zero)
-                    .frame(width: frame.width, height: frame.height)
-                    .clipped()
-                    // Going into a burst comes forward and back out recedes, so the change of level
-                    // reads as one, though the photo on screen may be the same.
-                    .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { content, progress in
-                        let depth = reduceMotion ? 0 : 0.08 * (1 - progress)
-                        content
-                            .scaleEffect(isBurstView ? 1 - depth : 1 + depth)
-                            .opacity(0.35 + 0.65 * progress)
-                    } keyframes: { _ in
-                        MoveKeyframe(0)
-                        SpringKeyframe(1, duration: 0.35, spring: .snappy)
-                    }
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(stack != nil ? TapGesture().onEnded { openBurst(byGesture: true) } : nil)
-                    .overlay {
-                        // Rejected shots keep their true colour so the decision can be judged
-                        // fairly; the outline marks them instead.
-                        if shownBucket == .rejected {
-                            RoundedRectangle(cornerRadius: presented ? 3 : 7)
-                                .stroke(.red, lineWidth: 3)
-                                .padding(presented ? -6 : 0)
+                // Going into a burst comes forward and back out recedes, so the change of level
+                // reads as one. The stack keeps the animation outside the shot's identity, which
+                // changes too when a burst opens on a frame other than its top one.
+                ZStack {
+                    FullScreenImage(session: session, item: shown, rounded: !presented)
+                        .frame(width: frame.width, height: frame.height)
+                        .scaleEffect(isBurstView ? zoom : 1)
+                        .offset(isBurstView ? pan : .zero)
+                        .frame(width: frame.width, height: frame.height)
+                        .clipped()
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(stack != nil ? TapGesture().onEnded { openBurst(byGesture: true) } : nil)
+                        .overlay {
+                            // Rejected shots keep their true colour so the decision can be judged
+                            // fairly; the outline marks them instead.
+                            if shownBucket == .rejected {
+                                RoundedRectangle(cornerRadius: presented ? 3 : 7)
+                                    .stroke(.red, lineWidth: 3)
+                                    .padding(presented ? -6 : 0)
+                            }
                         }
-                    }
-                    .animation(.easeOut(duration: 0.2), value: shownBucket)
-                    // With no tile to shrink into, it sinks back slightly as it fades.
-                    .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * pullProgress) * (1 - 0.06 * (swipeIntent?.progress ?? 0)))
-                    .position(x: frame.midX, y: frame.midY)
-                    .offset(route == nil ? pull : CGSize(width: pull.width * 0.5, height: pull.height * 0.7))
-                    .opacity(presented || source != nil ? 1 : 0)
-                    .id(item.id)
-                    .transition(.identity)
+                        .animation(.easeOut(duration: 0.2), value: shownBucket)
+                        // With no tile to shrink into, it sinks back slightly as it fades.
+                        .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * pullProgress) * (1 - 0.06 * (swipeIntent?.progress ?? 0)))
+                        .position(x: frame.midX, y: frame.midY)
+                        .offset(route == nil ? pull : CGSize(width: pull.width * 0.5, height: pull.height * 0.7))
+                        .opacity(presented || source != nil ? 1 : 0)
+                        .id(item.id)
+                        .transition(.identity)
+                }
+                .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { content, progress in
+                    let depth = reduceMotion ? 0 : 0.08 * (1 - progress)
+                    content
+                        .scaleEffect(isBurstView ? 1 - depth : 1 + depth, anchor: UnitPoint(x: frame.midX / geometry.size.width, y: frame.midY / geometry.size.height))
+                        .opacity(0.35 + 0.65 * progress)
+                } keyframes: { _ in
+                    MoveKeyframe(0)
+                    SpringKeyframe(1, duration: 0.35, spring: .snappy)
+                }
 
                 #if os(iOS)
                 if presented, swipeIntent == nil, let hint = touchHint {
@@ -716,6 +719,9 @@ private struct Filmstrip: View {
                 let animated = old != new && session.lastStepAnimated
                 withAnimation(animated ? Motion.unlessReduced(.snappy(duration: 0.25)) : nil) { position.scrollTo(x: centres[new]) }
             }
+            // A new strip for each level, scrolled to the shot from the start: the shot's place can
+            // be the same in both lists, so nothing above would see it change.
+            .id(session.openBurst)
         }
         .frame(height: Self.height)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { session.layout.filmstrip = $0 }
