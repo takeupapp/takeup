@@ -92,7 +92,8 @@ struct FullScreenView: View {
             let presented = session.fullScreenPresented
             // With Reduce Motion it only fades.
             let source = session.fullScreenClosesInPlace || reduceMotion ? nil : sourceFrame(in: container)
-            let target = fittedFrame(in: geometry.size, below: topInset, aspect: shown.aspectRatio)
+            // A stack sits a little lower, to show the frames under it.
+            let target = fittedFrame(in: geometry.size, below: topInset + (stack == nil ? 0 : FullScreenStackEdges.height), aspect: shown.aspectRatio)
             let frame = presented ? target : (source ?? target)
 
             ZStack(alignment: .bottom) {
@@ -128,6 +129,12 @@ struct FullScreenView: View {
                             }
                         }
                         .animation(.easeOut(duration: 0.2), value: shownBucket)
+                        .background(alignment: .top) {
+                            if stack != nil, presented {
+                                FullScreenStackEdges()
+                                    .transition(.opacity)
+                            }
+                        }
                         // With no tile to shrink into, it sinks back slightly as it fades.
                         .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * pullProgress) * (1 - 0.06 * (swipeIntent?.progress ?? 0)))
                         .position(x: frame.midX, y: frame.midY)
@@ -822,6 +829,29 @@ private struct SwipeIntent: Equatable {
 }
 
 /// Tints the screen from the edge the swipe heads for: the destination's colour above, a reject's below.
+/// The edges of the frames under a stack's top one, peeking out above it as in the grid, so
+/// the photo reads as a pile to go into.
+private struct FullScreenStackEdges: View {
+    private static let edge: CGFloat = 7
+    static let height = edge * 2 + 4
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5)
+                .fill(.white.opacity(0.3))
+                .padding(.horizontal, 32)
+                .offset(y: -Self.edge * 2)
+            UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5)
+                .fill(.white.opacity(0.5))
+                .padding(.horizontal, 16)
+                .offset(y: -Self.edge)
+        }
+        .frame(height: 24)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct SwipeWash: View {
     let intent: SwipeIntent?
 
