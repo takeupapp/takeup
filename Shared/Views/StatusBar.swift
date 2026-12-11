@@ -89,9 +89,18 @@ struct StatusBar: View {
         }
         .font(.detail)
         .lineLimit(1)
+        #if os(iOS)
+        // Floating over the grid in glass, as the iPhone's does over its tab bar.
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .glassEffect(in: .capsule)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        #else
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(.bar)
+        #endif
     }
 
     /// Gives way to the rest where there isn't room for it.
@@ -111,14 +120,10 @@ struct StatusBar: View {
             if session.isPicking, session.past == nil {
                 Text("Tap shots to select them, then choose where they go")
                 Text("Tap shots to select them")
-            } else if session.past == nil {
-                Text(session.offersPhotos
-                     ? "Tap a shot to view it · Tap ✕ to reject it, or Photos to add it there too"
-                     : "Tap a shot to view it · Tap ✕ to reject it")
-                Text("Tap to view · ✕ to reject")
-            } else {
+            } else if session.past != nil {
                 Text("Select rejects to upload them")
             }
+            // Otherwise `GridTip` says how to cull, until it's been done.
             #endif
             Color.clear.frame(width: 0, height: 0)
         }

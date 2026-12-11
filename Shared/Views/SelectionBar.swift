@@ -103,10 +103,8 @@ private struct SelectionBar: View {
             .disabled(cullable.isEmpty)
         }
         .padding(8)
-        .background(.black.opacity(0.78), in: Capsule())
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay { Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1) }
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+        // Tinted dark, so its white words read over any photo.
+        .glassEffect(.regular.tint(.black.opacity(0.55)), in: .capsule)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Send \(picked.count) selected")
     }
@@ -134,9 +132,7 @@ private struct AppliedNote: View {
         .padding(.leading, 18)
         .padding(.trailing, 8)
         .padding(.vertical, 8)
-        .background(.black.opacity(0.8), in: Capsule())
-        .background(.ultraThinMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+        .glassEffect(.regular.tint(.black.opacity(0.55)), in: .capsule)
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: "Undo", undo)
         .onAppear { Announcer.say(message, .important) }

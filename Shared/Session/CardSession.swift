@@ -167,6 +167,7 @@ final class CardSession {
     private(set) var fullScreenPresented = false
     /// How the full-screen image shrinks back into its tile: without a bounce, which would carry
     /// it past the tile it's settling into.
+    static let closingTime = Duration.milliseconds(300)
     static let closing = Animation.smooth(duration: 0.3)
     /// Bumped whenever shots are rejected or selected, which moves the cursor VoiceOver follows.
     private(set) var sortingChanges = 0
@@ -1455,10 +1456,15 @@ final class CardSession {
             let onScreen = focusedID.flatMap { layout.tiles[$0] }.map { layout.viewport.intersects($0) } ?? false
             scrollRequest += 1
             let close = { [self] in
+                let closing = fullScreenID
                 withAnimation(Self.closing) {
                     fullScreenPresented = false
-                } completion: { [self] in
-                    if !fullScreenPresented { fullScreenID = nil }
+                }
+                // Timed rather than in the animation's completion, which on the iPhone's square
+                // grid didn't arrive until the window closed.
+                Task { [self] in
+                    try? await Task.sleep(for: Self.closingTime)
+                    if !fullScreenPresented, fullScreenID == closing { fullScreenID = nil }
                 }
             }
             if onScreen {

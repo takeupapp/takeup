@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import TipKit
+#endif
 
 /// What a tile's buttons do.
 enum TileAction {
@@ -61,7 +64,12 @@ struct TileRejectButton: View {
     #endif
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            action()
+            #if os(iOS)
+            GridTip().invalidate(reason: .actionPerformed)
+            #endif
+        } label: {
             Image(systemName: "xmark")
                 .font(.system(size: Self.size * 0.42, weight: .bold))
                 .foregroundStyle(.white)

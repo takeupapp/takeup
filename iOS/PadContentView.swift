@@ -161,6 +161,8 @@ struct PadContentView: View {
                             }
                         }
                         .navigationBarTitleDisplayMode(.inline)
+                        // As in Photos, Select's bar takes the tab bar's place.
+                        .toolbar(session.isPicking ? .hidden : .automatic, for: .tabBar)
                 }
             }
             Tab("Imports", systemImage: "arrow.up.circle", value: PhoneTab.imports) {
@@ -171,11 +173,11 @@ struct PadContentView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory {
+        .modifier(BottomAccessory(isEnabled: !session.isPicking) {
             StatusBar(session: session, library: model.library, importer: model.importer, isCompact: true) {
                 phoneTab = .imports
             }
-        }
+        })
     }
 
     private var workspace: some View {
@@ -481,6 +483,21 @@ private struct NoCardView: View {
             ForEach(testCards, id: \.self) { card in
                 Button("Open \(card.lastPathComponent)") { open(card) }
             }
+        }
+    }
+}
+
+/// The tab bar's accessory, left out while it would sit under Select's bar. iOS 26.0 can only
+/// show it always.
+private struct BottomAccessory<Accessory: View>: ViewModifier {
+    let isEnabled: Bool
+    @ViewBuilder let accessory: Accessory
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isEnabled) { accessory }
+        } else {
+            content.tabViewBottomAccessory { accessory }
         }
     }
 }

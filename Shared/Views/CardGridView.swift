@@ -1,5 +1,8 @@
 import OSLog
 import SwiftUI
+#if os(iOS)
+import TipKit
+#endif
 
 /// The open tab's shots in one grid, which culling never reorders: a reject is marked where it is.
 struct CardGridView: View {
@@ -63,6 +66,12 @@ struct CardGridView: View {
                         }
                         // As tall as with the button, so it coming and going moves no row.
                         .frame(minHeight: 32)
+                        #if os(iOS)
+                        if session.past == nil, session.tab != .onNAS, !session.isPicking, !session.displayOrder.isEmpty {
+                            TipView(GridTip(offersPhotos: session.offersPhotos))
+                                .tipBackground(Color.surface)
+                        }
+                        #endif
                         grid
                     }
                     .padding(.horizontal, Self.inset)

@@ -84,6 +84,12 @@ struct FullScreenView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     #if os(macOS)
     @State private var trackpad = TrackpadSwipeMonitor()
+    private let isShort = false
+    #else
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// An iPhone on its side, where the buttons move up beside the close button so the photo
+    /// keeps the height they took under the filmstrip.
+    private var isShort: Bool { verticalSizeClass == .compact }
     #endif
 
     var body: some View {
@@ -156,7 +162,8 @@ struct FullScreenView: View {
                 #if os(iOS)
                 if presented, swipeIntent == nil, let hint = touchHint {
                     hint
-                        .padding(.top, topInset + 14)
+                        // Below the close button where it would reach it.
+                        .padding(.top, topInset + (Device.isPhone ? 64 : 14))
                         .frame(maxHeight: .infinity, alignment: .top)
                         .allowsHitTesting(false)
                         .transition(.opacity)
@@ -188,11 +195,21 @@ struct FullScreenView: View {
                             MoveKeyframe(0)
                             LinearKeyframe(1, duration: 0.3)
                         }
-                    hud
+                    if isShort { Color.clear.frame(height: 6) } else { hud }
                 }
                 .padding(.top, 10)
                 .environment(\.colorScheme, .dark)
                 .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
+
+                if isShort {
+                    culledHUD
+                        .padding(.top, topInset + 12)
+                        .padding(.leading, 74)
+                        .padding(.trailing, 14)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .environment(\.colorScheme, .dark)
+                        .opacity(presented && swipeIntent == nil ? 1 - min(pullProgress * 4, 1) : 0)
+                }
 
                 closeButton
                     .padding(.top, topInset + 12)
@@ -389,6 +406,7 @@ struct FullScreenView: View {
     private func fittedFrame(in size: CGSize, below top: CGFloat, aspect: Double) -> CGRect {
         var insets = Self.insets
         insets.top += top
+        if isShort { insets.bottom = Filmstrip.height + 22 }
         let available = CGRect(origin: .zero, size: size).inset(by: insets)
         let aspect = CGFloat(aspect)
         var fitted = available
