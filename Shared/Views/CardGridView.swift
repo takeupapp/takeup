@@ -276,7 +276,7 @@ extension CardSession {
             ? "\(past.hiddenShots) not shown, as \(past.hiddenShots == 1 ? "it isn't" : "they aren't") \(past.located) right now"
             : "Connect \(destination.phrase) to see \(past.hiddenShots == 1 ? "it" : "them")"
         #else
-        return "\(past.located.capitalizedFirst) · \(past.hiddenShots) not shown, as this iPad's copies are gone"
+        return "\(past.located.capitalizedFirst) · \(past.hiddenShots) not shown, as this \(Device.name)'s copies are gone"
         #endif
     }
 

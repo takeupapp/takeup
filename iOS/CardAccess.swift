@@ -49,7 +49,7 @@ final class CardAccess {
                 "“\(name)” is a test card, so it can't be imported for real. Turn on Test Mode in Settings to use it."
             #endif
             case .unreadable:
-                "iPadOS can't read what's on it right now. Unplug the card reader, plug it back in, and choose the card again."
+                "\(Device.system) can't read what's on it right now. Unplug the card reader, plug it back in, and choose the card again."
             }
         }
     }

@@ -153,10 +153,13 @@ nonisolated extension FolderPlace {
         switch storage {
         case .cloud:
             "Takeup copies into the folder \(service?.uploader ?? "its app") keeps on this \(Device.name), and checks that copy. Sending it on is up to \(service?.uploader ?? "that app"), and Takeup can't tell when that's done."
-        case .device where Device.name == "iPad":
-            "Takeup's copies stay on this iPad. If another app syncs this folder, Takeup can't tell when its copies have been sent."
+        #if os(iOS)
+        case .device:
+            "Takeup's copies stay on this \(Device.name). If another app syncs this folder, Takeup can't tell when its copies have been sent."
+        #else
         case .device:
             "This folder is on the Mac itself, so shots erased from a card would only be on this Mac."
+        #endif
         case .drive:
             "Takeup uploads whenever this drive is plugged in, and waits for it when it isn't."
         case .network: nil

@@ -119,6 +119,10 @@ targets:
         LSApplicationCategoryType: public.app-category.photography
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
+        UISupportedInterfaceOrientations~iphone:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
@@ -141,7 +145,7 @@ targets:
         PRODUCT_NAME: Takeup
         # The same module name as the Mac app, so both run the one set of unit tests.
         PRODUCT_MODULE_NAME: Takeup
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_ENTITLEMENTS: iOS/Takeup.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -158,7 +162,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.keeganjones.TakeupPadUITests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
   TakeupTests:
     type: bundle.unit-test
     platform: macOS
@@ -182,7 +186,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.keeganjones.TakeupPadTests
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Takeup.app/Takeup
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
 schemes:
   Takeup:
     build:
