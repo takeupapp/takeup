@@ -180,7 +180,9 @@ final class CardSession {
     var gridWidth: CGFloat = 900
 
     static let rowHeight: CGFloat = 250
-    static let spacing: CGFloat = 20
+    /// The iPhone's tiles are square, about this wide, so three fit across in portrait.
+    static let squareSide: CGFloat = 120
+    static let spacing: CGFloat = Device.isPhone ? 6 : 20
     @ObservationIgnored let layout = LayoutTracker()
     @ObservationIgnored private var prefetch: Task<Void, Never>?
     @ObservationIgnored private var lookAhead: Task<Void, Never>?
@@ -614,7 +616,9 @@ final class CardSession {
         let shown = displayOrder
         let width = gridWidth
         if let rowsCache, rowsCache.revision == sortingRevision, rowsCache.width == width { return rowsCache.rows }
-        let rows = JustifiedLayout(items: shown, width: width, rowHeight: Self.rowHeight, spacing: Self.spacing)
+        let rows = Device.isPhone
+            ? JustifiedLayout(squares: shown, width: width, side: Self.squareSide, spacing: Self.spacing)
+            : JustifiedLayout(items: shown, width: width, rowHeight: Self.rowHeight, spacing: Self.spacing)
         rowsCache = (sortingRevision, width, rows)
         return rows
     }

@@ -1,12 +1,63 @@
 import SwiftUI
 
+/// Along the bottom of the window: the destination, the import, the card and a hint. On the
+/// iPhone, `isCompact` gives the one line that matters most, over the tab bar.
 struct StatusBar: View {
     let session: CardSession
     let library: NASIndex
     let importer: Importer
+    var isCompact = false
+    /// Shows imports, where they're a tab rather than a panel.
+    var showImports: (() -> Void)?
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
 
     var body: some View {
+        if isCompact { compactBar } else { fullBar }
+    }
+
+    private var compactBar: some View {
+        Button { showImports?() } label: {
+            HStack(spacing: 10) {
+                mostPressing
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if case .uploading = importer.activity {
+                    ProgressView(value: importer.uploadProgress)
+                        .frame(width: 70)
+                } else if case .copying = CopyAhead.shared.state, importer.activity == .idle {
+                    ProgressView(value: CopyAhead.shared.progress)
+                        .frame(width: 70)
+                }
+            }
+            .font(.footnote.weight(.medium))
+            .lineLimit(1)
+            .padding(.horizontal, 16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows imports")
+    }
+
+    /// An import under way, then what to do with the card, then copying ahead, then the destination.
+    @ViewBuilder
+    private var mostPressing: some View {
+        if importer.activity != .idle {
+            uploadLabel
+        } else if let card = session.card, session.past == nil, saysSomething(about: card) {
+            cardStatus(card)
+        } else if session.source != nil, session.past == nil, [.copying, .outOfRoom].contains(CopyAhead.shared.state) {
+            copyAheadStatus
+        } else {
+            nasStatus
+        }
+    }
+
+    private func saysSomething(about card: URL) -> Bool {
+        importer.erasesWhenUploaded(card)
+            || importer.pendingJobs.contains { $0.readsCard?.isSameCard(as: card) == true }
+            || (importer.step == .idle && importer.doneCard.map { !$0.isEjected && $0.card.isSameCard(as: card) } == true)
+    }
+
+    private var fullBar: some View {
         HStack(spacing: 14) {
             #if TEST_MODE
             if Sandbox.isTestMode {

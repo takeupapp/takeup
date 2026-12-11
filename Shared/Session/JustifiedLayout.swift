@@ -59,8 +59,26 @@ nonisolated struct JustifiedLayout: Sendable {
         // The last, partly filled row keeps the target height rather than stretching.
         if !pending.isEmpty { place(pending, height: rowHeight) }
 
+        self.init(rows: rows, height: max(y - spacing, 0))
+    }
+
+    /// Square tiles, as many to a row as fit at about `side` points, as in Photos: on a phone,
+    /// a justified row can leave a shot too narrow for the buttons in its corners.
+    init(squares items: [MediaItem], width: CGFloat, side: CGFloat, spacing: CGFloat) {
+        let columns = max(Int((width + spacing) / (side + spacing)), 3)
+        let fitted = (width - spacing * CGFloat(columns - 1)) / CGFloat(columns)
+        let rows = stride(from: 0, to: items.count, by: columns).enumerated().map { index, start in
+            let row = Array(items[start..<min(start + columns, items.count)])
+            let y = CGFloat(index) * (fitted + spacing)
+            let frames = row.indices.map { CGRect(x: CGFloat($0) * (fitted + spacing), y: y, width: fitted, height: fitted) }
+            return Row(index: index, items: row, frames: frames)
+        }
+        self.init(rows: rows, height: rows.last?.frames.first.map(\.maxY) ?? 0)
+    }
+
+    private init(rows: [Row], height: CGFloat) {
         self.rows = rows
-        self.height = max(y - spacing, 0)
+        self.height = height
         var positions: [MediaItem.ID: (row: Int, column: Int)] = [:]
         for row in rows {
             for (column, item) in row.items.enumerated() where positions[item.id] == nil {

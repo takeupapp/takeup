@@ -7,7 +7,7 @@ struct CardGridView: View {
 
     fileprivate static let rejectedHint = "Kept \(RejectedBin.keepDays) days in the \(Device.name)'s Rejected bin"
     /// How far the grid's rows sit from its sides and bottom.
-    nonisolated static let inset: CGFloat = 26
+    nonisolated static let inset: CGFloat = Device.isPhone ? 12 : 26
 
     /// Read by the tiles through the session; here so turning it on or off in Settings redraws them.
     @AppStorage(PhotosOption.key) private var addsToPhotos = false

@@ -1,9 +1,13 @@
 import GameController
 import SwiftUI
 
-/// The iPad's window: the Mac's grid and tabs with a touch toolbar. A card is picked from
-/// the Files folder picker, as iPadOS doesn't tell apps when one is inserted.
+/// The iPad's and iPhone's window: the Mac's grid and tabs with a touch toolbar. A card is picked
+/// from the Files folder picker, as iOS doesn't tell apps when one is inserted. The iPad keeps
+/// Imports in a panel beside the grid; the iPhone has no room for one, so Imports and Settings
+/// are tabs, with the status bar's news above them.
 struct PadContentView: View {
+    enum PhoneTab: Hashable { case card, imports, settings }
+
     let model: AppModel
     let access: CardAccess
 
@@ -19,6 +23,7 @@ struct PadContentView: View {
     @State private var arrowRepeat: Task<Void, Never>?
     @State private var statusBarHeight: CGFloat = 0
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
+    @State private var phoneTab = PhoneTab.card
 
     private var session: CardSession { model.session }
 
@@ -32,38 +37,8 @@ struct PadContentView: View {
 
     var body: some View {
         ZStack {
-            NavigationStack {
-                CardWorkspace(session: session) {
-                    if let visit = SampleShots.visit {
-                        NoSampleCardView { open(visit.card) }
-                    } else {
-                        NoCardView(destination: model.destinations.needsSetup ? nil : model.destinations.current,
-                                   chooseCard: { choosingCard = true }, setUp: { model.setupPutOff = false },
-                                   testCards: testCards, open: open)
-                    }
-                }
-                .background(Color.paper)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    StatusBar(session: session, library: model.library, importer: model.importer)
-                }
-                .toolbar { toolbar }
-                .navigationBarTitleDisplayMode(.inline)
-            }
-            // Outside the grid's navigation stack, so the panel is a column of its own with its own
-            // bar, and the grid's buttons stay over the grid.
-            .inspector(isPresented: importsShown) {
-                NavigationStack {
-                    ImportsPanel(importer: model.importer, openJob: session.past?.job) { model.openPast($0) }
-                        .background(Color.paper)
-                        .navigationTitle("Imports")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .primaryAction) { ImportsToggle() }
-                        }
-                }
-                .inspectorColumnWidth(min: 260, ideal: 320, max: 420)
-            }
-            // Over the whole window, Imports panel included, as on the Mac.
+            if Device.isPhone { phoneTabs } else { padLayout }
+            // Over the whole window, Imports panel or tab bar included, as on the Mac.
             if let item = session.item(session.fullScreenID) {
                 FullScreenView(session: session, item: item, bucket: session.bucket(of: item), alreadyOnNAS: session.filesOnNAS(item), topInset: statusBarHeight)
                     .ignoresSafeArea()
@@ -99,8 +74,14 @@ struct PadContentView: View {
         .fileDialogDefaultDirectory(access.pickerStart)
         .importFlow(model)
         .cardReportAlert(cardReport)
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: Device.isPhone ? .constant(false) : $showingSettings) {
             SettingsView(model: model)
+        }
+        // ⌘, with a keyboard: the iPhone has Settings as a tab rather than a sheet.
+        .onChange(of: showingSettings) { _, showing in
+            guard Device.isPhone, showing else { return }
+            phoneTab = .settings
+            showingSettings = false
         }
         .sheet(isPresented: Binding(get: { showingSetup }, set: { if !$0 { model.setupPutOff = true } })) {
             OnboardingView(destinations: model.destinations, sync: model.sync) { model.setupPutOff = true }
@@ -143,35 +124,160 @@ struct PadContentView: View {
         }
     }
 
+    private var padLayout: some View {
+        NavigationStack {
+            workspace
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    StatusBar(session: session, library: model.library, importer: model.importer)
+                }
+                .toolbar { toolbar }
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        // Outside the grid's navigation stack, so the panel is a column of its own with its own
+        // bar, and the grid's buttons stay over the grid.
+        .inspector(isPresented: importsShown) {
+            NavigationStack {
+                importsPanel
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) { ImportsToggle() }
+                    }
+            }
+            .inspectorColumnWidth(min: 260, ideal: 320, max: 420)
+        }
+    }
+
+    private var phoneTabs: some View {
+        TabView(selection: $phoneTab) {
+            Tab("Card", systemImage: "sdcard", value: PhoneTab.card) {
+                NavigationStack {
+                    workspace
+                        .toolbar { phoneToolbar }
+                        .navigationTitle(session.source == nil ? "" : session.title(of: session.tab))
+                        .navigationSubtitle(phoneSubtitle)
+                        .toolbarTitleMenu {
+                            if session.source != nil {
+                                TabChoices(session: session)
+                                SortMenu()
+                            }
+                        }
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+            }
+            Tab("Imports", systemImage: "arrow.up.circle", value: PhoneTab.imports) {
+                NavigationStack { importsPanel }
+            }
+            Tab("Settings", systemImage: "gear", value: PhoneTab.settings) {
+                SettingsView(model: model, isTab: true)
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory {
+            StatusBar(session: session, library: model.library, importer: model.importer, isCompact: true) {
+                phoneTab = .imports
+            }
+        }
+    }
+
+    private var workspace: some View {
+        CardWorkspace(session: session) {
+            if let visit = SampleShots.visit {
+                NoSampleCardView { open(visit.card) }
+            } else {
+                NoCardView(destination: model.destinations.needsSetup ? nil : model.destinations.current,
+                           chooseCard: { choosingCard = true }, setUp: { model.setupPutOff = false },
+                           testCards: testCards, open: open)
+            }
+        }
+        .background(Color.paper)
+    }
+
+    private var importsPanel: some View {
+        ImportsPanel(importer: model.importer, openJob: session.past?.job) {
+            model.openPast($0)
+            phoneTab = .card
+        }
+        .background(Color.paper)
+        .navigationTitle("Imports")
+        .navigationBarTitleDisplayMode(Device.isPhone ? .large : .inline)
+    }
+
+    /// The card's name and how many shots the tab shows, under the tab's name.
+    private var phoneSubtitle: String {
+        guard let name = session.shownName, session.source != nil else { return "" }
+        return "\(name) · \(session.count(of: session.tab))"
+    }
+
+    /// The iPad's toolbar, less what moved: the tabs are the title's menu, the card's name is under
+    /// the title, and Imports and Settings are tabs.
+    @ToolbarContentBuilder
+    private var phoneToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarLeading) {
+            cardMenu(named: false)
+            if session.source != nil, session.past == nil {
+                // Holding Undo offers Redo, which the iPad has in its More menu.
+                Menu {
+                    Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
+                        .disabled(!session.canRedo)
+                } label: {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                } primaryAction: {
+                    session.undo()
+                }
+                .disabled(!session.canUndo && !session.canRedo)
+                .help(session.undoTitle)
+            }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if session.source != nil, !session.isScanning {
+                if session.isPicking {
+                    pickingButtons
+                } else {
+                    // An icon, as the bar hasn't room for its name beside Import's.
+                    if session.tab != .onNAS {
+                        Button("Select", systemImage: "checkmark.circle") {
+                            session.clearHighlight()
+                            session.isPicking = true
+                        }
+                    }
+                    if session.past == nil { ImportButton(model: model) }
+                }
+            }
+        }
+    }
+
+    private func cardMenu(named: Bool) -> some View {
+        Menu {
+            if let visit = SampleShots.visit {
+                Button("Open Sample Card", systemImage: "sdcard") { open(visit.card) }
+            } else {
+                Button("Open Card", systemImage: "sdcard") { choosingCard = true }
+            }
+            ForEach(testCards, id: \.self) { card in
+                Button("Open \(card.lastPathComponent)", systemImage: "testtube.2") { open(card) }
+            }
+            if let card = session.card {
+                Section { CardReportButtons(card: card, copier: cardReport) }
+                Button("Close Card", systemImage: "xmark") {
+                    if let card = access.card { model.importer.cardClosed(card) }
+                    session.close()
+                    access.close()
+                }
+            }
+        } label: {
+            // Spelled out: a toolbar shows a `Label` as its icon alone.
+            HStack(spacing: 6) {
+                Image(systemName: session.past == nil ? "sdcard" : "clock.arrow.circlepath")
+                    .accessibilityHidden(true)
+                if named { Text(session.shownName ?? "No Card") }
+            }
+        }
+        .accessibilityLabel(session.shownName.map { "\(session.past == nil ? "Card" : "Import from"), \($0)" } ?? "No Card")
+    }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Menu {
-                if let visit = SampleShots.visit {
-                    Button("Open Sample Card", systemImage: "sdcard") { open(visit.card) }
-                } else {
-                    Button("Open Card", systemImage: "sdcard") { choosingCard = true }
-                }
-                ForEach(testCards, id: \.self) { card in
-                    Button("Open \(card.lastPathComponent)", systemImage: "testtube.2") { open(card) }
-                }
-                if let card = session.card {
-                    Section { CardReportButtons(card: card, copier: cardReport) }
-                    Button("Close Card", systemImage: "xmark") {
-                        if let card = access.card { model.importer.cardClosed(card) }
-                        session.close()
-                        access.close()
-                    }
-                }
-            } label: {
-                // Spelled out: a toolbar shows a `Label` as its icon alone.
-                HStack(spacing: 6) {
-                    Image(systemName: session.past == nil ? "sdcard" : "clock.arrow.circlepath")
-                        .accessibilityHidden(true)
-                    Text(session.shownName ?? "No Card")
-                }
-            }
-            .accessibilityLabel(session.shownName.map { "\(session.past == nil ? "Card" : "Import from"), \($0)" } ?? "No Card")
+            cardMenu(named: true)
         }
         ToolbarItem(placement: .principal) {
             if session.source != nil { TabPicker(session: session) }

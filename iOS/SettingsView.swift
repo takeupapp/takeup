@@ -2,9 +2,10 @@ import SwiftUI
 
 /// Settings as the iPad's own Settings app lays them out: a summary row per area, each opening a
 /// page with what the Mac shows in that area's pane. Each page applies its own changes, so the
-/// sheet only needs Done.
+/// sheet only needs Done. On the iPhone they're a tab, with nothing to dismiss.
 struct SettingsView: View {
     let model: AppModel
+    var isTab = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
@@ -29,10 +30,12 @@ struct SettingsView: View {
                         .padding(.top, 8)
                 }
                 .navigationTitle("Settings")
-                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(isTab ? .large : .inline)
                 .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                    if !isTab {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { dismiss() }
+                        }
                     }
                 }
         }

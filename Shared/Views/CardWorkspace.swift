@@ -69,10 +69,10 @@ struct TabPicker: View {
 
     var body: some View {
         #if os(macOS)
-        tabs.pickerStyle(.segmented).fixedSize()
+        TabChoices(session: session).pickerStyle(.segmented).fixedSize()
         #else
         ViewThatFits(in: .horizontal) {
-            tabs.pickerStyle(.segmented).fixedSize()
+            TabChoices(session: session).pickerStyle(.segmented).fixedSize()
             menu
         }
         #endif
@@ -83,7 +83,7 @@ struct TabPicker: View {
     /// the segmented control it stands in for, showing the tab it's on.
     private var menu: some View {
         Menu {
-            tabs.pickerStyle(.inline)
+            TabChoices(session: session).pickerStyle(.inline)
         } label: {
             HStack(spacing: 6) {
                 Text("\(session.title(of: session.tab)) \(session.count(of: session.tab))")
@@ -105,8 +105,13 @@ struct TabPicker: View {
         .accessibilityValue(session.spokenTitle(of: session.tab))
     }
     #endif
+}
 
-    private var tabs: some View {
+/// The tabs to pick from, each with its count: `TabPicker`'s, and the iPhone's title menu.
+struct TabChoices: View {
+    @Bindable var session: CardSession
+
+    var body: some View {
         Picker("Show", selection: $session.tab) {
             ForEach(session.tabs) { tab in
                 let count = session.count(of: tab)

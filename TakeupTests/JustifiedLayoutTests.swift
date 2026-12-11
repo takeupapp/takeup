@@ -18,6 +18,24 @@ struct JustifiedLayoutTests {
         #expect(first.frames.allSatisfy { $0.height == first.frames[0].height })
     }
 
+    @Test func squaresFillThePhonesWidthWhateverTheShotsShape() throws {
+        let items = (0..<7).map { item("p\($0)", aspect: $0 == 2 ? 2.0 / 3 : 1.5) }
+        // A 369 pt wide grid fits three 120 pt squares with 6 pt between them, 119 pt each.
+        let layout = JustifiedLayout(squares: items, width: 369, side: 120, spacing: 6)
+
+        #expect(layout.rows.map(\.items.count) == [3, 3, 1])
+        let tall = try #require(layout.frame(of: "p2"))
+        #expect(tall.width == 119 && tall.height == 119)
+        #expect(abs(tall.maxX - 369) < 0.001)
+        #expect(layout.frame(of: "p6")?.origin == CGPoint(x: 0, y: 250))
+        #expect(layout.height == 369)
+    }
+
+    @Test func squaresGrowInNumberOnALandscapePhone() {
+        let layout = JustifiedLayout(squares: (0..<20).map { item("p\($0)", aspect: 1.5) }, width: 800, side: 120, spacing: 6)
+        #expect(layout.rows.first?.items.count == 6)
+    }
+
     @Test func portraitShotsKeepTheirShape() throws {
         let layout = JustifiedLayout(items: [item("tall", aspect: 2.0 / 3), item("wide", aspect: 1.5)], width: 2000, rowHeight: 200, spacing: 10)
         let tall = try #require(layout.frame(of: "tall"))
