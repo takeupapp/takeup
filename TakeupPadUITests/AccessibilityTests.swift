@@ -66,7 +66,7 @@ final class AccessibilityTests: XCTestCase {
     @MainActor
     func testSetup() throws {
         let app = try launch()
-        try button("Set Up", in: app).tap()
+        try button("Get Started", in: app).tap()
         try audit(app, "kind")
         try button("A folder", in: app).tap()
         try button("Continue", in: app).tap()

@@ -484,18 +484,25 @@ private struct NoCardView: View {
             Label("Open a Camera Card", systemImage: "sdcard")
         } description: {
             if verticalSizeClass != .compact {
-                Text("Plug in a card reader with the card in it, tap Open Card, and choose the card in Files. Takeup opens it again by itself whenever it's back in. "
-                     + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
+                Text("Connect a card reader, then choose the card in Files.")
             }
         } actions: {
-            Button("Open Card", action: chooseCard)
+            VStack(spacing: 6) {
+                Button(action: chooseCard) {
+                    Text("Open Card")
+                        .frame(minWidth: 200)
+                }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .foregroundStyle(.onAccent)
-            if destination == nil {
-                Button("Choose Where Imports Go…", action: setUp)
-            }
-            ForEach(testCards, id: \.self) { card in
-                Button("Open \(card.lastPathComponent)") { open(card) }
+                if destination == nil {
+                    Button("Choose Where Imports Go", action: setUp)
+                        .frame(minHeight: 44)
+                }
+                ForEach(testCards, id: \.self) { card in
+                    Button("Open \(card.lastPathComponent)") { open(card) }
+                        .frame(minHeight: 44)
+                }
             }
         }
     }

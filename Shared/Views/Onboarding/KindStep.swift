@@ -11,13 +11,13 @@ struct KindStep: View {
             onContinue: { flow.next(after: .kind) }
         ) {
             Section {
-                choice(.smb, "externaldrive.connected.to.line.below", "A NAS", "Or any computer that shares files on your network.")
-                choice(.folder, "externaldrive", "A folder", "On an external drive, or in the folder your Dropbox, Google Drive, OneDrive or iCloud Drive app keeps.")
-                choice(.photos, "photo.on.rectangle", "Photos", "The Photos library on this \(Device.name), and iCloud Photos if it's on.")
+                choice(.smb, "externaldrive.connected.to.line.below", "A NAS", "Or a computer sharing files on your network.")
+                choice(.folder, "externaldrive", "A folder", "On a drive, or in iCloud Drive, Dropbox and the like.")
+                choice(.photos, "photo.on.rectangle", "Photos", "On this \(Device.name), and in iCloud Photos if it's on.")
             } footer: {
                 switch flow.draft.kind {
                 case .smb:
-                    Text("Next, \(Device.system) asks to let Takeup find devices on your local network. Allow it, so Takeup can find the NAS and copy to it.")
+                    Text("\(Device.system) will ask to find devices on your network. Allow it so Takeup can reach the NAS.")
                 case .photos:
                     Text(Destination.photosNote)
                 case .folder:

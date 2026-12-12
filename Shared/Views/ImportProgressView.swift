@@ -19,7 +19,7 @@ struct ImportProgressView: View {
                     .scrollBounceBehavior(.basedOnSize)
                     .safeAreaBar(edge: .bottom) {
                         buttons
-                            .controlSize(.extraLarge)
+                            .controlSize(.large)
                             .padding(.horizontal, 20)
                             .padding(.bottom, 8)
                     }

@@ -511,12 +511,16 @@ struct FullScreenView: View {
     }
 
     private var culledHUD: some View {
-        // Across one line where it fits, otherwise the shot's name above the buttons, as on an iPhone.
+        // Across one line where it fits, otherwise the shot's name above the buttons. An upright
+        // iPhone always stacks them, so stepping to a shot with more buttons, like a burst's,
+        // doesn't move them.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
-                controls
-                Spacer(minLength: 0)
-                about(alignment: .trailing)
+            if !Device.isPhone || isShort {
+                HStack(spacing: 14) {
+                    controls
+                    Spacer(minLength: 0)
+                    about(alignment: .trailing)
+                }
             }
             VStack(spacing: 8) {
                 about(alignment: .center)
@@ -865,6 +869,10 @@ private struct SwipeIntent: Equatable {
     let current: CardSession.Route
     /// 1 once letting go does it.
     let progress: CGFloat
+
+    var isReady: Bool { progress >= 1 }
+    /// What's lit: where the shot goes now, until far enough that leaning picks what letting go does.
+    var shown: CardSession.Route { isReady ? route : current }
 }
 
 /// Tints the screen from the top while a swipe up is under way, in the colour of what it would do.
@@ -898,7 +906,7 @@ private struct SwipeWash: View {
         let progress = intent?.progress ?? 0
         // Reaches halfway down as the swipe completes.
         let reach = 0.15 + 0.35 * progress
-        LinearGradient(colors: [(intent?.route == .nowhere ? Color.tomato : Color.lake).opacity(0.55), .clear],
+        LinearGradient(colors: [(intent?.shown == .nowhere ? Color.tomato : Color.lake).opacity(0.55), .clear],
                        startPoint: .top, endPoint: UnitPoint(x: 0.5, y: reach))
             .opacity(intent == nil ? 0 : 0.4 + 0.6 * progress)
             .animation(.easeOut(duration: 0.12), value: intent)
@@ -1005,14 +1013,16 @@ private struct SwipeTargets: View {
             }
         }
         .animation(.snappy(duration: 0.2), value: intent)
+        .sensoryFeedback(.selection, trigger: intent?.isReady == true ? intent?.route : nil) { _, route in route != nil }
         .accessibilityHidden(true)
     }
 
-    /// In the same place for every shot, so where to lean is learnt once; the one the shot already
-    /// has says so, as letting go there only moves on.
+    /// In the same place for every shot, so where to lean is learnt once. Until the swipe is far
+    /// enough to do anything, the one the shot already has is outlined; then the one leant toward
+    /// fills, and is what letting go does.
     private func target(_ title: String, detail: String, symbol: String, route: CardSession.Route, intent: SwipeIntent) -> some View {
-        let isOn = intent.route == route
-        let ready = intent.progress >= 1
+        let isOn = intent.isReady && intent.route == route
+        let isCurrent = !intent.isReady && intent.current == route
         return HStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.title3)
@@ -1029,10 +1039,11 @@ private struct SwipeTargets: View {
             if isOn {
                 Capsule().fill(route == .nowhere ? Color.tomato : .white)
             } else {
-                Capsule().fill(.black.opacity(0.35)).overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1.5))
+                Capsule().fill(.black.opacity(isCurrent ? 0.5 : 0.35))
+                    .overlay(Capsule().strokeBorder(.white.opacity(isCurrent ? 0.9 : 0.35), lineWidth: isCurrent ? 2 : 1.5))
             }
         }
-        .scaleEffect(isOn ? (ready ? 1.08 : 1.02) : 0.96)
+        .scaleEffect(isOn ? 1.08 : isCurrent ? 1 : 0.96)
         .shadow(color: .black.opacity(isOn ? 0.3 : 0), radius: 8, y: 3)
     }
 }

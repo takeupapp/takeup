@@ -202,8 +202,7 @@ private struct NoCardView: View {
                 Label("Insert a Camera Card", systemImage: "sdcard")
             }
         } description: {
-            Text((ejected == nil ? "Takeup opens it as soon as it's in. " : "You can remove it now. Takeup opens the next card as soon as it's in. ")
-                + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
+            Text(ejected == nil ? "Takeup opens it as soon as it's in." : "You can remove it. Takeup opens the next card as soon as it's in.")
         } actions: {
             if destination == nil {
                 Button("Choose Where Imports Go…", action: setUp)

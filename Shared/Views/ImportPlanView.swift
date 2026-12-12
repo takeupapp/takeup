@@ -45,7 +45,7 @@ struct ImportPlanView: View {
                 .safeAreaBar(edge: .bottom) {
                     confirmButton
                         .frame(maxWidth: .infinity)
-                        .controlSize(.extraLarge)
+                        .controlSize(.large)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 8)
                 }

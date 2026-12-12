@@ -270,8 +270,7 @@ extension CardSession {
     func hint(of tab: Tab) -> String {
         guard let past else {
             switch tab {
-            case .all: return "\(routeHint) · Rejects are \(CardGridView.rejectedHint.lowercasedFirst)"
-            case .selected: return routeHint
+            case .all, .selected: return routeHint
             case .photos: return "Added to Photos once \(count(of: .photos) == 1 ? "it's" : "they're") \(destination.located)\(PhotosOption.includesRaw() ? ", with RAW files" : "")"
             case .rejected: return CardGridView.rejectedHint
             case .onNAS: return nasSummary

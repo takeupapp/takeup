@@ -8,9 +8,9 @@ import AppKit
 struct ShareActivityLogButtons: View {
     static var note: String {
         (NAS.destination.kind == .smb
-            ? "The log contains the names of your files, and your NAS's address and user name."
-            : "The log contains the names of your files and of the folder they go to, and the address and user name of any NAS used earlier.")
-            + " Apple's reports of any recent crashes or freezes are shared with it."
+            ? "It includes your file names, and your NAS's address and user name."
+            : "It includes your file and folder names, and the address and user name of any NAS used before.")
+            + " Recent crash reports go with it."
     }
 
     var body: some View {

@@ -15,7 +15,7 @@ struct FolderStep: View {
     var body: some View {
         OnboardingPage(
             title: "Choose the import folder",
-            message: "Imported shots go into this folder in \(flow.settings.share). Takeup never changes anything else on the NAS.",
+            message: "Shots go into this folder in \(flow.settings.share). Takeup changes nothing else on the NAS.",
             action: folder.isEmpty ? "Use the Whole Share" : "Use “\(folder)”",
             canContinue: subfolders != nil,
             onContinue: {
@@ -31,7 +31,7 @@ struct FolderStep: View {
                         Label("Use \(suggested)", systemImage: "sparkles")
                     }
                 } footer: {
-                    Text("Suggested. Takeup makes the folders if they aren't there yet.")
+                    Text("Suggested. Takeup makes it if it isn't there.")
                 }
             }
             Section {

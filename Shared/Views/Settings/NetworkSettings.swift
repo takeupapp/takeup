@@ -53,7 +53,7 @@ struct NetworkSettings: View {
                 }
                 SettingsField("Away address", text: $settings.awayAddress, prompt: "Optional")
             } footer: {
-                Text("The home address is the server in Destination. To upload away from home, add another, such as a Tailscale or VPN address.")
+                Text("To upload away from home, add a Tailscale or VPN address.")
             }
             .disabled(destinations.isChangeBlocked || !destinations.current.isConfigured)
             Section {
@@ -139,7 +139,7 @@ struct HomeWiFiField: View {
     @Binding var problem: String?
 
     static var explanation: String {
-        "On this Wi-Fi, Takeup tries the home address first. Seeing its name needs location access, which Takeup uses for nothing else."
+        "On this Wi-Fi, Takeup tries the home address first. Reading its name needs location access, used for nothing else."
     }
 
     var body: some View {

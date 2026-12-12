@@ -48,7 +48,7 @@ struct AboutSettings: View {
                 Toggle("Send Error Reports", isOn: $sendsErrorReports)
                     .onChange(of: sendsErrorReports) { _, on in ErrorReporting.setEnabled(on) }
             } footer: {
-                Text("Tells the developer what went wrong and on which version and device, never the names of your files, folders, cards or NAS.")
+                Text("Says what went wrong, never the names of your files, cards or NAS.")
             }
             ShareActivityLogSection()
             #if os(iOS)

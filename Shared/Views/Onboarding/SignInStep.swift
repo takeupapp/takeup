@@ -31,7 +31,7 @@ struct SignInStep: View {
 
     private var message: String {
         #if os(iOS)
-        "Use the user name and password you sign in to the NAS with. Once setup checks it works, the password is kept in this \(Device.name)'s Keychain\(flow.sync?.isAvailable == true ? ", and in iCloud Keychain for your other devices" : "")."
+        "The password is kept in your \(flow.sync?.isAvailable == true ? "iCloud " : "")Keychain."
         #else
         "The Mac asks for your NAS user name and password and which share to use, as Finder does, and keeps the password in your Keychain."
         #endif

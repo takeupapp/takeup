@@ -48,7 +48,7 @@ struct ShareStep: View {
 
     private var message: String {
         #if os(iOS)
-        "A share is a top-level folder on the NAS that it offers over the network."
+        "A share is a top-level folder the NAS offers on the network."
         #else
         "These are the shares from \(flow.address) connected to this Mac. To use another, connect it in the window the Mac showed, then go back and sign in again."
         #endif

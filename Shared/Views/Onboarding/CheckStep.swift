@@ -70,8 +70,8 @@ struct CheckStep: View {
 
     private var message: String {
         let draft = flow.draft.trimmed
-        if draft.kind == .photos { return "Takeup asks to add to Photos. It never asks to see what's there." }
-        return "Takeup makes sure it can \(draft.kind == .smb ? "reach" : "open") \(draft.place.isEmpty ? "the share" : draft.place), and writes and deletes a small hidden file there."
+        if draft.kind == .photos { return "Takeup asks to add to Photos, never to see what's there." }
+        return "Takeup checks it can write to \(draft.place.isEmpty ? "the share" : draft.place)."
     }
 
     private var footer: String {
@@ -79,9 +79,8 @@ struct CheckStep: View {
         if flow.using == nil, flow.draft.kind != .photos {
             lines.append("A shot lands at \(flow.draft.layout.examplePath(folder: flow.draft.trimmed.place, date: .now)).")
         }
-        lines.append("You can change these in Settings, and the card for each import.")
         if flow.draft.kind == .smb, flow.using == nil {
-            lines.append("To upload away from home through Tailscale or a VPN, add its address in Settings → Network.")
+            lines.append("Away from home? Add a VPN or Tailscale address in Settings → Network.")
         }
         return lines.joined(separator: " ")
     }

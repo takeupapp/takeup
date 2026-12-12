@@ -9,7 +9,7 @@ struct FindServerStep: View {
     var body: some View {
         OnboardingPage(
             title: "Find your NAS",
-            message: "Choose your NAS, or type its address if it isn't listed. Windows computers and some NASes don't announce themselves.",
+            message: "Pick your NAS, or type its address if it isn't listed.",
             canContinue: !flow.address.isEmpty,
             onContinue: {
                 flow.nameAfterServer()
@@ -19,7 +19,7 @@ struct FindServerStep: View {
             Section {
                 switch flow.browser.state {
                 case .localNetworkDenied:
-                    Text("Takeup isn't allowed to look on your local network. Turn on Local Network for Takeup in \(Device.settingsApp) → Privacy & Security → Local Network, or type the address below.")
+                    Text("To list NASes, turn on Local Network for Takeup in \(Device.settingsApp) → Privacy & Security. Or type the address below.")
                         .foregroundStyle(.secondary)
                 case .failed(let reason):
                     Text("Couldn't look for NASes: \(reason)").foregroundStyle(.secondary)
