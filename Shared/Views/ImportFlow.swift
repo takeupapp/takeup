@@ -131,12 +131,12 @@ extension AppModel {
 
 private extension View {
     /// The iPad's sheets otherwise take a fixed size whatever their content; the Mac's fit it already.
-    /// The iPhone's rise from the bottom, half the screen high until pulled up.
+    /// The iPhone's are the standard full-height sheet.
     @ViewBuilder
     func fittedSheet() -> some View {
         #if os(iOS)
         if Device.isPhone {
-            presentationDetents([.medium, .large])
+            self
         } else {
             presentationSizing(.fitted)
         }

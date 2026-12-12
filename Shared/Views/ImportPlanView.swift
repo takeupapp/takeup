@@ -11,20 +11,53 @@ struct ImportPlanView: View {
     #endif
 
     var body: some View {
+        #if os(iOS)
+        if Device.isPhone { phoneSheet } else { padSheet }
+        #else
         VStack(spacing: 0) {
-            #if os(iOS)
-            // With large text, the summary can be taller than the screen.
-            ScrollView { summary }
-                .scrollBounceBehavior(.basedOnSize)
-            #else
             summary
-            #endif
             buttons
         }
         // Grows to fit the details rather than cutting them off.
-        .frame(width: Device.isPhone ? nil : 440)
-        .frame(minHeight: Device.isPhone ? nil : 470)
+        .frame(width: 440)
+        .frame(minHeight: 470)
+        #endif
     }
+
+    #if os(iOS)
+    private var padSheet: some View {
+        VStack(spacing: 0) {
+            // With large text, the summary can be taller than the screen.
+            ScrollView { summary }
+                .scrollBounceBehavior(.basedOnSize)
+            buttons
+        }
+        .frame(width: 440)
+        .frame(minHeight: 470)
+    }
+
+    /// The standard iPhone sheet: closed from its navigation bar, with the action in reach at
+    /// the bottom, over the summary rather than in a band of its own.
+    private var phoneSheet: some View {
+        NavigationStack {
+            ScrollView { summary }
+                .scrollBounceBehavior(.basedOnSize)
+                .safeAreaBar(edge: .bottom) {
+                    confirmButton
+                        .frame(maxWidth: .infinity)
+                        .controlSize(.extraLarge)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 8)
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                    }
+                }
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+    #endif
 
     private var summary: some View {
         VStack(spacing: 0) {
@@ -117,18 +150,25 @@ struct ImportPlanView: View {
             Button("Cancel", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
             Spacer()
-            Button(plan.shots == 0 ? "Set Aside" : "Import") {
-                dismiss()
-                confirm()
-            }
-            .keyboardShortcut(.defaultAction)
-            .buttonStyle(.borderedProminent)
-            .foregroundStyle(.onAccent)
-            .disabled(!plan.hasRoomOnMac || plan.destinationProblem != nil || plan.shots == 0 && (plan.rejectedShots == 0 || plan.readsCard))
+            confirmButton
         }
         .controlSize(.large)
         .padding(20)
         .background(.bar)
+    }
+
+    private var confirmButton: some View {
+        Button {
+            dismiss()
+            confirm()
+        } label: {
+            Text(plan.shots == 0 ? "Set Aside" : "Import")
+                .frame(maxWidth: Device.isPhone ? .infinity : nil)
+        }
+        .keyboardShortcut(.defaultAction)
+        .buttonStyle(.borderedProminent)
+        .foregroundStyle(.onAccent)
+        .disabled(!plan.hasRoomOnMac || plan.destinationProblem != nil || plan.shots == 0 && (plan.rejectedShots == 0 || plan.readsCard))
     }
 
     private var toPhotos: Bool { plan.destination.kind == .photos }

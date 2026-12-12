@@ -10,38 +10,57 @@ struct CardWorkspace<Placeholder: View>: View {
     @AppStorage(Bursts.stackedKey) private var stacksBursts = true
 
     var body: some View {
+        layout
+            .environment(\.destination, session.destination)
+            .onChange(of: order, initial: true) { session.shotOrder = order }
+            .onChange(of: showsBursts, initial: true) { session.showsBursts = showsBursts }
+            .onChange(of: stacksBursts, initial: true) { session.stacksBursts = stacksBursts }
+            // Photos's tab goes when Photos is turned off.
+            .onChange(of: session.tabs) { _, tabs in
+                if !tabs.contains(session.tab) { session.tab = .all }
+            }
+            .onChange(of: session.loading) { old, loading in
+                if let news = news(of: loading, after: old) { Announcer.say(news) }
+            }
+    }
+
+    /// On the Mac the banner sits above the grid. On iOS the grid runs on under the banner, the
+    /// navigation bar and the tab bar, which float over it in glass.
+    @ViewBuilder
+    private var layout: some View {
+        #if os(macOS)
         VStack(spacing: 0) {
-            if let past = session.past {
-                PastImportBanner(past: past, destination: session.library.destination) { Task { await session.closePast() } }
-            }
-            ZStack {
-                if session.source == nil {
-                    placeholder
-                        // Fills the window like the grid does, or what's below rises with it.
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    CardGridView(session: session)
-                    SelectionOverlay(session: session)
-                }
-                #if os(macOS)
-                // The drag-select rectangle is placed in `LayoutTracker.space`, which this stack
-                // shares an origin with on the Mac. The iPad's starts under the toolbar, so it
-                // draws the rectangle over the whole window.
-                MarqueeView(session: session)
-                #endif
-            }
-            .clipped()
+            banner
+            work.clipped()
         }
-        .environment(\.destination, session.destination)
-        .onChange(of: order, initial: true) { session.shotOrder = order }
-        .onChange(of: showsBursts, initial: true) { session.showsBursts = showsBursts }
-        .onChange(of: stacksBursts, initial: true) { session.stacksBursts = stacksBursts }
-        // Photos's tab goes when Photos is turned off.
-        .onChange(of: session.tabs) { _, tabs in
-            if !tabs.contains(session.tab) { session.tab = .all }
+        #else
+        work.safeAreaInset(edge: .top, spacing: 0) { banner }
+        #endif
+    }
+
+    @ViewBuilder
+    private var banner: some View {
+        if let past = session.past {
+            PastImportBanner(past: past, destination: session.library.destination) { Task { await session.closePast() } }
         }
-        .onChange(of: session.loading) { old, loading in
-            if let news = news(of: loading, after: old) { Announcer.say(news) }
+    }
+
+    private var work: some View {
+        ZStack {
+            if session.source == nil {
+                placeholder
+                    // Fills the window like the grid does, or what's below rises with it.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                CardGridView(session: session)
+                SelectionOverlay(session: session)
+            }
+            #if os(macOS)
+            // The drag-select rectangle is placed in `LayoutTracker.space`, which this stack
+            // shares an origin with on the Mac. The iPad's starts under the toolbar, so it
+            // draws the rectangle over the whole window.
+            MarqueeView(session: session)
+            #endif
         }
     }
 

@@ -13,16 +13,26 @@ struct ImportProgressView: View {
     var body: some View {
         VStack(spacing: 0) {
             #if os(iOS)
-            // With large text, it can be taller than the screen.
-            ScrollView { status }
-                .scrollBounceBehavior(.basedOnSize)
+            if Device.isPhone {
+                // The standard iPhone sheet: the buttons float in glass over what's under them.
+                ScrollView { status }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .safeAreaBar(edge: .bottom) {
+                        buttons
+                            .controlSize(.extraLarge)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 8)
+                    }
+            } else {
+                // With large text, it can be taller than the screen.
+                ScrollView { status }
+                    .scrollBounceBehavior(.basedOnSize)
+                bar
+            }
             #else
             status
+            bar
             #endif
-            buttons
-                .controlSize(.large)
-                .padding(20)
-                .background(.bar)
         }
         // Grows to fit the explanation rather than cutting it off.
         .frame(width: Device.isPhone ? nil : 460)
@@ -114,6 +124,13 @@ struct ImportProgressView: View {
                             ? "Carries on in the background. Follow it in Imports."
                             : "Carries on in the background after the card is \(removed). Follow it in Imports.")
         }
+    }
+
+    private var bar: some View {
+        buttons
+            .controlSize(.large)
+            .padding(20)
+            .background(.bar)
     }
 
     @ViewBuilder
