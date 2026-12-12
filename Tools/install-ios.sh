@@ -19,8 +19,10 @@ case $device in
     *) kinds="'iPhone', 'iPad'" ;;
 esac
 if [[ -z $device || $device == iphone || $device == ipad ]]; then
-    devices=(${(f)"$(xcrun devicectl list devices --hide-default-columns --columns Identifier --filter "hardwareProperties.deviceType IN {$kinds} AND hardwareProperties.reality == 'physical'" --hide-headers 2>/dev/null)"})
+    devices=(${(f)"$(xcrun devicectl list devices --hide-default-columns --columns Identifier --filter "hardwareProperties.deviceType IN {$kinds} AND hardwareProperties.reality == 'physical'" --hide-headers 2>/dev/null | grep -v '^No matching')"})
     if (( ${#devices} != 1 )); then
+        # With Developer Mode off, a device doesn't report its type, so the filter misses it.
+        echo "If yours is listed below, turn on Developer Mode in its Settings > Privacy & Security, or pass its identifier." >&2
         echo "Found ${#devices} connected devices; pass iphone, ipad or one's identifier." >&2
         xcrun devicectl list devices >&2
         exit 1
@@ -31,8 +33,8 @@ fi
 cd $project
 xcodegen generate
 xcodebuild build -project Takeup.xcodeproj -scheme TakeupPad -configuration Internal \
-    -destination 'generic/platform=iOS' -derivedDataPath build \
-    -clonedSourcePackagesDirPath /tmp/takeup-packages -allowProvisioningUpdates \
+    -destination "platform=iOS,id=$device" -derivedDataPath build \
+    -clonedSourcePackagesDirPath /tmp/takeup-packages -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
     -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8 \
     -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID -quiet
 expires=$(security cms -D -i $app/embedded.mobileprovision | plutil -extract ExpirationDate raw -)
