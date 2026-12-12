@@ -25,8 +25,6 @@ struct TileView: View {
     var isPicking = false
     /// The burst it stands for, stacked; `item` is the frame on top.
     var stack: CardSession.Stack? = nil
-    /// Spreads its burst out in the grid, or stacks it again.
-    var toggleSpread: (() -> Void)? = nil
 
     @State private var hovering = false
     /// Set when the shot under the pointer is rejected, so the reject shows until the pointer
@@ -56,21 +54,14 @@ struct TileView: View {
     /// "3 of 8", where the name shows.
     @ViewBuilder
     private var burstPlace: some View {
-        if let burst, hovering || isFocused || (toggleSpread != nil && burst.position == 1) {
-            let label = Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
+        if let burst, hovering || isFocused {
+            Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
                 .labelStyle(.titleAndIcon)
                 .font(.caption2.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .tileBadge()
-            if let toggleSpread {
-                Button(action: toggleSpread) { label }
-                    .buttonStyle(.plain)
-                    .help("Burst: \(burst.count) shots taken in quick succession. Stack it again.")
-                    .accessibilityHidden(true)
-            } else {
-                label.help("Burst: \(burst.count) shots taken in quick succession")
-            }
+                .help("Burst: \(burst.count) shots taken in quick succession")
         }
     }
 
@@ -78,17 +69,14 @@ struct TileView: View {
     @ViewBuilder
     private var badge: some View {
         if let stack {
-            Button { toggleSpread?() } label: {
-                Label(stackCount(stack), systemImage: "square.stack")
-                    .labelStyle(.titleAndIcon)
-                    .font(.caption2.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .tileBadge()
-            }
-            .buttonStyle(.plain)
-            .help("Burst of \(stack.frames.count). Spread it out.")
-            .accessibilityHidden(true)
+            Label(stackCount(stack), systemImage: "square.stack")
+                .labelStyle(.titleAndIcon)
+                .font(.caption2.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .tileBadge()
+                .help("Burst of \(stack.frames.count)")
+                .accessibilityHidden(true)
         } else {
             formats
         }

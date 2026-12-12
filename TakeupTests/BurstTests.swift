@@ -335,13 +335,12 @@ struct BurstStackTests {
         #expect(session.stack(of: ids[1]) == nil)
     }
 
-    @Test func spreadingAStackShowsItsFramesAndStackingItAgainDoesnt() async throws {
+    @Test func selectingAStackedBurstPicksOutItsTileWithoutSpreadingIt() async throws {
         let (session, ids) = try await stackedCard()
-        session.toggleSpread(ids[0])
-        #expect(session.displayOrder.map(\.id) == Array(ids[0...5]))
-        #expect(session.focusedID == ids[0])
-        session.toggleSpread(ids[2])
+        session.highlightOnly(ids[0])
+        #expect(session.highlightBurst())
         #expect(session.displayOrder.map(\.id) == [ids[0], ids[4], ids[5]])
+        #expect(session.highlighted == [ids[0]])
     }
 
     @Test func xOnAStackRejectsTheBurstAndKeepsWhatItHadKeptAgain() async throws {

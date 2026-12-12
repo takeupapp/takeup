@@ -118,13 +118,9 @@ final class CardSession {
     var showsBursts = true {
         didSet { if showsBursts != oldValue { sortingRevision += 1 } }
     }
-    /// From the sort menu's setting: a burst shows as one stacked tile, until it's spread out.
+    /// From the sort menu's setting: a burst shows as one stacked tile.
     var stacksBursts = true {
         didSet { if stacksBursts != oldValue { sortingRevision += 1 } }
-    }
-    /// Bursts spread out in the grid while the rest are stacked, by their first frames.
-    private(set) var spreadBursts: Set<MediaItem.ID> = [] {
-        didSet { if spreadBursts != oldValue { sortingRevision += 1 } }
     }
     /// The burst open in the burst view, by its first frame, where its frames are judged against
     /// each other in full screen.
@@ -552,7 +548,7 @@ final class CardSession {
     /// Every shot in the sort menu's order, those of them the tab shows, and the grid's tiles for
     /// those: a stacked burst's first frame there stands for all of them.
     private var ordered: (all: [MediaItem], shown: [MediaItem], tiles: [MediaItem]) {
-        _ = (items, nasCopies, past, tab, tabMembers, shotOrder, showsBursts, stacksBursts, spreadBursts)
+        _ = (items, nasCopies, past, tab, tabMembers, shotOrder, showsBursts, stacksBursts)
         if let orderCache, orderCache.revision == sortingRevision { return (orderCache.all, orderCache.shown, orderCache.tiles) }
         let all = shotOrder.sorted(items)
         let shown = all.filter(isInTab)
@@ -573,7 +569,7 @@ final class CardSession {
         let index = burstIndex
         var frames: [MediaItem.ID: [MediaItem]] = [:]
         for shot in shown {
-            if let burst = index.place(of: shot.id)?.id, !spreadBursts.contains(burst) { frames[burst, default: []].append(shot) }
+            if let burst = index.place(of: shot.id)?.id { frames[burst, default: []].append(shot) }
         }
         return frames.filter { $0.value.count > 1 }
     }
@@ -978,9 +974,9 @@ final class CardSession {
 
     @discardableResult
     func highlightBurst(of ids: [MediaItem.ID]) -> Bool {
-        // Its frames can only be picked out once they're in the grid.
-        for id in ids { if let stack = stack(of: id) { spreadBursts.insert(stack.id) } }
-        let frames = burstFrames(of: ids).map(\.id)
+        // A stacked burst is picked out as its tile, which stands for every frame.
+        let tiles = Set(displayOrder.map(\.id))
+        let frames = burstFrames(of: ids).map(\.id).filter(tiles.contains)
         guard !frames.isEmpty else { return false }
         #if os(iOS)
         // Picking out shots on the iPad happens in Select mode.
@@ -994,7 +990,7 @@ final class CardSession {
 
     // MARK: Stacks
 
-    /// Whether bursts are stacked in the grid, each one tile until it's spread out.
+    /// Whether bursts are stacked in the grid, each one tile.
     var stackingBursts: Bool { showingBursts && stacksBursts }
 
     /// A burst stacked in the grid, as its tile shows it.
@@ -1058,18 +1054,6 @@ final class CardSession {
         var tileOf: [MediaItem.ID: MediaItem.ID] = [:]
         for (tile, frames) in stackCache?.frames ?? [:] { for frame in frames { tileOf[frame.id] = tile } }
         return Set(ids.map { tileOf[$0] ?? $0 })
-    }
-
-    /// Spreads a stacked burst out in the grid, or stacks it again.
-    func toggleSpread(_ id: MediaItem.ID) {
-        guard let burst = burst(of: id)?.id else { return }
-        let tile = stack(of: id) != nil ? id : nil
-        if spreadBursts.contains(burst) { spreadBursts.remove(burst) } else { spreadBursts.insert(burst) }
-        // The cursor goes with the burst, to its first frame or back to its tile.
-        if let first = tile ?? displayOrder.first(where: { self.burst(of: $0.id)?.id == burst })?.id {
-            highlightOnly(first)
-            scrollRequest += 1
-        }
     }
 
     // MARK: Burst view

@@ -27,7 +27,6 @@ struct ShotMenu: View {
                 Section("Burst · \(stack.frames.count) Frames") {
                     Button("Open Burst", systemImage: "square.stack") { session.openBurstView(item.id) }
                         .menuKey(.return)
-                    Button("Spread Out", systemImage: "rectangle.split.3x1") { session.toggleSpread(item.id) }
                 }
             } else if let place = session.burst(of: item.id) {
                 Section("Burst · \(place.position) of \(place.count)") {
@@ -64,9 +63,6 @@ struct BurstButtons: View {
             session.highlightBurst(of: [item.id])
         }
         .menuKey("b", .shift, shows: showsKeys)
-        if session.stackingBursts {
-            Button("Stack Burst", systemImage: "square.stack") { session.toggleSpread(item.id) }
-        }
     }
 }
 

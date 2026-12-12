@@ -15,6 +15,8 @@ struct CullControls: View {
     let reject: () -> Void
     let photos: () -> Void
     var burstAction: () -> Void = {}
+    /// Each button's icon above a short title, where a row of full titles wouldn't fit.
+    var isCompact = false
 
     enum BurstAction: Equatable {
         /// Keeps only these frames, rejecting the rest of their bursts.
@@ -25,24 +27,24 @@ struct CullControls: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            CullButton(rejects ? "Reject" : "Keep", isOn: !rejects, tint: .tomato,
+            CullButton(rejects ? "Reject" : "Keep", isOn: !rejects, tint: .tomato, isCompact: isCompact,
                        help: rejects ? "Reject: don't import it (X)" : "Keep it again (X)", action: reject) {
                 Image(systemName: rejects ? "xmark" : "arrow.uturn.backward")
             }
             if let isForPhotos {
-                CullButton("Photos", isOn: isForPhotos, tint: .white,
+                CullButton("Photos", isOn: isForPhotos, tint: .white, isCompact: isCompact,
                            help: isForPhotos ? "Don't add to Photos (P)" : "Add to Photos as well (P)", action: photos) {
                     PhotosGlyph(isOn: isForPhotos)
                 }
             }
             switch burst {
             case .keepOnly(let count):
-                CullButton(count > 1 ? "Keep Only These" : "Keep Only This", isOn: false, tint: .white,
+                CullButton(isCompact ? "Keep Only" : count > 1 ? "Keep Only These" : "Keep Only This", isOn: false, tint: .white, isCompact: isCompact,
                            help: "Keep \(count > 1 ? "these" : "this") and reject the rest of the burst (B)", action: burstAction) {
                     Image(systemName: "checkmark.rectangle.stack")
                 }
             case .open(let frames):
-                CullButton("\(frames) Frames", isOn: false, tint: .white, help: "See the burst's frames (Return)", action: burstAction) {
+                CullButton("\(frames) Frames", isOn: false, tint: .white, isCompact: isCompact, help: "See the burst's frames (Return)", action: burstAction) {
                     Image(systemName: "square.stack")
                 }
             case nil:
@@ -59,14 +61,16 @@ private struct CullButton<Icon: View>: View {
     let title: String
     let isOn: Bool
     let tint: Color
+    let isCompact: Bool
     let help: String
     let action: () -> Void
     @ViewBuilder let icon: Icon
 
-    init(_ title: String, isOn: Bool, tint: Color, help: String, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) {
+    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, help: String, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) {
         self.title = title
         self.isOn = isOn
         self.tint = tint
+        self.isCompact = isCompact
         self.help = help
         self.action = action
         self.icon = icon()
@@ -82,12 +86,23 @@ private struct CullButton<Icon: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                icon
-                Text(title)
+            Group {
+                if isCompact {
+                    VStack(spacing: 3) {
+                        icon.frame(height: 20)
+                        Text(title).font(.caption2.weight(.semibold))
+                    }
+                    .frame(minWidth: 58, minHeight: 50)
+                    .padding(.horizontal, 5)
+                } else {
+                    HStack(spacing: 6) {
+                        icon
+                        Text(title)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: height)
+                }
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: height)
             .foregroundStyle(isOn ? (tint == .white ? Color.rejectShade : .white) : .white.opacity(0.9))
             .background(isOn ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
             .contentShape(Capsule())

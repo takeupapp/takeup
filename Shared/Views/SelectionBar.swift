@@ -81,8 +81,10 @@ private struct SelectionBar: View {
                 .font(.callout.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(.white)
-                .padding(.leading, 6)
+                .padding(.leading, Device.isPhone ? 12 : 6)
                 .fixedSize()
+            // The iPhone's bar spans the screen, with its buttons at the far end.
+            if Device.isPhone { Spacer(minLength: 0) }
             CullControls(
                 rejects: rejects,
                 isForPhotos: session.offersPhotos ? !cullable.isEmpty && cullable.allSatisfy { session.route(of: $0) == .destinationAndPhotos } : nil,
@@ -99,8 +101,11 @@ private struct SelectionBar: View {
                 burstAction: {
                     session.keepOnly(inBursts.map(\.id))
                     done("Kept only \(inBursts.count == 1 ? "1 shot" : "\(inBursts.count) shots") in \(inBursts.count == 1 ? "its burst" : "their bursts")")
-                })
+                },
+                isCompact: Device.isPhone)
             .disabled(cullable.isEmpty)
+            // The row has no room to grow with the largest text sizes.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
         .padding(8)
         // Tinted dark, so its white words read over any photo.
