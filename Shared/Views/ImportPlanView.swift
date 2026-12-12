@@ -22,8 +22,8 @@ struct ImportPlanView: View {
             buttons
         }
         // Grows to fit the details rather than cutting them off.
-        .frame(width: 440)
-        .frame(minHeight: 470)
+        .frame(width: Device.isPhone ? nil : 440)
+        .frame(minHeight: Device.isPhone ? nil : 470)
     }
 
     private var summary: some View {
@@ -137,7 +137,9 @@ struct ImportPlanView: View {
         let destination = plan.destination
         if toPhotos { return "Adds each shot to Photos as one photo or video" }
         guard destination.kind == .smb else { return "Copies to \(destination.folder?.place ?? destination.phrase)" }
-        return destination.importFolder.isEmpty ? "Uploads to the “\(destination.smb.share(testMode: Sandbox.isTestMode))” share" : "Uploads to the “\(destination.importFolder)” folder"
+        if !destination.importFolder.isEmpty { return "Uploads to the “\(destination.importFolder)” folder" }
+        let share = destination.smb.share(testMode: Sandbox.isTestMode)
+        return share.isEmpty ? "Uploads to \(destination.phrase)" : "Uploads to the “\(share)” share"
     }
 
     #if os(macOS)

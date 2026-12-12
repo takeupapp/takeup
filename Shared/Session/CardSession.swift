@@ -264,7 +264,7 @@ final class CardSession {
         tab = .all
         loading = nil
         refreshUndoState()
-        if let first = displayOrder.first { highlightOnly(first.id) }
+        if let first = displayOrder.first { placeCursor(on: first.id) }
         let shown = displayOrder + allShots(in: .onNAS)
         prefetch?.cancel()
         prefetch = Task { await Thumbnails.shared.prefetch(shown) }
@@ -356,7 +356,7 @@ final class CardSession {
         items = shots
         tab = .all
         loading = nil
-        if let first = displayOrder.first { highlightOnly(first.id) }
+        if let first = displayOrder.first { placeCursor(on: first.id) }
         let shown = displayOrder
         prefetch = Task { await Thumbnails.shared.prefetch(shown) }
     }
@@ -642,6 +642,17 @@ final class CardSession {
         highlighted = [id]
         focusedID = id
         anchorID = id
+    }
+
+    /// Starts the keys' cursor on a shot as a card opens, showing it only when there are keys to
+    /// move it: on a touch screen alone, a ring on the first shot reads as picking it out.
+    private func placeCursor(on id: MediaItem.ID) {
+        if Keyboard.isAttached {
+            highlightOnly(id)
+        } else {
+            focusedID = id
+            anchorID = id
+        }
     }
 
     /// Takes what the grid no longer shows out of what's picked out, and moves the cursor on from

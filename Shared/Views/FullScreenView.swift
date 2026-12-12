@@ -507,58 +507,17 @@ struct FullScreenView: View {
     }
 
     private var culledHUD: some View {
-        HStack(spacing: 14) {
-            if let route {
-                CullControls(rejects: route != .nowhere, isForPhotos: session.offersPhotos ? route == .destinationAndPhotos : nil,
-                             burst: stack.map { .open(frames: $0.frames.count) } ?? (burst != nil ? .keepOnly(count: 1) : nil),
-                             reject: { session.toggleRejected([item.id]) },
-                             photos: { session.togglePhotos([item.id]) },
-                             burstAction: {
-                                 if stack != nil { session.openBurstView(item.id) } else { session.keepOnlyThis() }
-                             })
-            } else {
-                Group {
-                    if let pillTone {
-                        StatusBadge(pillText, tone: pillTone)
-                    } else {
-                        Text(pillText)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.red.opacity(0.25)))
-                            .foregroundStyle(.red)
-                    }
-                }
-                // Capitals can be spelled out.
-                .accessibilityLabel(pillText.localizedCapitalized)
-                if canRecover {
-                    Button("Upload to \(session.library.destination.displayName)", systemImage: "arrow.up.circle") { session.toggleRejected() }
-                        .buttonStyle(.bordered)
-                        .tint(.lake)
-                        .help("Upload to \(session.library.destination.phrase) (X)")
-                }
+        // Across one line where it fits, otherwise the shot's name above the buttons, as on an iPhone.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                controls
+                Spacer(minLength: 0)
+                about(alignment: .trailing)
             }
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack(spacing: 10) {
-                    if let stack {
-                        Label("Burst of \(stack.frames.count)", systemImage: "square.stack")
-                            .monospacedDigit()
-                    } else if let burst, !isBurstView {
-                        Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
-                            .monospacedDigit()
-                            .help("Burst: \(burst.count) shots taken in quick succession")
-                    }
-                    Text("\(shown.stem) · \(shown.label)")
-                }
-                if let partialNote {
-                    Text(partialNote).foregroundStyle(.fern)
-                } else {
-                    Text(shown.captureDate.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
-                }
+            VStack(spacing: 8) {
+                about(alignment: .center)
+                HStack(spacing: 14) { controls }
             }
-            .font(.callout)
-            .layoutPriority(-1)
         }
         .font(.callout)
         .lineLimit(1)
@@ -566,6 +525,63 @@ struct FullScreenView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+    }
+
+    @ViewBuilder private var controls: some View {
+        if let route {
+            CullControls(rejects: route != .nowhere, isForPhotos: session.offersPhotos ? route == .destinationAndPhotos : nil,
+                         burst: stack.map { .open(frames: $0.frames.count) } ?? (burst != nil ? .keepOnly(count: 1) : nil),
+                         reject: { session.toggleRejected([item.id]) },
+                         photos: { session.togglePhotos([item.id]) },
+                         burstAction: {
+                             if stack != nil { session.openBurstView(item.id) } else { session.keepOnlyThis() }
+                         })
+        } else {
+            Group {
+                if let pillTone {
+                    StatusBadge(pillText, tone: pillTone)
+                } else {
+                    Text(pillText)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.red.opacity(0.25)))
+                        .foregroundStyle(.red)
+                }
+            }
+            // Capitals can be spelled out.
+            .accessibilityLabel(pillText.localizedCapitalized)
+            if canRecover {
+                Button("Upload to \(session.library.destination.displayName)", systemImage: "arrow.up.circle") { session.toggleRejected() }
+                    .buttonStyle(.bordered)
+                    .tint(.lake)
+                    .help("Upload to \(session.library.destination.phrase) (X)")
+            }
+        }
+    }
+
+    /// The shot's name and when it was taken.
+    private func about(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            HStack(spacing: 10) {
+                if let stack {
+                    Label("Burst of \(stack.frames.count)", systemImage: "square.stack")
+                        .monospacedDigit()
+                } else if let burst, !isBurstView {
+                    Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
+                        .monospacedDigit()
+                        .help("Burst: \(burst.count) shots taken in quick succession")
+                }
+                Text("\(shown.stem) · \(shown.label)")
+            }
+            if let partialNote {
+                Text(partialNote).foregroundStyle(.fern)
+            } else {
+                Text(shown.captureDate.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout)
+        .layoutPriority(-1)
     }
 
     private var partialNote: String? {

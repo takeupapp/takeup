@@ -19,6 +19,10 @@ struct CardGridView: View {
     @State private var isCaptionHidden = false
     @AccessibilityFocusState private var spokenShot: MediaItem.ID?
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+    #if os(iOS)
+    /// An iPhone on its side, where the tip would leave no room for the shots.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
 
     /// Room kept around a focused shot's row for its focus ring.
     private static let ringMargin: CGFloat = 10
@@ -67,7 +71,7 @@ struct CardGridView: View {
                         // As tall as with the button, so it coming and going moves no row.
                         .frame(minHeight: 32)
                         #if os(iOS)
-                        if session.past == nil, session.tab != .onNAS, !session.isPicking, !session.displayOrder.isEmpty {
+                        if session.past == nil, session.tab != .onNAS, !session.isPicking, !session.displayOrder.isEmpty, verticalSizeClass != .compact {
                             TipView(GridTip(offersPhotos: session.offersPhotos))
                                 .tipBackground(Color.surface)
                         }

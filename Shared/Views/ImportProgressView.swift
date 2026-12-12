@@ -25,8 +25,8 @@ struct ImportProgressView: View {
                 .background(.bar)
         }
         // Grows to fit the explanation rather than cutting it off.
-        .frame(width: 460)
-        .frame(minHeight: 400)
+        .frame(width: Device.isPhone ? nil : 460)
+        .frame(minHeight: Device.isPhone ? nil : 400)
         .interactiveDismissDisabled()
         .alert(question, isPresented: $confirming) {
             Button("Cancel", role: .cancel) {}

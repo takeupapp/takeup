@@ -176,7 +176,7 @@ struct PadContentView: View {
             Tab("Imports", systemImage: "arrow.up.circle", value: PhoneTab.imports) {
                 NavigationStack { importsPanel }
             }
-            Tab("Settings", systemImage: "gear", value: PhoneTab.settings) {
+            Tab("Settings", systemImage: "gearshape", value: PhoneTab.settings) {
                 SettingsView(model: model, isTab: true)
             }
         }
@@ -475,12 +475,18 @@ private struct NoCardView: View {
     let testCards: [URL]
     let open: (URL) -> Void
 
+    /// An iPhone on its side, where the tab bar covers the bottom third and there's only room
+    /// for the title and buttons.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
     var body: some View {
         ContentUnavailableView {
             Label("Open a Camera Card", systemImage: "sdcard")
         } description: {
-            Text("Plug in a card reader with the card in it, tap Open Card, and choose the card in Files. Takeup opens it again by itself whenever it's back in. "
-                 + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
+            if verticalSizeClass != .compact {
+                Text("Plug in a card reader with the card in it, tap Open Card, and choose the card in Files. Takeup opens it again by itself whenever it's back in. "
+                     + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
+            }
         } actions: {
             Button("Open Card", action: chooseCard)
                 .buttonStyle(.borderedProminent)

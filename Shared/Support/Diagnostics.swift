@@ -55,8 +55,8 @@ final class Diagnostics: NSObject {
             })
         }
         observers.append(center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
-            ActivityLog.note("app", "iPadOS is ending the app (\(public: Health.snapshot().summary))")
-            RunState.update(phase: "ended by iPadOS", cleanQuit: true)
+            ActivityLog.note("app", "\(public: Device.system) is ending the app (\(public: Health.snapshot().summary))")
+            RunState.update(phase: "ended by \(Device.system)", cleanQuit: true)
         })
         #else
         let center = NotificationCenter.default
@@ -332,7 +332,7 @@ nonisolated enum Health {
             }
             #if os(iOS)
             if now.available > 0, now.available < lowAvailable {
-                ActivityLog.problem("health", "Only \(public: megabytes(now.available)) left before iPadOS ends the app for using too much memory")
+                ActivityLog.problem("health", "Only \(public: megabytes(now.available)) left before \(public: Device.system) ends the app for using too much memory")
             }
             #endif
             if cpu > 45 {

@@ -19,7 +19,14 @@ project=$(cd "$(dirname "$0")/.." && pwd)
 send() {
     rm -f $driver/done.txt
     printf "%s\n" "$@" > $driver/steps.tmp && mv $driver/steps.tmp $driver/steps.txt
-    until [[ -f $driver/done.txt ]]; do sleep 0.25; done
+    until [[ -f $driver/done.txt ]]; do
+        # The driver ends with the app, as when it crashes or another build is installed over it.
+        if grep -Eq "Test Suite 'Selected tests' (passed|failed)" $driver/driver.log 2>/dev/null; then
+            echo "The driver has stopped; see $driver/driver.log" >&2
+            return 1
+        fi
+        sleep 0.25
+    done
     cat $driver/done.txt
 }
 
@@ -41,8 +48,8 @@ send)
     xcrun simctl bootstatus "$device" -b >/dev/null
     destination="platform=iOS Simulator,name=$device"
     cd $project
-    xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build/pad build-for-testing -quiet
-    nohup xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build/pad \
+    xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages build-for-testing -quiet
+    nohup xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages \
         test-without-building -only-testing:TakeupPadUITests/Driver/testServe > $driver/driver.log 2>&1 &
     until grep -q "testServe\]' started" $driver/driver.log 2>/dev/null; do sleep 0.5; done
     send "launch $root" "wait 2"

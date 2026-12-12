@@ -31,7 +31,37 @@ struct TilePress: ViewModifier {
                         session.highlightOnly(item.id)
                     }
                 }
+            } preview: {
+                ShotPreview(item: session.stack(of: item.id)?.cover ?? item)
             }
+    }
+}
+
+/// The whole shot, uncropped, over a touched-and-held tile's menu, as Photos shows one.
+private struct ShotPreview: View {
+    let item: MediaItem
+
+    @State private var image: CGImage?
+
+    init(item: MediaItem) {
+        self.item = item
+        _image = State(initialValue: Thumbnails.shared.cached(for: item, maxPixelSize: Thumbnails.gridSize))
+    }
+
+    var body: some View {
+        let width: CGFloat = Device.isPhone ? 340 : 480
+        Group {
+            if let image {
+                Image(decorative: image, scale: 1).resizable()
+            } else {
+                Color.black
+            }
+        }
+        .frame(width: width, height: width / CGFloat(max(item.aspectRatio, 0.1)))
+        .task(id: item.id) {
+            guard image == nil else { return }
+            image = await Thumbnails.shared.image(for: item, maxPixelSize: Thumbnails.gridSize)
+        }
     }
 }
 

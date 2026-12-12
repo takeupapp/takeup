@@ -59,7 +59,7 @@ final class CardAccess {
         release()
         guard !SampleShots.isOn else { return }
         guard url.startAccessingSecurityScopedResource() else {
-            ActivityLog.problem("card", "iPadOS didn't let Takeup into \(url.lastPathComponent)")
+            ActivityLog.problem("card", "\(public: Device.system) didn't let Takeup into \(url.lastPathComponent)")
             return
         }
         do {
@@ -104,7 +104,7 @@ final class CardAccess {
             let name = CardScanner.name(of: url)
             if name != url.lastPathComponent {
                 let waited = started.duration(to: .now)
-                if waited > .milliseconds(100) { ActivityLog.note("card", "iPadOS named \(name) after \(waited.formattedSeconds)") }
+                if waited > .milliseconds(100) { ActivityLog.note("card", "\(public: Device.system) named \(name) after \(waited.formattedSeconds)") }
                 return name
             }
             try? await Task.sleep(for: .milliseconds(250))
@@ -117,7 +117,7 @@ final class CardAccess {
         } catch {
             described = String(describing: error)
         }
-        ActivityLog.problem("card", "iPadOS gave no name for \(url.path(percentEncoded: false)) within 3 sec: \(described); shown in Files as \(FileManager.default.displayName(atPath: url.path(percentEncoded: false)))")
+        ActivityLog.problem("card", "\(public: Device.system) gave no name for \(url.path(percentEncoded: false)) within 3 sec: \(described); shown in Files as \(FileManager.default.displayName(atPath: url.path(percentEncoded: false)))")
         return url.lastPathComponent
     }
 
@@ -132,7 +132,7 @@ final class CardAccess {
         // Picked or closed meanwhile.
         guard card == nil, Sandbox.defaults.data(forKey: Self.bookmarkKey) == bookmark else { return nil }
         guard url.startAccessingSecurityScopedResource() else {
-            if !quietly { ActivityLog.note("card", "iPadOS didn't let Takeup back into \(url.lastPathComponent), the card picked last time") }
+            if !quietly { ActivityLog.note("card", "\(public: Device.system) didn't let Takeup back into \(url.lastPathComponent), the card picked last time") }
             return nil
         }
         guard Sandbox.allowsPicked(url), url.fileExists else {
