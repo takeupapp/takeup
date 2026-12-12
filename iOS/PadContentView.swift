@@ -13,6 +13,9 @@ struct PadContentView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var keyboardFocus: Bool
+    /// The window takes focus for keys only with a keyboard attached: without one, a focused
+    /// window brings up the on-screen keyboard whenever a menu or sheet moves focus.
+    @State private var hasKeyboard = Keyboard.isAttached
     @State private var choosingCard = false
     /// Also opened with ⌘, (see `TakeupPadApp`).
     @Binding var showingSettings: Bool
@@ -50,12 +53,17 @@ struct PadContentView: View {
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { session.layout.windowOrigin = $0 }
         .coordinateSpace(.named(LayoutTracker.space))
         .background {
-            KeyboardFallback(isEnabled: !showingSettings && !showingSetup && model.plan == nil && !model.importer.isBusy && !choosingCard,
+            KeyboardFallback(isEnabled: hasKeyboard && !showingSettings && !showingSetup && model.plan == nil && !model.importer.isBusy && !choosingCard,
                              windowHasKeyboard: keyboardFocus, onKey: fallbackKey)
         }
-        .focusable()
+        .focusable(hasKeyboard, interactions: .activate)
         .focused($keyboardFocus)
         .focusEffectDisabled()
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
+            hasKeyboard = true
+            keyboardFocus = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in hasKeyboard = Keyboard.isAttached }
         // Asking for the keyboard at launch can come before the window can take it; ask again on use.
         .onChange(of: session.focusedID) { if !keyboardFocus { keyboardFocus = true } }
         .onChange(of: session.fullScreenID) { if !keyboardFocus { keyboardFocus = true } }

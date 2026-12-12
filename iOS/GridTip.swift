@@ -1,8 +1,8 @@
 import SwiftUI
 import TipKit
 
-/// How to cull from the grid by touch, above the grid until a shot is rejected there or the tip
-/// is closed. The iPad's status bar said this until TipKit; the iPhone has no status bar.
+/// How to cull from the grid by touch, above the grid until a shot is rejected or the tip is
+/// closed. The iPad's status bar said this until TipKit; the iPhone has no status bar.
 struct GridTip: Tip {
     var offersPhotos = false
 
@@ -15,6 +15,11 @@ struct GridTip: Tip {
     }
 
     var image: Image? { Image(systemName: "hand.tap") }
+
+    /// A shot has been rejected, however it was done, so the tip has been learned.
+    static func culled() {
+        GridTip().invalidate(reason: .actionPerformed)
+    }
 
     /// Kept with the rest of the app's data, so the sandbox and sample shots have their own.
     static func configure() {

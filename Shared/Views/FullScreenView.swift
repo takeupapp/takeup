@@ -929,13 +929,22 @@ private struct SwipeHint: View {
 
     var body: some View {
         HintCapsule {
-            HStack(spacing: 14) {
-                Label("Swipe up to keep", systemImage: "arrow.up")
-                Label("lean left to reject", systemImage: "arrow.up.left")
-                if offersPhotos { Label("right for Photos too", systemImage: "arrow.up.right") }
-                Label("Down to close", systemImage: "arrow.down")
+            // On one line where it fits, otherwise one gesture to a line.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { labels }
+                VStack(alignment: .leading, spacing: 6) { labels }
             }
         }
+    }
+
+    @ViewBuilder private var labels: some View {
+        Group {
+            Label("Swipe up to keep", systemImage: "arrow.up")
+            Label("Up and left to reject", systemImage: "arrow.up.left")
+            if offersPhotos { Label("Up and right for Photos too", systemImage: "arrow.up.right") }
+            Label("Down to close", systemImage: "arrow.down")
+        }
+        .fixedSize()
     }
 }
 
@@ -948,7 +957,8 @@ private struct HintCapsule<Content: View>: View {
             .foregroundStyle(.white.opacity(0.9))
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
-            .background(.white.opacity(0.12), in: Capsule())
+            // A capsule on one line, with the same corners when the hint takes several.
+            .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 19))
             .accessibilityHidden(true)
     }
 }

@@ -855,6 +855,9 @@ final class CardSession {
         let changing = ids.compactMap(item).filter { bucket(of: $0) != .onNAS && bucket(of: $0) != target }
         guard !changing.isEmpty else { return }
         rejects.set(changing, rejected: rejected)
+        #if os(iOS)
+        if rejected { GridTip.culled() }
+        #endif
         let tiles = tiles ?? ids
         if movingOn, viewedID == nil, tiles.count == 1, let next = shot(from: tiles[0], step: stepDirection) {
             moveCursor(to: next)
