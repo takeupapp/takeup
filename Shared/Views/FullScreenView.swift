@@ -40,6 +40,9 @@ struct FullScreenView: View {
     @AppStorage(burstGesturesKey) private var burstGestures = 0
     #endif
 
+    /// How tall the filmstrip and the buttons under it are, which grow with larger text and
+    /// stack on an iPhone, so the photo is fitted above them.
+    @State private var bottomHeight: CGFloat = 0
     /// How far the photo has been pulled, following the finger.
     @State private var pull: CGSize = .zero
     /// The direction the swipe under way started in, which decides what it does.
@@ -198,6 +201,7 @@ struct FullScreenView: View {
                     if isShort { Color.clear.frame(height: 6) } else { hud }
                 }
                 .padding(.top, 10)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomHeight = $0 }
                 .environment(\.colorScheme, .dark)
                 .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
 
@@ -406,7 +410,7 @@ struct FullScreenView: View {
     private func fittedFrame(in size: CGSize, below top: CGFloat, aspect: Double) -> CGRect {
         var insets = Self.insets
         insets.top += top
-        if isShort { insets.bottom = Filmstrip.height + 22 }
+        insets.bottom = isShort ? Filmstrip.height + 22 : max(insets.bottom, bottomHeight + 8)
         let available = CGRect(origin: .zero, size: size).inset(by: insets)
         let aspect = CGFloat(aspect)
         var fitted = available
@@ -970,6 +974,8 @@ private struct HintCapsule<Content: View>: View {
     var body: some View {
         content
             .font(.subheadline.weight(.medium))
+            // Over the photo, which larger text would cover.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(.white.opacity(0.9))
             .padding(.horizontal, 16)
             .padding(.vertical, 9)

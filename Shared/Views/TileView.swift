@@ -264,6 +264,9 @@ struct TileView: View {
             }
             .animation(.easeOut(duration: 0.15), value: bucket)
             .animation(.easeOut(duration: 0.15), value: isLifted)
+            // The tile keeps its size, so larger text would cover the shot; full screen and
+            // VoiceOver say the same at any size.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 

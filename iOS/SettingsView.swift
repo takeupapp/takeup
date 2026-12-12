@@ -109,9 +109,11 @@ struct SettingsView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                // Under the title with large text, which beside it leaves room for neither.
+                if textSize.isAccessibilitySize { badge() }
             }
             Spacer(minLength: 8)
-            badge()
+            if !textSize.isAccessibilitySize { badge() }
         }
         .padding(.vertical, 2)
     }
