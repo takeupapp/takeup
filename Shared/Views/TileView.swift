@@ -295,7 +295,7 @@ struct RejectMark: View {
 struct BurstBand: Equatable {
     let position: Int
     let count: Int
-    /// Whether the shots either side of it in its row are frames of the same burst.
+    /// Whether the shots either side of it, wrapping across rows, are frames of the same burst.
     let joinsLeading: Bool
     let joinsTrailing: Bool
 }
@@ -308,7 +308,7 @@ private struct BurstLine: View {
 
     /// Below the focus ring, which reaches 5 points past the tile, and clear of the next row's.
     private static let gap: CGFloat = Device.isPhone ? 0 : 9
-    private static let thickness: CGFloat = Device.isPhone ? 4 : 3
+    private static let thickness: CGFloat = 3
     private static let endInset: CGFloat = Device.isPhone ? 8 : 0
 
     var body: some View {
@@ -317,8 +317,10 @@ private struct BurstLine: View {
         let trailing = band.joinsTrailing ? 0 : Self.thickness / 2
         UnevenRoundedRectangle(topLeadingRadius: leading, bottomLeadingRadius: leading,
                                bottomTrailingRadius: trailing, topTrailingRadius: trailing)
-            .fill(Device.isPhone ? AnyShapeStyle(Color.marigold) : AnyShapeStyle(.secondary))
+            .fill(Device.isPhone ? AnyShapeStyle(.white.opacity(0.9)) : AnyShapeStyle(.secondary))
             .frame(height: Self.thickness)
+            // Over the photo on the iPhone, so it needs an edge on bright frames.
+            .shadow(color: .black.opacity(Device.isPhone ? 0.45 : 0), radius: 1.5)
             // Ends short of the tile on the iPhone, so two bursts side by side read as two.
             .padding(.leading, band.joinsLeading ? -reach : Self.endInset)
             .padding(.trailing, band.joinsTrailing ? -reach : Self.endInset)

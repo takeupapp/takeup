@@ -181,11 +181,13 @@ struct PadContentView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .modifier(BottomAccessory(isEnabled: !session.isPicking) {
-            StatusBar(session: session, library: model.library, importer: model.importer, isCompact: true) {
-                phoneTab = .imports
-            }
-        })
+        .modifier(BottomAccessory(isEnabled: !session.isPicking && phoneStatus.hasNews) { phoneStatus })
+    }
+
+    private var phoneStatus: StatusBar {
+        StatusBar(session: session, library: model.library, importer: model.importer, isCompact: true) {
+            phoneTab = .imports
+        }
     }
 
     private var workspace: some View {

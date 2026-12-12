@@ -51,6 +51,15 @@ struct StatusBar: View {
         }
     }
 
+    /// Whether the compact line has more to say than that all is well, which is the only time
+    /// the iPhone gives it room over the tabs.
+    var hasNews: Bool {
+        if importer.activity != .idle { return true }
+        if let card = session.card, session.past == nil, saysSomething(about: card) { return true }
+        if session.source != nil, session.past == nil, [.copying, .outOfRoom].contains(CopyAhead.shared.state) { return true }
+        return library.destination.isConfigured && library.status == .notConnected
+    }
+
     private func saysSomething(about card: URL) -> Bool {
         importer.erasesWhenUploaded(card)
             || importer.pendingJobs.contains { $0.readsCard?.isSameCard(as: card) == true }

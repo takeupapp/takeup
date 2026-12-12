@@ -982,22 +982,24 @@ private struct SwipeHint: View {
 
     var body: some View {
         HintCapsule {
-            // On one line where it fits, otherwise one gesture to a line.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { labels }
-                VStack(alignment: .leading, spacing: 6) { labels }
+            HStack(spacing: 14) {
+                Label("Keep", systemImage: "arrow.up")
+                Label("Reject", systemImage: "arrow.up.left")
+                if offersPhotos { Label("Photos", systemImage: "arrow.up.right") }
+                Label("Close", systemImage: "arrow.down")
             }
+            .labelStyle(SwipeHintLabel())
+            .fixedSize()
         }
     }
+}
 
-    @ViewBuilder private var labels: some View {
-        Group {
-            Label("Swipe up to keep", systemImage: "arrow.up")
-            Label("Up and left to reject", systemImage: "arrow.up.left")
-            if offersPhotos { Label("Up and right for Photos too", systemImage: "arrow.up.right") }
-            Label("Down to close", systemImage: "arrow.down")
+private struct SwipeHintLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.imageScale(.small).opacity(0.75)
+            configuration.title
         }
-        .fixedSize()
     }
 }
 
@@ -1026,14 +1028,16 @@ private struct SwipeTargets: View {
     var body: some View {
         ZStack {
             if let intent {
-                HStack(spacing: 12) {
+                HStack(spacing: Device.isPhone ? 8 : 12) {
                     target("Reject", detail: "Don't import", symbol: "xmark", route: .nowhere, intent: intent)
-                    target(destination.displayName, detail: "Keep", symbol: destination.symbol, route: .destination, intent: intent)
+                    target(Device.isPhone ? "Keep" : destination.displayName, detail: "Keep", symbol: destination.symbol,
+                           route: .destination, intent: intent)
                     if offersPhotos {
-                        target("\(destination.displayName) + Photos", detail: "Keep and add to Photos", symbol: "photo.on.rectangle",
-                               route: .destinationAndPhotos, intent: intent)
+                        target(Device.isPhone ? "+ Photos" : "\(destination.displayName) + Photos", detail: "Keep and add to Photos",
+                               symbol: "photo.on.rectangle", route: .destinationAndPhotos, intent: intent)
                     }
                 }
+                .padding(.horizontal, Device.isPhone ? 12 : 0)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -1048,24 +1052,39 @@ private struct SwipeTargets: View {
     private func target(_ title: String, detail: String, symbol: String, route: CardSession.Route, intent: SwipeIntent) -> some View {
         let isOn = intent.isReady && intent.route == route
         let isCurrent = !intent.isReady && intent.current == route
-        return HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.title3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.headline)
-                Text(intent.current == route ? "As it is · next" : detail).font(.caption).opacity(0.75)
+        let shape = RoundedRectangle(cornerRadius: Device.isPhone ? 18 : 30)
+        return Group {
+            if Device.isPhone {
+                // Three across a phone's width, so a title alone, under its symbol.
+                VStack(spacing: 3) {
+                    Image(systemName: symbol).font(.title3)
+                    Text(title).font(.subheadline.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: symbol)
+                        .font(.title3)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).font(.headline)
+                        Text(intent.current == route ? "As it is · next" : detail).font(.caption).opacity(0.75)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
             }
         }
         .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .foregroundStyle(isOn && route != .nowhere ? Color.rejectShade : .white)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 11)
         .background {
             if isOn {
-                Capsule().fill(route == .nowhere ? Color.tomato : .white)
+                shape.fill(route == .nowhere ? Color.tomato : .white)
             } else {
-                Capsule().fill(.black.opacity(isCurrent ? 0.5 : 0.35))
-                    .overlay(Capsule().strokeBorder(.white.opacity(isCurrent ? 0.9 : 0.35), lineWidth: isCurrent ? 2 : 1.5))
+                shape.fill(.black.opacity(isCurrent ? 0.5 : 0.35))
+                    .overlay(shape.strokeBorder(.white.opacity(isCurrent ? 0.9 : 0.35), lineWidth: isCurrent ? 2 : 1.5))
             }
         }
         .scaleEffect(isOn ? 1.08 : isCurrent ? 1 : 0.96)

@@ -80,9 +80,12 @@ extension CardSession {
         var joinsLeading = false, joinsTrailing = false
         if let (row, column) = rows.position(of: id) {
             let items = rows.rows[row].items
-            let isSameBurst = { (column: Int) in items.indices.contains(column) && self.burst(of: items[column].id)?.id == place.id }
-            joinsLeading = isSameBurst(column - 1)
-            joinsTrailing = isSameBurst(column + 1)
+            let isSameBurst = { (item: MediaItem?) in item.map { self.burst(of: $0.id)?.id == place.id } ?? false }
+            // Across a row break too, so a burst that wraps still reads as one run.
+            let before = column > 0 ? items[column - 1] : (row > 0 ? rows.rows[row - 1].items.last : nil)
+            let after = column + 1 < items.count ? items[column + 1] : (row + 1 < rows.rows.count ? rows.rows[row + 1].items.first : nil)
+            joinsLeading = isSameBurst(before)
+            joinsTrailing = isSameBurst(after)
         }
         return BurstBand(position: place.position, count: place.count, joinsLeading: joinsLeading, joinsTrailing: joinsTrailing)
     }

@@ -282,6 +282,17 @@ struct BurstSessionTests {
         #expect(session.burstBand(of: ids[4]) == nil)
         #expect(session.burstBand(of: ids[5])?.joinsLeading == false)
     }
+
+    @Test func theLineCarriesOnAcrossARowBreak() async throws {
+        let (session, ids) = try await makeBurstCard()
+        // Narrow enough that the burst wraps, whether rows are justified or the iPhone's three squares.
+        session.gridWidth = 1
+        #expect(ids[1...3].contains { session.rows.position(of: $0)?.column == 0 })
+        #expect(session.burstBand(of: ids[0]) == BurstBand(position: 1, count: 4, joinsLeading: false, joinsTrailing: true))
+        #expect(session.burstBand(of: ids[1]) == BurstBand(position: 2, count: 4, joinsLeading: true, joinsTrailing: true))
+        #expect(session.burstBand(of: ids[2]) == BurstBand(position: 3, count: 4, joinsLeading: true, joinsTrailing: true))
+        #expect(session.burstBand(of: ids[3]) == BurstBand(position: 4, count: 4, joinsLeading: true, joinsTrailing: false))
+    }
 }
 
 @MainActor @Suite(.serialized)
