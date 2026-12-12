@@ -97,7 +97,13 @@ struct FullScreenView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            // Where the tiles are measured: on iOS the grid is inside a navigation stack, which
+            // the window's named space doesn't reach, so they fall back to the screen's.
+            #if os(iOS)
+            let container = geometry.frame(in: .global)
+            #else
             let container = geometry.frame(in: .named(LayoutTracker.space))
+            #endif
             let presented = session.fullScreenPresented
             // With Reduce Motion it only fades.
             let source = session.fullScreenClosesInPlace || reduceMotion ? nil : sourceFrame(in: container)
@@ -106,7 +112,20 @@ struct FullScreenView: View {
             let frame = presented ? target : (source ?? target)
 
             ZStack(alignment: .bottom) {
-                Color.black.opacity(presented ? (reduceTransparency ? 1 : Self.backdrop) * (1 - pullProgress) : 0)
+                // Pulling down in the burst view goes back to its stack, not the grid, so the grid
+                // stays covered and the stack shows through instead.
+                Color.black.opacity(presented ? (reduceTransparency ? 1 : Self.backdrop) * (isBurstView ? 1 : 1 - pullProgress) : 0)
+
+                if isBurstView, let parent = session.openStack {
+                    let under = fittedFrame(in: geometry.size, below: topInset + FullScreenStackEdges.height, aspect: parent.cover.aspectRatio)
+                    FullScreenImage(session: session, item: parent.cover, rounded: false)
+                        .frame(width: under.width, height: under.height)
+                        .background(alignment: .top) { FullScreenStackEdges() }
+                        .position(x: under.midX, y: under.midY)
+                        .opacity(min(pullProgress * 3, 1))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
 
                 FullScreenShot(session: session, item: item, bucket: bucket, alreadyOnNAS: alreadyOnNAS)
                     .frame(width: target.width, height: target.height)
@@ -145,9 +164,11 @@ struct FullScreenView: View {
                             }
                         }
                         // With no tile to shrink into, it sinks back slightly as it fades.
-                        .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * pullProgress) * (1 - 0.06 * (swipeIntent?.progress ?? 0)))
+                        .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * (presented ? pullProgress : 0)) * (1 - 0.06 * (swipeIntent?.progress ?? 0)))
                         .position(x: frame.midX, y: frame.midY)
-                        .offset(route == nil || pull.height > 0 ? pull : CGSize(width: pull.width * 0.5, height: pull.height * 0.7))
+                        // Dropped in the same update that starts the shrink into the tile, so one
+                        // animation carries the photo there from under the finger.
+                        .offset(!presented ? .zero : route == nil || pull.height > 0 ? pull : CGSize(width: pull.width * 0.5, height: pull.height * 0.7))
                         .opacity(presented || source != nil ? 1 : 0)
                         .id(item.id)
                         .transition(.identity)
@@ -251,9 +272,11 @@ struct FullScreenView: View {
                 panBase = .zero
             }
             .onChange(of: presented) { _, presented in
-                // Closing shrinks the photo into its tile from wherever the finger left it.
-                guard !presented, pull != .zero else { return }
-                withAnimation(CardSession.closing) { pull = .zero }
+                // Closing has already let go of these (see the photo's offset), so the next opening
+                // starts afresh.
+                guard !presented else { return }
+                pull = .zero
+                pinch = 1
             }
         }
     }
@@ -275,8 +298,9 @@ struct FullScreenView: View {
                     openBurst(byGesture: true)
                     pinch = 1
                 } else if value.magnification < 0.8 {
+                    // The shrink into the tile takes it from where the fingers left it.
+                    if isBurstView { withAnimation(CardSession.closing) { pinch = 1 } }
                     session.toggleFullScreen()
-                    withAnimation(CardSession.closing) { pinch = 1 }
                 } else {
                     withAnimation(.snappy(duration: 0.3)) { pinch = 1 }
                 }
@@ -377,9 +401,10 @@ struct FullScreenView: View {
                     session.keepAndMoveOn(to: intent.route)
                 }
             } else if translation.height > 120 || predicted.height > 400 {
-                // Together with the shrink, so the photo carries on from under the finger.
+                // Left where the finger let go until the shrink into the tile starts, which can
+                // wait for the grid to scroll; letting go back sooner sent it to the middle first.
+                if isBurstView { withAnimation(CardSession.closing) { pull = .zero } }
                 session.toggleFullScreen()
-                withAnimation(CardSession.closing) { pull = .zero }
             } else {
                 withAnimation(.snappy(duration: 0.3)) { pull = .zero }
             }
@@ -691,7 +716,7 @@ private struct FullScreenImage: View {
                 .onChange(of: session.playbackToggles) { playback?.togglePlaying() }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: rounded ? 7 : 0))
+        .clipShape(RoundedRectangle(cornerRadius: rounded && !Device.isPhone ? 7 : 0))
         .task(id: item.id) {
             // The player draws a clip at full size itself.
             let size = item.kind == .video ? Thumbnails.gridSize : Thumbnails.fullSize

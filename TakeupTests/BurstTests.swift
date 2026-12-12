@@ -138,9 +138,6 @@ struct BurstSessionTests {
         #expect(session.burst(of: ids[1]) == nil)
         #expect(!session.perform("b", command: false))
 
-        session.shotOrder = ShotOrder(key: .captureDate, ascending: true)
-        session.showsBursts = false
-        #expect(session.burst(of: ids[1]) == nil)
     }
 
     @Test func bKeepsTheShotRejectsTheRestOfItsBurstAndMovesOn() async throws {

@@ -6,14 +6,12 @@ struct CardWorkspace<Placeholder: View>: View {
     @ViewBuilder let placeholder: Placeholder
 
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
-    @AppStorage(Bursts.shownKey) private var showsBursts = true
     @AppStorage(Bursts.stackedKey) private var stacksBursts = true
 
     var body: some View {
         layout
             .environment(\.destination, session.destination)
             .onChange(of: order, initial: true) { session.shotOrder = order }
-            .onChange(of: showsBursts, initial: true) { session.showsBursts = showsBursts }
             .onChange(of: stacksBursts, initial: true) { session.stacksBursts = stacksBursts }
             // Photos's tab goes when Photos is turned off.
             .onChange(of: session.tabs) { _, tabs in
@@ -147,10 +145,9 @@ struct TabChoices: View {
 }
 
 /// The grid's order, as in Finder: by capture date, name, type or size, either way round; and
-/// whether bursts are shown, which only capture date keeps together.
+/// whether bursts are stacked, which only capture date keeps together.
 struct SortMenu: View {
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
-    @AppStorage(Bursts.shownKey) private var showsBursts = true
     @AppStorage(Bursts.stackedKey) private var stacksBursts = true
 
     var body: some View {
@@ -165,11 +162,8 @@ struct SortMenu: View {
             }
             .pickerStyle(.inline)
             Section {
-                Toggle("Show Bursts", isOn: $showsBursts)
-                    .disabled(order.key != .captureDate)
-                    .help("Marks shots taken in quick succession. Only when sorted by capture date.")
                 Toggle("Stack Bursts", isOn: $stacksBursts)
-                    .disabled(order.key != .captureDate || !showsBursts)
+                    .disabled(order.key != .captureDate)
                     .help("Shows each burst as one stack, to open and choose keepers from.")
             }
         } label: {

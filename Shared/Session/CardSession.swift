@@ -113,11 +113,6 @@ final class CardSession {
             scrollRequest += 1
         }
     }
-    /// From the sort menu's setting. Bursts are shown only in capture-date order, the only one
-    /// that keeps their frames side by side.
-    var showsBursts = true {
-        didSet { if showsBursts != oldValue { sortingRevision += 1 } }
-    }
     /// From the sort menu's setting: a burst shows as one stacked tile.
     var stacksBursts = true {
         didSet { if stacksBursts != oldValue { sortingRevision += 1 } }
@@ -125,6 +120,8 @@ final class CardSession {
     /// The burst open in the burst view, by its first frame, where its frames are judged against
     /// each other in full screen.
     private(set) var openBurst: MediaItem.ID?
+    /// The stack the burst view went into, which closing it goes back to.
+    var openStack: Stack? { openBurst == nil ? nil : burstReturn.flatMap { stack(of: $0.tile) } }
     /// Bumped by Z, which zooms the burst view in or back out.
     private(set) var burstZoomToggles = 0
     /// Where full screen was when it opened the burst view, to go back to, and which way the user
@@ -162,8 +159,9 @@ final class CardSession {
     /// False while the full-screen image is growing out of, or shrinking back into, its tile.
     private(set) var fullScreenPresented = false
     /// How the full-screen image shrinks back into its tile: without a bounce, which would carry
-    /// it past the tile it's settling into.
-    static let closingTime = Duration.milliseconds(300)
+    /// it past the tile it's settling into. The tile shows again once the spring has all but
+    /// settled, a little after its nominal duration.
+    static let closingTime = Duration.milliseconds(380)
     static let closing = Animation.smooth(duration: 0.3)
     /// Bumped whenever shots are rejected or selected, which moves the cursor VoiceOver follows.
     private(set) var sortingChanges = 0
@@ -179,7 +177,8 @@ final class CardSession {
     static let rowHeight: CGFloat = 250
     /// The iPhone's tiles are square, about this wide, so three fit across in portrait.
     static let squareSide: CGFloat = 120
-    static let spacing: CGFloat = Device.isPhone ? 6 : 20
+    /// The iPhone's grid is edge to edge with hairline gaps, as in Photos, where room is short.
+    static let spacing: CGFloat = Device.isPhone ? 2 : 20
     @ObservationIgnored let layout = LayoutTracker()
     @ObservationIgnored private var prefetch: Task<Void, Never>?
     @ObservationIgnored private var lookAhead: Task<Void, Never>?
@@ -548,7 +547,7 @@ final class CardSession {
     /// Every shot in the sort menu's order, those of them the tab shows, and the grid's tiles for
     /// those: a stacked burst's first frame there stands for all of them.
     private var ordered: (all: [MediaItem], shown: [MediaItem], tiles: [MediaItem]) {
-        _ = (items, nasCopies, past, tab, tabMembers, shotOrder, showsBursts, stacksBursts)
+        _ = (items, nasCopies, past, tab, tabMembers, shotOrder, stacksBursts)
         if let orderCache, orderCache.revision == sortingRevision { return (orderCache.all, orderCache.shown, orderCache.tiles) }
         let all = shotOrder.sorted(items)
         let shown = all.filter(isInTab)
@@ -912,8 +911,9 @@ final class CardSession {
         return index
     }
 
-    /// Whether the grid shows bursts, and offers what's done to them.
-    var showingBursts: Bool { showsBursts && shotOrder.key == .captureDate && past == nil }
+    /// Whether the grid shows bursts, and offers what's done to them. Only in capture-date
+    /// order, the only one that keeps a burst's frames side by side.
+    var showingBursts: Bool { shotOrder.key == .captureDate && past == nil }
 
     /// A shot's place in its burst, while bursts are shown.
     func burst(of id: MediaItem.ID?) -> BurstIndex.Place? {
@@ -1451,7 +1451,9 @@ final class CardSession {
             if !fullScreenClosesInPlace, highlighted.count <= 1, let focusedID {
                 highlightOnly(focusedID)
             }
-            let onScreen = focusedID.flatMap { layout.tiles[$0] }.map { layout.viewport.intersects($0) } ?? false
+            // Where the grid scrolls to the tile, even one only under a bar, the image waits to
+            // shrink into it until it's where it will stay.
+            let onScreen = focusedID.flatMap { layout.tiles[$0] }.map { layout.isClear($0, margin: 10) } ?? false
             scrollRequest += 1
             let close = { [self] in
                 let closing = fullScreenID

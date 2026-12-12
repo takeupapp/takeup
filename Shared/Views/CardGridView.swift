@@ -10,7 +10,9 @@ struct CardGridView: View {
 
     fileprivate static let rejectedHint = "Kept \(RejectedBin.keepDays) days in the \(Device.name)'s Rejected bin"
     /// How far the grid's rows sit from its sides and bottom.
-    nonisolated static let inset: CGFloat = Device.isPhone ? 12 : 26
+    nonisolated static let inset: CGFloat = Device.isPhone ? 0 : 26
+    /// How far the line above the grid sits from the sides, where the grid itself runs to them.
+    private static let captionInset: CGFloat = Device.isPhone ? 16 : 0
 
     /// Read by the tiles through the session; here so turning it on or off in Settings redraws them.
     @AppStorage(PhotosOption.key) private var addsToPhotos = false
@@ -70,10 +72,12 @@ struct CardGridView: View {
                         }
                         // As tall as with the button, so it coming and going moves no row.
                         .frame(minHeight: 32)
+                        .padding(.horizontal, Self.captionInset)
                         #if os(iOS)
                         if session.past == nil, session.tab != .onNAS, !session.isPicking, !session.displayOrder.isEmpty, verticalSizeClass != .compact {
                             TipView(GridTip(offersPhotos: session.offersPhotos))
                                 .tipBackground(Color.surface)
+                                .padding(.horizontal, Self.captionInset)
                         }
                         #endif
                         grid
@@ -158,6 +162,7 @@ struct CardGridView: View {
                     .frame(maxWidth: .infinity, minHeight: 60)
                     .padding(.horizontal, 12)
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5])).foregroundStyle(.quaternary))
+                    .padding(.horizontal, Self.captionInset)
             } else {
                 let offersPhotos = session.offersPhotos
                 let isPicking = session.isPicking

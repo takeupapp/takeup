@@ -31,7 +31,8 @@ struct TileView: View {
     /// leaves rather than being lifted away the moment it's made.
     @State private var liftHeld = false
 
-    private let cornerRadius: CGFloat = 7
+    /// Square on the iPhone, whose tiles meet with hairline gaps as in Photos.
+    private let cornerRadius: CGFloat = Device.isPhone ? 0 : 7
 
     /// e.g. `0:14`, or `1:02:07` for an hour or more.
     static func length(_ seconds: Double) -> String {
@@ -41,9 +42,10 @@ struct TileView: View {
             : duration.formatted(.time(pattern: .minuteSecond))
     }
 
+    /// Not on the iPhone, where it would cover much of a small tile.
     @ViewBuilder
     private var name: some View {
-        if hovering || isFocused {
+        if hovering || isFocused, !Device.isPhone {
             Text(item.stem)
                 .font(.caption2)
                 .foregroundStyle(.white)
@@ -127,7 +129,8 @@ struct TileView: View {
     private var isLifted: Bool { hovering && !liftHeld }
 
     var body: some View {
-        if stack != nil {
+        // The iPhone's tiles stay one size, the badge alone marking a stack.
+        if stack != nil, !Device.isPhone {
             tile
                 .padding(.top, Self.stackEdge * 2)
                 .background(alignment: .top) { stackEdges }
@@ -229,9 +232,10 @@ struct TileView: View {
             }
             .overlay {
                 if isFocused {
-                    RoundedRectangle(cornerRadius: cornerRadius + 4)
+                    // Inside the iPhone's tiles, which leave no room between them for a ring.
+                    RoundedRectangle(cornerRadius: Device.isPhone ? 0 : cornerRadius + 4)
                         .strokeBorder(bucket.highlight, lineWidth: 3)
-                        .padding(-5)
+                        .padding(Device.isPhone ? 0 : -5)
                 }
             }
             .contentShape(Rectangle())
@@ -297,13 +301,15 @@ struct BurstBand: Equatable {
 }
 
 /// The line under a burst's frames, reaching across the gaps between them so a burst reads as one
-/// run: a shape, so it doesn't depend on telling colours apart.
+/// run: a shape, so it doesn't depend on telling colours apart. The iPhone's grid has no room
+/// between rows, so there it runs along the frames' bottom edge instead.
 private struct BurstLine: View {
     let band: BurstBand
 
     /// Below the focus ring, which reaches 5 points past the tile, and clear of the next row's.
-    private static let gap: CGFloat = 9
-    private static let thickness: CGFloat = 3
+    private static let gap: CGFloat = Device.isPhone ? 0 : 9
+    private static let thickness: CGFloat = Device.isPhone ? 4 : 3
+    private static let endInset: CGFloat = Device.isPhone ? 8 : 0
 
     var body: some View {
         let reach = CardSession.spacing / 2
@@ -311,11 +317,12 @@ private struct BurstLine: View {
         let trailing = band.joinsTrailing ? 0 : Self.thickness / 2
         UnevenRoundedRectangle(topLeadingRadius: leading, bottomLeadingRadius: leading,
                                bottomTrailingRadius: trailing, topTrailingRadius: trailing)
-            .fill(.secondary)
+            .fill(Device.isPhone ? AnyShapeStyle(Color.marigold) : AnyShapeStyle(.secondary))
             .frame(height: Self.thickness)
-            .padding(.leading, band.joinsLeading ? -reach : 0)
-            .padding(.trailing, band.joinsTrailing ? -reach : 0)
-            .offset(y: Self.gap + Self.thickness)
+            // Ends short of the tile on the iPhone, so two bursts side by side read as two.
+            .padding(.leading, band.joinsLeading ? -reach : Self.endInset)
+            .padding(.trailing, band.joinsTrailing ? -reach : Self.endInset)
+            .offset(y: Device.isPhone ? 0 : Self.gap + Self.thickness)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
