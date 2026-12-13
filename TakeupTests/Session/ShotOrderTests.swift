@@ -52,13 +52,13 @@ struct ShotOrderTests {
         #expect(stems(ShotOrder(key: .fileSize, ascending: true), shots) == ["OLD", "A", "B", "BIG"])
     }
 
-    @Test func itIsRememberedAsText() {
-        for key in ShotOrder.Key.allCases {
-            for ascending in [true, false] {
-                let order = ShotOrder(key: key, ascending: ascending)
-                #expect(ShotOrder(rawValue: order.rawValue) == order)
-            }
-        }
+    @Test(arguments: ShotOrder.Key.allCases, [true, false])
+    func itIsRememberedAsText(key: ShotOrder.Key, ascending: Bool) {
+        let order = ShotOrder(key: key, ascending: ascending)
+        #expect(ShotOrder(rawValue: order.rawValue) == order)
+    }
+
+    @Test func textThatIsNoOrderIsNotTakenForOne() {
         #expect(ShotOrder(rawValue: "nonsense") == nil)
     }
 }

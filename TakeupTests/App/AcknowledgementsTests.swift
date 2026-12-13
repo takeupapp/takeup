@@ -7,15 +7,12 @@ import Testing
 @testable import Takeup
 
 struct AcknowledgementsTests {
-    private let everything = [Acknowledgement.amsmb2, .libsmb2, .sentry, .sparkle]
-
-    @Test func everyLicenceIsBundled() {
-        for item in everything {
-            for file in item.licenceFiles {
-                #expect(Bundle.main.url(forResource: file, withExtension: "txt") != nil, "\(file).txt isn't in the app")
-            }
-            #expect(item.licenceText.count > 1000, "\(item.name)'s licence text is missing")
+    @Test(arguments: [Acknowledgement.amsmb2, .libsmb2, .sentry, .sparkle])
+    func everyLicenceIsBundled(item: Acknowledgement) {
+        for file in item.licenceFiles {
+            #expect(Bundle.main.url(forResource: file, withExtension: "txt") != nil, "\(file).txt isn't in the app")
         }
+        #expect(item.licenceText.count > 1000, "\(item.name)'s licence text is missing")
     }
 
     /// Bumping a package in project.yml means updating its acknowledgement and licence too.
