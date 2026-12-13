@@ -1,0 +1,8 @@
+* text=auto
+
+# Photos and videos, in "Sample Shots" and wherever a test card's files end up.
+*.JPG binary
+*.RAF binary
+*.ARW binary
+*.MOV binary
+*.png binary

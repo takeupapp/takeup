@@ -8,11 +8,12 @@ free, for iPad and Mac.
 
 - Website, support and privacy policy: [takeupapp.com](https://takeupapp.com)
 - Questions and bug reports: [Issues](../../issues), or [support@takeupapp.com](mailto:support@takeupapp.com)
+- Security problems, and anything that lost a shot: see [SECURITY.md](SECURITY.md)
 - Tips: [Buy Me a Coffee](https://buymeacoffee.com/keeganjones), or in the iPad app
 
 ## Building it
 
-You'll need macOS 26 and Xcode 26, and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+You'll need macOS 26 or later and Xcode 27, and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 (`brew install xcodegen`). The Xcode project is made from `project.yml`, so it isn't in the repo.
 
 ```sh
@@ -30,19 +31,30 @@ open Takeup.xcodeproj
 
 Takeup copies and erases real files, so there are ways to work on it without touching your own:
 
-- `Tools/sandbox.sh /Volumes/SOMECARD` runs a Debug build with its own data, its own log, a folder
-  standing in for the NAS, and a disk-image copy of the card. Nothing else is read or written.
+- `Tools/sandbox.sh /Volumes/SOMECARD` builds and runs a Debug build with its own data, its own log,
+  a folder standing in for the NAS, and a disk-image copy of the card. Nothing else is read or
+  written. Without a camera card, `Tools/sandbox.sh "Sample Shots"` uses the shots in the repo.
 - `Tools/test.sh` runs the unit tests, Mac then iPad, in a throwaway sandbox. The Mac tests run inside
   the app, so run them this way, or with `TAKEUP_SANDBOX` set, never against your real settings.
+  Every pull request, and every change to `main`, gets the same tests and a Release build of both
+  apps from [GitHub Actions](.github/workflows/ci.yml).
 - **Try with Sample Shots**, on the first screen, opens a card that comes with the app.
 
 ## How it's organized
 
 | Folder | What's there |
 |---|---|
-| `Shared/` | Almost everything: the card, sorting, importing, verifying, erasing, destinations and the views |
+| `Shared/` | Almost everything, for both apps: |
+| `Shared/Card/` | Reading a card: scanning it, shot details, thumbnails |
+| `Shared/Session/` | A card while it's open: sorting, bursts, undo, and the app's state |
+| `Shared/Import/` | Copying, verifying and erasing: what decides a shot is safe |
+| `Shared/Destinations/`, `Shared/NAS/`, `Shared/Photos/` | Where shots go: a folder, a NAS (its settings, passwords and sharing between devices) or the Photos library |
+| `Shared/TestMode/` | Test Mode, and the made-up cards and faults it tries imports with. Not in Release builds |
+| `Shared/Views/`, `Shared/Support/` | The views, and the log, sandbox and helpers |
 | `macOS/`, `iOS/` | What differs: card access, SMB (Finder's mounts on Mac, [AMSMB2](https://github.com/amosavian/AMSMB2) on iPad), background work and a few views |
-| `TakeupTests/` | Unit tests for both apps |
+| `TakeupTests/` | Unit tests for both apps, in folders named like `Shared/`'s |
+| `TakeupPadUITests/` | A driver for trying the iPad app in the simulator (`Tools/ipad-sandbox.sh`) |
+| `Sample Shots/` | The card that comes with the app |
 | `Tools/` | Scripts for the sandbox, tests and Mac releases |
 | `Design/` | The code that draws the icon and the sample shots |
 

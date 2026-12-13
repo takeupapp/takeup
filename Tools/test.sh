@@ -21,6 +21,7 @@ derived=/tmp/takeup-dd-$name
 # Packages are the same in every checkout, and the lock keeps two runs from resolving at once.
 packages=/tmp/takeup-packages
 failed=0
+# TAKEUP_XCODEBUILD_ARGS adds build settings, as CI does to sign without the maintainer's team.
 
 # Each cache is 5-9 GB and agents make a checkout per task: keep the 3 most recently used, and drop
 # any whose checkout is gone.
@@ -42,7 +43,8 @@ run() {
     rm -rf /tmp/takeup-tests
     xcodebuild test -project Takeup.xcodeproj -scheme $scheme -destination $destination \
         -derivedDataPath $derived/$label -clonedSourcePackagesDirPath $packages -packageAuthorizationProvider netrc \
-        ${@/#/-only-testing:$target/} > $log 2>&1 || result=$?
+        -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+        ${@/#/-only-testing:$target/} ${=TAKEUP_XCODEBUILD_ARGS:-} > $log 2>&1 || result=$?
     grep -aE "error:|recorded an issue|Test run with|Executed .* tests?" $log | sort -u | cut -c1-300 | head -30 || true
     # A filter that matches nothing passes.
     if (( result == 0 )) && ! grep -aqE "Test run with [1-9]|Executed [1-9]" $log; then

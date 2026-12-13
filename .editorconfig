@@ -1,0 +1,28 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{swift,metal,sh,py}]
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml,json,storekit}]
+indent_style = space
+indent_size = 2
+
+# As Xcode writes them.
+[*.{plist,entitlements,xcprivacy}]
+indent_style = tab
+
+# Other projects' license texts, kept exactly as they came.
+[Shared/Licenses/**]
+trim_trailing_whitespace = unset
+insert_final_newline = unset
+
+# Xcode writes some asset catalog files without a final newline.
+[**.xcassets/**]
+insert_final_newline = unset

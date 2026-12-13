@@ -12,7 +12,8 @@ installed=/Applications/Takeup.app
 cd $project
 xcodegen generate
 xcodebuild build -project Takeup.xcodeproj -scheme Takeup -configuration Internal \
-    -destination 'platform=macOS,arch=arm64' -derivedDataPath build -allowProvisioningUpdates -quiet
+    -destination 'platform=macOS,arch=arm64' -derivedDataPath build \
+    -clonedSourcePackagesDirPath /tmp/takeup-packages -allowProvisioningUpdates -quiet
 # It shares the NAS through iCloud Keychain, which takes a profile that lasts a year.
 expires=$(security cms -D -i $app/Contents/embedded.provisionprofile | plutil -extract ExpirationDate raw -)
 
