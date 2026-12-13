@@ -36,7 +36,7 @@ final class ScreenshotTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let root = URL.testFolder.appending(path: "shots-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let samples = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sample Shots/DCIM")
+        let samples = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sample Shots/DCIM")
         try FileManager.default.copyItem(at: samples, to: root.appending(path: "DCIM"))
         Sandbox.defaults.set(true, forKey: PhotosOption.key)
         session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: root.appending(path: "rejects.json")),

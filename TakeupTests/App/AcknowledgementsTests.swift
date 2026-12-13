@@ -16,7 +16,7 @@ struct AcknowledgementsTests {
 
     /// Bumping a package in project.yml means updating its acknowledgement and licence too.
     @Test func versionsMatchTheProject() throws {
-        let project = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "project.yml"), encoding: .utf8)
+        let project = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "project.yml"), encoding: .utf8)
         for item in [Acknowledgement.amsmb2, .sentry, .sparkle] {
             guard let range = project.range(of: "\n  \(item.name):\n") else { continue }
             let entry = project[range.upperBound...].split(separator: "\n").prefix(3)
