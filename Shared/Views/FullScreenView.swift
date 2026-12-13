@@ -819,12 +819,14 @@ private struct Filmstrip: View {
                 let index = starts.lastIndex { $0 - Self.spacing / 2 <= x } ?? 0
                 if shots[index].id != session.fullScreenID { session.showInFullScreen(shots[index].id, animated: false) }
             }
-            .onChange(of: current, initial: true) { old, new in
+            // The shot's place moves too when one before it turns out a different shape, as a clip
+            // does once its video is read.
+            .onChange(of: StripTarget(index: current, centre: centres.indices.contains(current) ? centres[current] : nil), initial: true) { old, new in
                 // Not while the user is scrolling the strip; but while it's still gliding to the last
                 // shot, as happens with every step of a held arrow key, it heads for this one instead.
-                guard phase != .interacting, phase != .decelerating, centres.indices.contains(new) else { return }
-                let animated = old != new && session.lastStepAnimated
-                withAnimation(animated ? Motion.unlessReduced(.snappy(duration: 0.25)) : nil) { position.scrollTo(x: centres[new]) }
+                guard phase != .interacting, phase != .decelerating, let centre = new.centre else { return }
+                let animated = old.index != new.index && session.lastStepAnimated
+                withAnimation(animated ? Motion.unlessReduced(.snappy(duration: 0.25)) : nil) { position.scrollTo(x: centre) }
             }
             // A new strip for each level, scrolled to the shot from the start: the shot's place can
             // be the same in both lists, so nothing above would see it change.
@@ -832,6 +834,11 @@ private struct Filmstrip: View {
         }
         .frame(height: Self.height)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { session.layout.filmstrip = $0 }
+    }
+
+    private struct StripTarget: Equatable {
+        let index: Int
+        let centre: CGFloat?
     }
 
     private static func starts(of widths: [CGFloat]) -> [CGFloat] {
