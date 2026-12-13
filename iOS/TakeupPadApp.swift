@@ -32,6 +32,9 @@ struct TakeupPadApp: App {
             HostedView(host: host) { model in
                 PadContentView(model: model, access: access, showingSettings: $showingSettings)
                     .task { model.importer.startWorking() }
+                    #if TEST_MODE
+                    .task { await TransitionScript.runIfAsked(model: model) }
+                    #endif
             }
         }
         .commands {
