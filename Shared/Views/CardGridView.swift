@@ -104,6 +104,9 @@ struct CardGridView: View {
                     #endif
                     .coordinateSpace(.named(LayoutTracker.content))
                 }
+                #if os(iOS)
+                .modifier(SteadyBottomInset(safeBottom: geometry.safeAreaInsets.bottom, width: geometry.size.width))
+                #endif
                 .scrollPosition($position)
                 .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { session.layout.scroll = $1 }
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 30 } action: { isCaptionHidden = $1 }
@@ -425,3 +428,31 @@ struct RowsView<Tile: View>: View {
         }
     }
 }
+
+#if os(iOS)
+/// The iPhone's tab bar shrinks on scrolling down, folding the bar above it into its row. The room
+/// below the grid shrank with it, which at the grid's end pulled the last row back down the screen;
+/// that read as scrolling up and brought the bars back, over and over. So the grid keeps the room
+/// the full bars take, until it's resized.
+private struct SteadyBottomInset: ViewModifier {
+    let safeBottom: CGFloat
+    let width: CGFloat
+    @State private var kept: CGFloat = 0
+
+    /// Between the last row and the bars.
+    private static let gap: CGFloat = 12
+
+    func body(content: Content) -> some View {
+        if Device.isPhone {
+            content
+                .ignoresSafeArea(.container, edges: .bottom)
+                .contentMargins(.bottom, kept + Self.gap, for: .scrollContent)
+                .contentMargins(.bottom, kept, for: .scrollIndicators)
+                .onChange(of: safeBottom, initial: true) { _, new in kept = max(kept, new) }
+                .onChange(of: width) { kept = safeBottom }
+        } else {
+            content
+        }
+    }
+}
+#endif
