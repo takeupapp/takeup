@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// "Same on all my devices" in Destination, with any change from another device still to be decided on.
@@ -16,6 +20,7 @@ struct SharedNASSection: View {
             if let offer = sync.offer {
                 LabeledContent("Changed on \(offer.source)") {
                     Button("Review…") { review = SharedNASReview(offer, sync: sync) }
+                        .disabled(SharedNASAsking.shared.isUp)
                 }
             }
             if !sync.isOn, sync.shared?.nas != nil {

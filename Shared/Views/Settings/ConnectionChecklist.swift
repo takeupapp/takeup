@@ -1,15 +1,21 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// The connection check's steps, each with a pass or fail mark and, for a failure, what to fix.
 struct ConnectionChecklist: View {
     let check: ConnectionCheck
+    /// Grows with the text, as the marks in it do.
+    @ScaledMetric private var markSize: CGFloat = 20
 
     var body: some View {
         ForEach(check.steps) { step in
             let status = check.status(of: step)
             HStack(alignment: .top, spacing: 10) {
                 mark(status)
-                    .frame(width: 20, height: 20)
+                    .frame(width: markSize, height: markSize)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(step.title)
                         .foregroundStyle(status == .skipped ? .secondary : .primary)

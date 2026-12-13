@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// ⇧ and ⌘ as they change a click; the iPad has its own way to pick several.
@@ -493,7 +497,7 @@ final class CardSession {
     func count(of tab: Tab) -> Int {
         switch tab {
         case .all: allShots(in: .selected).count + allShots(in: .rejected).count
-        case .photos: allShots(in: .selected).count(where: isForPhotos)
+        case .photos: allShots(in: .selected).count(where: forPhotos)
         case .selected, .rejected, .onNAS: allShots(in: tab.bucket ?? .selected).count
         }
     }
@@ -505,12 +509,12 @@ final class CardSession {
         return offersPhotos ? Tab.allCases : Tab.allCases.filter { $0 != .photos }
     }
 
-    /// Whether `item` is one the tab would show now.
-    private func belongs(_ item: MediaItem, in tab: Tab) -> Bool {
+    /// Whether a shot is one the tab would show now.
+    private func belonging(in tab: Tab) -> (MediaItem) -> Bool {
         switch tab {
-        case .all: bucket(of: item) != .onNAS
-        case .photos: isForPhotos(item)
-        case .selected, .rejected, .onNAS: bucket(of: item) == tab.bucket
+        case .all: { self.bucket(of: $0) != .onNAS }
+        case .photos: forPhotos
+        case .selected, .rejected, .onNAS: { self.bucket(of: $0) == tab.bucket }
         }
     }
 
@@ -590,7 +594,7 @@ final class CardSession {
     /// comes in.
     func refreshTab() {
         if tab.keepsItsShots {
-            tabMembers = Set(items.filter { belongs($0, in: tab) }.map(\.id))
+            tabMembers = Set(items.filter(belonging(in: tab)).map(\.id))
         } else if !tabMembers.isEmpty {
             tabMembers = []
         }
@@ -603,11 +607,19 @@ final class CardSession {
     /// those that joined it.
     var changedInTab: Int {
         guard tab.keepsItsShots else { return 0 }
-        let tab = tab
-        let left = tabShots.count { !belongs($0, in: tab) }
-        let joined = items.count { belongs($0, in: tab) && !tabMembers.contains($0.id) && !isAlreadyThere($0) }
+        _ = (items, nasCopies, past, tabMembers, rejects.keys)
+        // Not for Photos, whose shots also turn on Settings and on what was said of each shot,
+        // which no revision counts.
+        let key = tab == .photos ? nil : standingKey
+        if let key, let changedCache, changedCache.key == key { return changedCache.changed }
+        let belongs = belonging(in: tab)
+        let left = tabShots.count { !belongs($0) }
+        let joined = items.count { belongs($0) && !tabMembers.contains($0.id) && !isAlreadyThere($0) }
+        if let key { changedCache = (key, left + joined) }
         return left + joined
     }
+
+    @ObservationIgnored private var changedCache: (key: StandingKey, changed: Int)?
 
     /// The grid's rows.
     var rows: JustifiedLayout {
@@ -1168,9 +1180,12 @@ final class CardSession {
 
     /// Whether `item` is to be added to Photos once it's imported: a keeper the user sent there, or
     /// didn't take off when every keeper goes.
-    func isForPhotos(_ item: MediaItem) -> Bool {
-        guard past == nil, bucket(of: item) == .selected, let shots = PhotosOption.shots(to: destination) else { return false }
-        return photos.decision(for: item) ?? (shots == .every)
+    func isForPhotos(_ item: MediaItem) -> Bool { forPhotos(item) }
+
+    /// `isForPhotos` for many shots, with Settings read once for them all.
+    private var forPhotos: (MediaItem) -> Bool {
+        guard past == nil, let shots = PhotosOption.shots(to: destination) else { return { _ in false } }
+        return { self.bucket(of: $0) == .selected && self.photos.decision(for: $0) ?? (shots == .every) }
     }
 
     /// Nil for a shot whose route can't change: one already at the destination, or in a past import.
@@ -1181,12 +1196,6 @@ final class CardSession {
         case .rejected: return .nowhere
         case .selected: return isForPhotos(item) ? .destinationAndPhotos : .destination
         }
-    }
-
-    /// The route every one of `shots` has, or nil if they differ.
-    func sharedRoute(of shots: [MediaItem]) -> Route? {
-        let routes = Set(shots.compactMap(route(of:)))
-        return routes.count == 1 ? routes.first : nil
     }
 
     /// Sends shots to one place, as one step to undo. A reject keeps whether it was going to Photos,

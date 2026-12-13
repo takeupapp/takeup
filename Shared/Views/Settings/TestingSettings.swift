@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 #if TEST_MODE
 import SwiftUI
 
@@ -75,7 +79,7 @@ struct TestingSettings: View {
                 Toggle("Hide the folder", isOn: Binding(get: { !destination.testsVisibly }, set: { hides in apply { $0.testsVisibly = !hides } }))
             }
             if let refusal {
-                Text(refusal).font(.callout).foregroundStyle(.red)
+                ProblemText(refusal)
             }
         } header: {
             Text("Where Test Files Go")

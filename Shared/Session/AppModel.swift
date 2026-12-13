@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 /// What a window works with: the NAS index, the open card and the imports, and what the user is
@@ -176,8 +180,7 @@ final class AppModel {
     /// Notices a folder destination going and coming back, as nothing says when one does: iPadOS
     /// doesn't tell of drives, nor any system of a folder moved or deleted. Runs until cancelled.
     func watchFolder() async {
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(15))
+        while (try? await Task.sleep(for: .seconds(15))) != nil {
             guard library.destination.kind == .folder, library.status != .refreshing else { continue }
             let isThere = await NAS.target(for: nil).store.checkConnected()
             if isThere != (library.status == .ready) { await refreshLibrary() }

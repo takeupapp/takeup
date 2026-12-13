@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Observation
 
@@ -168,7 +172,7 @@ final class OnboardingFlow {
             if shares.isEmpty { signInProblem = "\(address) offers no shares to \(settings.user)." }
             return !shares.isEmpty
         } catch is SMBNAS.SignInFailed {
-            signInProblem = "\(address) didn't accept the user name and password. Check them, and that \(settings.user) may use SMB (file sharing) on the NAS."
+            signInProblem = DestinationProbe.signInRefused(at: address, user: settings.user)
         } catch {
             signInProblem = "\(address) answers, but Takeup couldn't list its shares. Check that SMB (file sharing) is turned on there, then try again."
         }

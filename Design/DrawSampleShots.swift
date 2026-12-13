@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Makes the sample card in "Sample Shots/": swift Design/DrawSampleShots.swift [card folder] [shot...]
 // Every picture is computed from Design/SampleShots.metal; nothing is photographed or downloaded.
 // Naming shots (e.g. DSC_0104) makes only those. Takes a few minutes on an Apple silicon Mac.

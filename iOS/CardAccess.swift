@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 /// The card folder the user picked. iPadOS only lets the app into a folder the user chose, and
@@ -54,8 +58,20 @@ final class CardAccess {
         }
     }
 
+    /// While a picked card is being opened, so the card remembered from last time isn't opened
+    /// under it.
+    private var isOpening = false
+
     /// Holds `url` open, letting go of the card before it.
     func use(_ url: URL) async throws(Refusal) {
+        isOpening = true
+        defer { isOpening = false }
+        try await open(url)
+        // The card before it is let go of by now, so opening nothing has to be said.
+        guard card != nil || SampleShots.isOn else { throw .unreadable }
+    }
+
+    private func open(_ url: URL) async throws(Refusal) {
         release()
         guard !SampleShots.isOn else { return }
         guard url.startAccessingSecurityScopedResource() else {
@@ -130,7 +146,7 @@ final class CardAccess {
             return nil
         }
         // Picked or closed meanwhile.
-        guard card == nil, Sandbox.defaults.data(forKey: Self.bookmarkKey) == bookmark else { return nil }
+        guard card == nil, !isOpening, Sandbox.defaults.data(forKey: Self.bookmarkKey) == bookmark else { return nil }
         guard url.startAccessingSecurityScopedResource() else {
             if !quietly { ActivityLog.note("card", "iPadOS didn't let Takeup back into \(url.lastPathComponent), the card picked last time") }
             return nil
@@ -152,9 +168,7 @@ final class CardAccess {
     /// Off the main actor, as a drive that's gone can be slow to answer.
     @concurrent
     private static func resolve(_ bookmark: Data) async -> (url: URL, stale: Bool)? {
-        var stale = false
-        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
-        return (url, stale)
+        Bookmark.resolve(bookmark).map { ($0.url, $0.isStale) }
     }
 
     func release() {

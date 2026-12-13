@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// First-run setup, shown while no destination is set up: a sheet on both platforms.
@@ -109,7 +113,7 @@ struct OnboardingPage<Content: View>: View {
                 .accessibilityFocused($isHeadingFocused)
                 .task {
                     // Once the page has slid in, or VoiceOver goes to the Back button.
-                    try? await Task.sleep(for: .milliseconds(600))
+                    guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
                     isHeadingFocused = true
                 }
             Text(message)

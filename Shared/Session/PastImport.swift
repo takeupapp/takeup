@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 /// A finished import opened from the Imports panel, shown read-only: what went to the NAS, and
@@ -69,7 +73,7 @@ nonisolated struct PastImport: Equatable {
                 if let path = entry.beside, let url = await store(for: job.destination(of: entry))?.fileURL(of: path) { copies.insert(url) }
             }
             let found = copies.filter { $0.fileExists && !FolderStore.isOnlineOnly($0) }
-                .map { CardFile(url: $0, size: Int64((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)) }
+                .map { CardFile(url: $0, size: $0.fileSize ?? 0) }
             imported[shot] = found.isEmpty ? nil : found + files
         }
         let hiddenShots = Set(job.entries.map(\.shot)).count - imported.count

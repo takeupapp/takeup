@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// Settings as the iPad's own Settings app lays them out: a summary row per area, each opening a
@@ -94,11 +98,14 @@ struct SettingsView: View {
         ResetSection { dismiss() }
     }
 
+    /// Wide enough for the symbol at any text size.
+    @ScaledMetric private var symbolWidth: CGFloat = 28
+
     private func row(_ title: String, systemImage: String, detail: String, @ViewBuilder badge: () -> some View) -> some View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .foregroundStyle(Color.accentColor)
-                .frame(width: 28)
+                .frame(width: symbolWidth)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

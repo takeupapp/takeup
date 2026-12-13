@@ -1,0 +1,5 @@
+# Commits that only move or relabel code, for git blame to skip:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+713740836e2033a99c3d464f1cfc8af76118aeb5
+2e703d7a6dc1dc85441f0918b11e63bab1c89140
+97a2f1762cf8b80e4a357af960aab9b7b3cb8c9c

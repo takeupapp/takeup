@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// The connection check, which must pass before the destination is used, with how imports are
@@ -36,7 +40,7 @@ struct CheckStep: View {
             Section {
                 ConnectionChecklist(check: flow.check)
                 if let refusal = flow.refusal {
-                    Text(refusal).font(.callout).foregroundStyle(.red)
+                    ProblemText(refusal, announces: false)
                 }
             } footer: {
                 if flow.check.hasRun, !flow.check.isRunning, !flow.check.passed {

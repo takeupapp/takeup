@@ -1,4 +1,8 @@
 #!/bin/zsh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Builds the Mac app's Internal configuration (Release optimisation with Test Mode; see project.yml)
 # into build/ and installs it in /Applications, backing up the one there to ~/Backups first. The
 # running app is asked to quit, so it can say if uploads are unfinished, and is opened again after.
@@ -12,7 +16,8 @@ installed=/Applications/Takeup.app
 cd $project
 xcodegen generate
 xcodebuild build -project Takeup.xcodeproj -scheme Takeup -configuration Internal \
-    -destination 'platform=macOS,arch=arm64' -derivedDataPath build -allowProvisioningUpdates -quiet
+    -destination 'platform=macOS,arch=arm64' -derivedDataPath build \
+    -clonedSourcePackagesDirPath /tmp/takeup-packages -allowProvisioningUpdates -quiet
 # It shares the NAS through iCloud Keychain, which takes a profile that lasts a year.
 expires=$(security cms -D -i $app/Contents/embedded.provisionprofile | plutil -extract ExpirationDate raw -)
 

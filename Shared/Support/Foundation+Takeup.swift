@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import OSLog
 
@@ -22,12 +26,38 @@ nonisolated extension URL {
     private func written(within folder: URL) -> String? {
         let base = folder.path(percentEncoded: false)
         let path = path(percentEncoded: false)
-        guard path.hasPrefix(base) else { return nil }
-        let trimmed = String(path.dropFirst(base.count))
-        return trimmed.hasPrefix("/") ? String(trimmed.dropFirst()) : trimmed
+        if path == base { return "" }
+        // Up to a whole folder name: `/Volumes/CARD2` isn't in `/Volumes/CARD`.
+        let root = base.hasSuffix("/") ? base : base + "/"
+        guard path.hasPrefix(root) else { return nil }
+        return String(path.dropFirst(root.count))
     }
 
     var fileExists: Bool { FileManager.default.fileExists(atPath: path(percentEncoded: false)) }
+
+    /// Nil if there's no file there, or it can't be read.
+    var fileSize: Int64? { (try? resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) }
+
+    /// Read from the file system each time: a `URL` keeps the values it has read, so the same one
+    /// would miss a change.
+    func freshValues(forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues {
+        var url = self
+        url.removeAllCachedResourceValues()
+        return try url.resourceValues(forKeys: keys)
+    }
+}
+
+nonisolated extension URL {
+    /// Whether this and `other` are the same card's folder, however each was written.
+    func isSameCard(as other: URL) -> Bool {
+        func key(_ url: URL) -> URL { URL(filePath: url.path(percentEncoded: false), directoryHint: .isDirectory).standardizedFileURL }
+        return key(self) == key(other)
+    }
+
+    func isOnVolume(_ volume: URL) -> Bool {
+        let root = volume.standardizedFileURL.path(percentEncoded: false)
+        return isSameCard(as: volume) || standardizedFileURL.path(percentEncoded: false).hasPrefix(root.hasSuffix("/") ? root : root + "/")
+    }
 }
 
 /// Small JSON files the app keeps in `AppPaths.support`.

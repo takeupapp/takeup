@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// The menu bar icon's window: upload progress while the main window is closed, or that Takeup is
@@ -111,7 +115,7 @@ extension Importer {
     var headline: String {
         switch activity {
         case .uploading: uploadingTo?.sending ?? "Uploading"
-        case .erasing(let id): "Erasing \(jobs.first { $0.id == id }?.cardName ?? "a card")"
+        case .erasing(let id): "Erasing \(job(id)?.cardName ?? "a card")"
         case .stopped(let problem): problem.title
         case .idle where step == .copying: "Copying a card"
         case .idle where !pendingJobs.isEmpty: nextDestination.sending

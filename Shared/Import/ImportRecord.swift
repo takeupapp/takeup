@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 /// One import's progress, saved after every file so an upload interrupted by a quit, a crash or
@@ -72,6 +76,8 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
         /// Where it was on the card: every file of a shot is in one folder.
         var cardPath: String { "\((shot as NSString).deletingLastPathComponent)/\(originalName)" }
         var isSidecar: Bool { SidecarName.isSidecar(originalName) }
+        /// An edit or a clip's extras, which alone aren't the shot.
+        var isSideFile: Bool { CardScanner.isSideFile((originalName as NSString).pathExtension.lowercased()) }
         var nasPath: String? { nasName.map { NASPath.join(folder, $0) } }
     }
 
@@ -135,6 +141,7 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
     var totalBytes: Int64 { entries.reduce(0) { $0 + $1.size } }
     var uploadedBytes: Int64 { entries.filter { $0.state != .staged }.reduce(0) { $0 + $1.size } }
     var hasStaged: Bool { entries.contains { $0.state == .staged } }
+    var stagedCount: Int { entries.count { $0.state == .staged } }
     /// Shots still to add to Photos, which keep it from finishing, as their copies here may be erased with it.
     var waitsForPhotos: Bool { photos?.waiting.isEmpty == false }
     /// The folders it went into at `destination`, e.g. `Camera/2026/11`.
@@ -179,6 +186,17 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
             card = .left
         }
         pendingErase = nil
+    }
+
+    /// Counts the entry at `index` as arrived at `sent`, where the import was headed when it went, in
+    /// `folder` there.
+    mutating func markUploaded(_ index: Int, at sent: Destination?, in folder: String) {
+        entries[index].state = .uploaded
+        if destination != sent {
+            // The rest was sent elsewhere meanwhile.
+            entries[index].folder = folder
+            entries[index].sentTo = earlierDestinations?.lastIndex { $0 == sent }
+        }
     }
 
     var stagingFolder: URL { Self.stagingFolder(of: id) }
@@ -344,8 +362,10 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
         do {
             files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         } catch {
-            // Not there until the first import.
-            if (error as? CocoaError)?.code != .fileReadNoSuchFile {
+            if (error as? CocoaError)?.code == .fileReadNoSuchFile {
+                // Not there until the first import, so there are none.
+                saved.known = []
+            } else {
                 ActivityLog.problem("import", "Couldn't list the import records: \(error)")
             }
             return saved

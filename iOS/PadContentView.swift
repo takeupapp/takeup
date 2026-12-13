@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import GameController
 import SwiftUI
 
@@ -107,12 +111,12 @@ struct PadContentView: View {
                 .interactiveDismissDisabled()
         }
         .sharedNASPrompt(model, isBlocked: showingSettings || choosingCard)
-        .alert("\(removedCard ?? "The card") was removed", isPresented: Binding(get: { removedCard != nil }, set: { if !$0 { removedCard = nil } })) {
+        .alert("\(removedCard ?? "The card") was removed", isPresented: Binding(isSet: $removedCard)) {
             Button("OK") {}
         } message: {
             Text(removalMessage)
         }
-        .alert(refusal?.title ?? "", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }), presenting: refusal) { _ in
+        .alert(refusal?.title ?? "", isPresented: Binding(isSet: $refusal), presenting: refusal) { _ in
             Button("OK") {}
         } message: { refusal in
             Text(refusal.message)
@@ -129,8 +133,7 @@ struct PadContentView: View {
         }
         // iPadOS doesn't tell apps when a card is pulled out or put in, so look every so often.
         .task(id: session.source) {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
+            while (try? await Task.sleep(for: .seconds(2))) != nil {
                 guard scenePhase == .active else { continue }
                 if session.source != nil { closeIfRemoved() } else { await reopenRemembered() }
             }

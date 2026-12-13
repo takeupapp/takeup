@@ -1,9 +1,14 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import StoreKitTest
 import XCTest
 
 /// Drives the iPad app in the simulator, for trying it out without a Simulator window. Runs until
 /// told to quit, carrying out each batch of steps written to `/tmp/takeup-driver/steps.txt`
-/// and answering in `done.txt` (see `Tools/ipad-sandbox.sh`).
+/// and answering in `done.txt` (see `Tools/ipad-sandbox.sh`). Skipped unless `TAKEUP_DRIVER_RUN` is
+/// set, as that script does, so that running the scheme's tests ends.
 ///
 /// Steps, one per line:
 ///   launch [sandbox folder] [NAME=value ...]
@@ -31,6 +36,7 @@ final class Driver: XCTestCase {
 
     @MainActor
     func testServe() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["TAKEUP_DRIVER_RUN"] != nil, "Only driven from Tools/ipad-sandbox.sh")
         let app = XCUIApplication(bundleIdentifier: "com.keeganjones.Takeup")
         let steps = folder.appendingPathComponent("steps.txt")
         let done = folder.appendingPathComponent("done.txt")

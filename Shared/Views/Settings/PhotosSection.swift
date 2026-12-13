@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// In Destination, below where imports go: whether shots go to the Photos library as well, and
@@ -32,7 +36,7 @@ struct PhotosSection: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(explanation)
                 if refused {
-                    Text(PhotosLibrary.NotAllowed().localizedDescription).foregroundStyle(.red)
+                    ProblemText(PhotosLibrary.NotAllowed().localizedDescription, font: nil)
                 }
             }
         }

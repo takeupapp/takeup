@@ -1,0 +1,73 @@
+# Builds both apps for release and runs the unit tests, on GitHub's `xcode-27` image (macOS 27 on
+# Apple silicon). What the image has, including its Xcode versions and simulators:
+# https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      # project.yml signs with the maintainer's team, which a runner doesn't have. Tools/test.sh
+      # passes these on to xcodebuild, so the tests are signed to run locally instead.
+      TAKEUP_XCODEBUILD_ARGS: CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+    steps:
+      - uses: actions/checkout@v7
+
+      # The image's default is an earlier 27.
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: /tmp/takeup-packages
+          key: packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}
+
+      - name: Generate the project
+        run: xcodegen generate
+
+      # Release compiles out Test Mode, and nothing else builds it before a real release.
+      - name: Build the Mac app for release
+        run: >
+          xcodebuild build -project Takeup.xcodeproj -scheme Takeup -configuration Release
+          -destination 'generic/platform=macOS'
+          -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages
+          CODE_SIGNING_ALLOWED=NO -quiet
+
+      - name: Build the iPad app for release
+        run: >
+          xcodebuild build -project Takeup.xcodeproj -scheme TakeupPad -configuration Release
+          -destination 'generic/platform=iOS'
+          -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages
+          CODE_SIGNING_ALLOWED=NO -quiet
+
+      - name: Test on the Mac
+        run: Tools/test.sh mac
+
+      - name: Test on the iPad simulator
+        run: Tools/test.sh ipad
+
+      - name: Keep the test logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs
+          path: /tmp/takeup-test-*.log
+          if-no-files-found: ignore

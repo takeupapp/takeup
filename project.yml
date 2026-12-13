@@ -30,6 +30,8 @@ settings:
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
   configs:
     # Overrides the preset's DEBUG at this level, so it's restated.
     Debug:
@@ -128,7 +130,7 @@ targets:
         NSLocationWhenInUseUsageDescription: Takeup uses the Wi-Fi network's name to choose how to reach your NAS. It doesn't use your location.
         NSPhotoLibraryAddUsageDescription: Takeup adds your shots to your Photos library when you import to Photos or choose to add them.
         BGTaskSchedulerPermittedIdentifiers:
-          - com.keeganjones.Takeup.import
+          - $(PRODUCT_BUNDLE_IDENTIFIER).import
         UIBackgroundModes:
           - processing
         UIApplicationSupportsIndirectInputEvents: true

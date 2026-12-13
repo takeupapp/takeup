@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import ServiceManagement
 import SwiftUI
 
@@ -20,7 +24,7 @@ struct CardWaitingSection: View {
             VStack(alignment: .leading) {
                 Text("Takeup waits in the menu bar from login and opens when you insert a camera card. It also finishes uploads cut short by quitting or shutting down.")
                 if let problem = waiting.problem {
-                    Text(problem).foregroundStyle(.red)
+                    ProblemText(problem, font: nil)
                 }
             }
         }

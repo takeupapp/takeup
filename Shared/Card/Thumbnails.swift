@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AVFoundation
 import CryptoKit
 import ImageIO
@@ -21,8 +25,9 @@ nonisolated final class Thumbnails: @unchecked Sendable {
     private let diskDirectory: URL
 
     init() {
-        // About 12 full-size images (~24 MB each) plus some 400 of a card's grid thumbnails (1.7 MB each).
-        memory.totalCostLimit = 1024 * 1024 * 1024
+        // About 12 full-size images (~24 MB each) plus some 400 of a card's grid thumbnails (1.7 MB
+        // each), on a device with 8 GB or more; an eighth of what a smaller one has.
+        memory.totalCostLimit = Int(min(ProcessInfo.processInfo.physicalMemory / 8, 1024 * 1024 * 1024))
         diskDirectory = AppPaths.support.appending(path: "Thumbnails", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: diskDirectory, withIntermediateDirectories: true)
         // The first thumbnail is asked for by a view on the main thread, and the cache can hold
@@ -54,7 +59,7 @@ nonisolated final class Thumbnails: @unchecked Sendable {
 
     @concurrent
     private func load(_ item: MediaItem, maxPixelSize: Int, key: String) async -> CGImage? {
-        let diskURL = diskDirectory.appending(path: "\(key).jpg")
+        let diskURL = diskDirectory.appending(path: "\(Self.fileName(for: key)).jpg")
         let usesDisk = maxPixelSize <= Self.gridSize
         var image = usesDisk ? Self.decode(diskURL) : nil
         if image == nil {
@@ -191,8 +196,12 @@ nonisolated final class Thumbnails: @unchecked Sendable {
         // By name, exact size and the camera's date, so a shot's copies on the card, on this device
         // after importing and on the NAS share one thumbnail, but another shot given its name again
         // has its own. Clips have no such date, but no two are likely to be of one size.
-        let identity = "v5|\(item.displayFile.matchKey)|\(item.exifDate ?? "")|\(maxPixelSize)"
-        return SHA256.hash(data: Data(identity.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        "v5|\(item.displayFile.matchKey)|\(item.exifDate ?? "")|\(maxPixelSize)"
+    }
+
+    /// A key as a file's name on disk. Hashed only here, as views look in memory at every redraw.
+    private static func fileName(for key: String) -> String {
+        FileTransfer.hex(SHA256.hash(data: Data(key.utf8)).prefix(16))
     }
 
     /// Fuji HIF files carry a preview big enough for the grid, which is about twice as fast to

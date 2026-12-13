@@ -1,5 +1,10 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Photos
+import Synchronization
 
 /// Settings → Destination → Photos: whether shots are added to the Photos library as well as imported, whether a
 /// keeper goes there unless the user says otherwise, and what of each goes. Off unless the user
@@ -134,7 +139,7 @@ nonisolated enum PhotosLibrary {
 
     struct NotAllowed: NeedsUser {
         var errorDescription: String? {
-            "Takeup isn't allowed to add to Photos. Allow it in System Settings → Privacy & Security → Photos."
+            "Takeup isn't allowed to add to Photos. Allow it in \(Device.settingsApp) → Privacy & Security → Photos."
         }
     }
 
@@ -143,13 +148,13 @@ nonisolated enum PhotosLibrary {
         var errorDescription: String? { "Shots aren't added to Photos in a sandbox." }
     }
 
-    /// Add-only access: Takeup never sees what else is in the library.
-    static var isAllowed: Bool {
-        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-        return status == .authorized || status == .limited
+    /// Photos took the shot's files but gave nothing to know its asset by.
+    struct NoAsset: LocalizedError {
+        var errorDescription: String? { "Photos didn't say what it added." }
     }
 
-    /// Asks for access if it hasn't been asked for yet. Whether it's allowed.
+    /// Asks for add-only access if it hasn't been asked for yet: Takeup never sees what else is in
+    /// the library. Whether it's allowed.
     static func requestAccess() async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         return status == .authorized || status == .limited
@@ -166,21 +171,24 @@ nonisolated enum PhotosLibrary {
     static func addToLibrary(_ asset: PhotosAsset) async throws -> String {
         if ProcessInfo.isRunningTests { throw Unavailable() }
         guard await requestAccess() else { throw NotAllowed() }
-        var id: String?
-        try PHPhotoLibrary.shared().performChangesAndWait {
+        let added = Mutex<String?>(nil)
+        try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
             for resource in asset.resources {
                 let options = PHAssetResourceCreationOptions()
                 options.originalFilename = resource.name
                 request.addResource(with: resource.role.resourceType, fileURL: resource.url, options: options)
             }
-            id = request.placeholderForCreatedAsset?.localIdentifier
+            let id = request.placeholderForCreatedAsset?.localIdentifier
+            added.withLock { $0 = id }
         }
-        return id ?? ""
+        // Recorded as added, the shot would count as in Photos with nothing there to show for it.
+        guard let id = added.withLock({ $0 }), !id.isEmpty else { throw NoAsset() }
+        return id
     }
 }
 
-extension ImportRecord {
+nonisolated extension ImportRecord {
     /// Asks for the plan's shots for Photos to be added there, those it copied anything of.
     mutating func requestPhotos(of plan: ImportPlan) {
         let shots = Set(entries.map(\.shot)).intersection(plan.photosShots)
@@ -190,13 +198,13 @@ extension ImportRecord {
     /// The files of `shot` to add to Photos, once every one it has here is on the destination; nil
     /// until then.
     func photosFiles(of shot: String) -> [(name: String, url: URL)]? {
-        let files = entries.filter { $0.shot == shot && !CardScanner.isSideFile(($0.originalName as NSString).pathExtension.lowercased()) }
+        let files = entries.filter { $0.shot == shot && !$0.isSideFile }
         guard files.allSatisfy({ $0.state == .uploaded }) else { return nil }
         return files.map { ($0.originalName, sourceURL(of: $0)) }
     }
 }
 
-extension ImportRecord {
+nonisolated extension ImportRecord {
     /// e.g. "4 added to Photos; 1 couldn't be: …", once it's done. Nil when Photos is the destination,
     /// which says as much already.
     var photosNote: String? {

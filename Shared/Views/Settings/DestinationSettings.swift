@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// Where imports go and how they're filed, as the Mac's Destination pane and the iPad's
@@ -100,7 +104,7 @@ struct DestinationSettings: View {
                         ConnectionChecklist(check: editor.check)
                     }
                     if let refusal = editor.refusal {
-                        Text(refusal).font(.callout).foregroundStyle(.red)
+                        ProblemText(refusal, announces: false)
                     }
                 } header: {
                     Text(isNAS ? "Connection" : "Check")

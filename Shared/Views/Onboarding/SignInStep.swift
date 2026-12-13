@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// Signing in to the NAS: with a user name and password on the iPad, and on the Mac through the
@@ -22,7 +26,7 @@ struct SignInStep: View {
                 PasswordField(password: $flow.password, hasSaved: false)
                 #endif
                 if let problem = flow.signInProblem {
-                    Text(problem).font(.callout).foregroundStyle(.red)
+                    ProblemText(problem, announces: false)
                 }
             }
         }

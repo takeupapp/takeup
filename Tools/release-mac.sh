@@ -1,4 +1,8 @@
 #!/bin/zsh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Builds a Developer ID DMG of the Mac app from the Release configuration, has Apple notarize it,
 # staples the ticket to it and adds it to the Sparkle appcast in release/. What's left to do by
 # hand (publishing, tagging) is printed at the end.

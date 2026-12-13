@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AVFoundation
 import ImageIO
 import Synchronization
@@ -40,9 +44,7 @@ nonisolated enum CardScanner {
     static func name(of card: URL) -> String {
         #if os(iOS)
         if let known = knownNames.withLock({ $0[card] }) { return known }
-        var card = card
-        card.removeAllCachedResourceValues()
-        let name = (try? card.resourceValues(forKeys: [.localizedNameKey]).localizedName) ?? card.lastPathComponent
+        let name = (try? card.freshValues(forKeys: [.localizedNameKey]).localizedName) ?? card.lastPathComponent
         if name != card.lastPathComponent { knownNames.withLock { $0[card] = name } }
         return name
         #else

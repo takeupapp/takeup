@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// How the NAS is reached at home and away, and which address a connection would use now. Edits
@@ -69,7 +73,7 @@ struct NetworkSettings: View {
                         .multilineTextAlignment(.trailing)
                 }
                 if let refusal {
-                    Text(refusal).font(.callout).foregroundStyle(.red)
+                    ProblemText(refusal)
                 }
             }
         }

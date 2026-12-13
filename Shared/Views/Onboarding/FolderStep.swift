@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 /// The folder in the share imports go into, browsed from the NAS itself, with New Folder.
@@ -70,7 +74,7 @@ struct FolderStep: View {
                     }
                 }
                 if let problem {
-                    Text(problem).font(.callout).foregroundStyle(.red)
+                    ProblemText(problem, announces: false)
                     if subfolders == nil {
                         Button("Try Again", systemImage: "arrow.clockwise") { Task { await list() } }
                     }
