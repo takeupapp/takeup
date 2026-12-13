@@ -160,7 +160,8 @@ extension Importer {
                     state: .staged,
                     stagedName: stagedName,
                     day: transfer.day,
-                    beside: transfer.beside
+                    beside: transfer.beside,
+                    sample: await Self.sample(of: url)
                 ))
             }
             let bin = RejectedBin.root.appending(path: binFolder, directoryHint: .isDirectory)
@@ -207,6 +208,11 @@ extension Importer {
         return record
     }
 
+    @concurrent
+    private static func sample(of file: URL) async -> String? {
+        try? FileTransfer.sample(of: file)
+    }
+
     /// Records the card's files to be uploaded straight from it, each read in full for the hash its
     /// upload is checked against. Nothing is copied, and the rejects stay on the card.
     private func fingerprint(_ plan: ImportPlan, from card: URL) async throws -> ImportRecord {
@@ -230,7 +236,8 @@ extension Importer {
                 hash: hash,
                 state: .staged,
                 day: transfer.day,
-                beside: transfer.beside
+                beside: transfer.beside,
+                sample: await Self.sample(of: transfer.file.url)
             ))
         }
         if let first = unread.first, record.entries.isEmpty { throw first }

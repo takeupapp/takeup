@@ -87,6 +87,37 @@ struct PhotosDestinationTests {
         #expect(!store.canReadBack)
         await #expect(throws: PhotosStore.AddOnly.self) { try await store.hash(of: "\(shot.name)/DSCF0001.JPG") }
     }
+
+    /// A camera that numbers from 1 again gives another shot the name, and often the size, of one added before.
+    @Test(arguments: [true, false])
+    func aShotOfTheSameNameAndSizeIsToldApartByItsSample(sampled: Bool) async throws {
+        let bench = try Bench()
+        let added = try bench.cardFile("DSCF0001.JPG", Bench.bytes(7))
+        let other = CardFile(url: try bench.write(Bench.bytes(8), to: "DCIM/101_FUJI/DSCF0001.JPG", in: bench.card), size: added.size)
+        var entry = try bench.entry(added, state: .uploaded)
+        // As in an import from before samples were taken, which goes by name and size.
+        if sampled { entry.sample = try FileTransfer.sample(of: added.url) }
+        var record = ImportRecord(id: UUID(), started: .now, cardName: "CARD", shots: 1, rejectedShots: 0, entries: [entry])
+        record.photos = PhotosRequest(waiting: [], includesRaw: false, added: [entry.shot: "a"])
+        let records = [record]
+        let target = NAS.Target(destination: photos, key: photos.key(testMode: false), store: PhotosStore(records: { records }))
+        let path = "\(record.id.uuidString)-0/DSCF0001.JPG"
+
+        #expect(await NASCheck.run([NASCheck.Request(file: added, candidates: [path])], at: target) == [added.url: path])
+        #expect(await NASCheck.run([NASCheck.Request(file: other, candidates: [path])], at: target).isEmpty == sampled)
+    }
+
+    @Test func aShotKeepsItsPlaceInTheListingAsOthersAreAdded() async throws {
+        func entry(_ name: String) -> ImportRecord.Entry {
+            ImportRecord.Entry(shot: "/CARD/DCIM/100_FUJI/\((name as NSString).deletingPathExtension)", folder: "", originalName: name, size: 10, hash: "", state: .uploaded, sample: name)
+        }
+        var record = ImportRecord(id: UUID(), started: .now, cardName: "CARD", shots: 2, rejectedShots: 0, entries: [entry("DSCF0001.JPG"), entry("DSCF0002.JPG")])
+        record.photos = PhotosRequest(waiting: [], includesRaw: false, added: ["/CARD/DCIM/100_FUJI/DSCF0002": "b"])
+        let path = "\(record.id.uuidString)-1/DSCF0002.JPG"
+        #expect(PhotosStore.listing(addedBy: [record], testMode: false).samples == [path: "DSCF0002.JPG"])
+        record.photos?.added["/CARD/DCIM/100_FUJI/DSCF0001"] = "a"
+        #expect(PhotosStore.listing(addedBy: [record], testMode: false).samples[path] == "DSCF0002.JPG")
+    }
 }
 
 /// Erasing a card imported to Photos, which can't be read back.
@@ -205,6 +236,7 @@ struct PhotosDestinationImportTests {
         let job = try #require(importer.history.first)
         #expect(job.isFinished)
         #expect(job.entries.allSatisfy { $0.state == .uploaded && $0.nasName == nil })
+        #expect(try job.entries.allSatisfy { try $0.sample == FileTransfer.sample(of: card.appending(path: "DCIM/100_FUJI/\($0.originalName)")) })
         #expect(job.photos?.added.count == 2)
         #expect(job.photosNote == nil)
         #expect(job.located == "in Photos")
