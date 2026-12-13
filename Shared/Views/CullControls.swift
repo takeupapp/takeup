@@ -98,6 +98,45 @@ struct DecisionButtons: View {
     }
 }
 
+/// A past import's verdict in full screen, where nothing can be decided: what became of the shot,
+/// filled as its button would be, and uploading a reject after all. The same capsules as
+/// `DecisionButtons`, so the row is the same height from shot to shot.
+struct PastVerdict: View {
+    enum Outcome {
+        case imported
+        case rejected
+        case viewOnly(where: String)
+    }
+
+    let outcome: Outcome
+    /// Offered for a reject that can still be uploaded.
+    let upload: (title: String, help: String, action: () -> Void)?
+    var fills = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                switch outcome {
+                case .imported:
+                    CullCapsule("Imported", isOn: true, tint: .white, fills: fills) { Image(systemName: "checkmark") }
+                case .rejected:
+                    CullCapsule("Rejected", isOn: true, tint: .tomato, fills: fills) { Image(systemName: "xmark") }
+                case .viewOnly(let place):
+                    CullCapsule("\(place) · View Only", isOn: false, tint: .white, fills: fills) { Image(systemName: "eye") }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if let upload {
+                CullButton(upload.title, isOn: false, tint: .white, fills: fills, help: upload.help, action: upload.action) {
+                    Image(systemName: "arrow.up.circle")
+                }
+            }
+        }
+        .font(.callout.weight(.semibold))
+        .lineLimit(1)
+    }
+}
+
 /// One of `CullControls`'s buttons: quiet until it's on, when it fills with `tint`.
 private struct CullButton<Icon: View>: View {
     let title: String
@@ -121,6 +160,36 @@ private struct CullButton<Icon: View>: View {
         self.icon = icon()
     }
 
+    var body: some View {
+        Button(action: action) {
+            CullCapsule(title, isOn: isOn, tint: tint, isCompact: isCompact, fills: fills) { icon }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .animation(.easeOut(duration: 0.15), value: isOn)
+    }
+}
+
+/// The capsule every full-screen control is drawn in, button or not, so they share a height.
+private struct CullCapsule<Icon: View>: View {
+    let title: String
+    let isOn: Bool
+    let tint: Color
+    let isCompact: Bool
+    let fills: Bool
+    @ViewBuilder let icon: Icon
+
+    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, fills: Bool = false, @ViewBuilder icon: () -> Icon) {
+        self.title = title
+        self.isOn = isOn
+        self.tint = tint
+        self.isCompact = isCompact
+        self.fills = fills
+        self.icon = icon()
+    }
+
     private var height: CGFloat {
         #if os(iOS)
         44
@@ -130,32 +199,25 @@ private struct CullButton<Icon: View>: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            Group {
-                if isCompact {
-                    VStack(spacing: 3) {
-                        icon.frame(height: 20)
-                        Text(title).font(.caption2.weight(.semibold))
-                    }
-                    .frame(minWidth: 58, minHeight: 50)
-                    .padding(.horizontal, 5)
-                } else {
-                    HStack(spacing: 6) {
-                        icon
-                        Text(title)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(maxWidth: fills ? .infinity : nil, minHeight: fills ? 50 : height)
+        Group {
+            if isCompact {
+                VStack(spacing: 3) {
+                    icon.frame(height: 20)
+                    Text(title).font(.caption2.weight(.semibold))
                 }
+                .frame(minWidth: 58, minHeight: 50)
+                .padding(.horizontal, 5)
+            } else {
+                HStack(spacing: 6) {
+                    icon
+                    Text(title)
+                }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: fills ? .infinity : nil, minHeight: fills ? 50 : height)
             }
-            .foregroundStyle(isOn ? (tint == .white ? Color.rejectShade : .white) : .white.opacity(0.9))
-            .background(isOn ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .animation(.easeOut(duration: 0.15), value: isOn)
+        .foregroundStyle(isOn ? (tint == .white ? Color.rejectShade : .white) : .white.opacity(0.9))
+        .background(isOn ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
     }
 }
 

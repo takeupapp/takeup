@@ -573,7 +573,7 @@ struct FullScreenView: View {
         }
     }
 
-    /// The decision buttons, or for a shot that can't be decided here, what it is.
+    /// The decision buttons, or for a shot that can't be decided here, what became of it.
     @ViewBuilder private func verdicts(fills: Bool) -> some View {
         if let route {
             DecisionButtons(route: route, offersPhotos: session.offersPhotos, fills: fills,
@@ -581,30 +581,11 @@ struct FullScreenView: View {
                             keep: { decide { session.keepInFullScreen() } },
                             photos: { decide { session.togglePhotos() } })
         } else {
-            HStack(spacing: 14) { pastControls }
-        }
-    }
-
-    @ViewBuilder private var pastControls: some View {
-        Group {
-            if let pillTone {
-                StatusBadge(pillText, tone: pillTone)
-            } else {
-                Text(pillText)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.tomato.opacity(0.25)))
-                    .foregroundStyle(Color.tomato)
-            }
-        }
-        // Capitals can be spelled out.
-        .accessibilityLabel(pillText.localizedCapitalized)
-        if canRecover {
-            Button("Upload to \(session.library.destination.displayName)", systemImage: "arrow.up.circle") { session.toggleRejected() }
-                .buttonStyle(.bordered)
-                .tint(.lake)
-                .help("Upload to \(session.library.destination.phrase) (X)")
+            PastVerdict(outcome: outcome, upload: canRecover ? (
+                title: "Upload to \(session.library.destination.displayName)",
+                help: "Upload to \(session.library.destination.phrase) (X)",
+                action: { session.toggleRejected() }
+            ) : nil, fills: fills)
         }
     }
 
@@ -644,19 +625,13 @@ struct FullScreenView: View {
             : "\(present) stays \(session.destination.locatedShort) · \(missing) won't be imported"
     }
 
-    private var pillText: String {
+    private var outcome: PastVerdict.Outcome {
         switch bucket {
-        case .selected: session.past == nil ? "KEEPER" : "IMPORTED"
-        case .rejected: "REJECTED"
-        case .onNAS: "\(session.destination.locatedShort.localizedUppercase) · VIEW ONLY"
-        }
-    }
-
-    private var pillTone: StatusBadge.Tone? {
-        switch bucket {
-        case .selected: .lake
-        case .rejected: nil
-        case .onNAS: .fern
+        case .selected: return .imported
+        case .rejected: return .rejected
+        case .onNAS:
+            let place = session.destination.locatedShort
+            return .viewOnly(where: place.prefix(1).uppercased() + place.dropFirst())
         }
     }
 }
