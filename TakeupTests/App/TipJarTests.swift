@@ -54,8 +54,7 @@ final class TipJarTests {
         // Once it's listening, as it has been since launch in the app.
         try await Task.sleep(for: .milliseconds(500))
         _ = try await session.buyProduct(identifier: TipJar.productIDs[1])
-        for _ in 0..<100 where jar.outcome != .thanks { try await Task.sleep(for: .milliseconds(100)) }
-        #expect(jar.outcome == .thanks)
+        try await until("the tip is thanked for", timeout: .seconds(10)) { jar.outcome == .thanks }
         #expect(await unfinished() == 0)
     }
 

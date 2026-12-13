@@ -6,7 +6,7 @@ import Testing
 extension ImporterEraseTests {
     /// The summary stays on screen when its card is pulled, and cameras give every card one name.
     @Test func aPlanIsNotCarriedOutOnAnotherCardInItsPlace() async throws {
-        let first = try TestDrive("ExFAT", name: "SANDCARD9")
+        let first = try await TestDrive("ExFAT", name: "SANDCARD9")
         func fill(_ drive: TestDrive, from seed: UInt8) throws {
             let folder = try drive.folder("DCIM/100_FUJI")
             for n in 1...3 { try Bench.bytes(seed + UInt8(n)).write(to: folder.appending(path: "DSCF000\(n).JPG")) }
@@ -19,11 +19,11 @@ extension ImporterEraseTests {
         let plan = ImportPlan(session: session)
         try #require(plan.rejectedShots == 1)
 
-        try first.unplug()
-        let second = try TestDrive("ExFAT", name: "SANDCARD9")
+        try await first.unplug()
+        let second = try await TestDrive("ExFAT", name: "SANDCARD9")
         try fill(second, from: 10)
-        try second.unplug()
-        try second.plugIn(at: card)
+        try await second.unplug()
+        try await second.plugIn(at: card)
 
         let importer = importer()
         importer.start(plan, eraseMode: .now)
@@ -36,8 +36,8 @@ extension ImporterEraseTests {
         importer.dismiss()
 
         // The first, put back, is the one it was made for.
-        try second.unplug()
-        try first.plugIn(at: card)
+        try await second.unplug()
+        try await first.plugIn(at: card)
         importer.start(plan, eraseMode: .never)
         try await until("the import ends") { importer.step != .copying }
         #expect(importer.step == .choosing)

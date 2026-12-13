@@ -4,6 +4,7 @@ import Testing
 @testable import Takeup
 
 /// Cards and past imports opened, pulled and swapped while something is still being read.
+@Suite(.timeLimit(.minutes(2)))
 @MainActor
 struct CardSwitchTests {
     private let root = URL.testFolder.appending(path: "switch-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -19,11 +20,6 @@ struct CardSwitchTests {
             try Data(repeating: UInt8(seed), count: seed * 100 + n).write(to: url)
             try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: Double(n) * 60)], ofItemAtPath: url.path(percentEncoded: false))
         }
-    }
-
-    private func until(_ what: Comment, _ condition: () -> Bool) async throws {
-        for _ in 0..<2000 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
-        try #require(condition(), what)
     }
 
     /// The card's shots `numbers` copied to the NAS, and the index listing them.
@@ -128,10 +124,10 @@ struct CardSwitchTests {
     }
 
     /// Opens `job`, returning while it loads.
-    private func startOpening(_ job: ImportRecord, bin: URL?, in session: CardSession) async -> Task<Void, Never> {
+    private func startOpening(_ job: ImportRecord, bin: URL?, in session: CardSession) async throws -> Task<Void, Never> {
         let before = session.source
         let opening = Task { await session.open(past: job, bin: bin, recoveries: [], earlierBins: []) }
-        while session.source == before { await Task.yield() }
+        try await until("the past import begins to open", every: .zero) { session.source != before }
         return opening
     }
 
@@ -141,7 +137,7 @@ struct CardSwitchTests {
         await session.open(card)
         let (first, firstBin) = try past("ONE", seed: 2), (second, secondBin) = try past("TWO", seed: 3)
 
-        let opening = await startOpening(first, bin: firstBin, in: session)
+        let opening = try await startOpening(first, bin: firstBin, in: session)
         #expect(session.past == nil)
         await session.open(past: second, bin: secondBin, recoveries: [], earlierBins: [])
         await opening.value
@@ -160,7 +156,7 @@ struct CardSwitchTests {
         await session.open(card)
         let (first, firstBin) = try past("ONE", seed: 2)
 
-        let opening = await startOpening(first, bin: firstBin, in: session)
+        let opening = try await startOpening(first, bin: firstBin, in: session)
         await session.open(other)
         await session.open(past: first, bin: firstBin, recoveries: [], earlierBins: [])
         await opening.value
@@ -182,7 +178,7 @@ struct CardSwitchTests {
         #expect(session.highlighted.count <= 1)
         #expect(session.past != nil)
         #expect(session.perform(.escape, command: false))
-        while session.past != nil { await Task.yield() }
+        try await until("the past import closes", every: .zero) { session.past == nil }
         #expect(session.source == card)
     }
 
@@ -195,7 +191,7 @@ struct CardSwitchTests {
 
         // Nothing was set aside, so it has no folder to find.
         let job = ImportRecord(id: UUID(), started: .now, cardName: "ONE", shots: 0, rejectedShots: 0, entries: [])
-        let opening = await startOpening(job, bin: nil, in: session)
+        let opening = try await startOpening(job, bin: nil, in: session)
         #expect(session.past == nil)
         #expect(!session.isCardMissing)
         await opening.value

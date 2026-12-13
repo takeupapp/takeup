@@ -7,7 +7,7 @@ import Testing
 /// Real mouse events on the Mac's grid, in a window of its own: SwiftUI decides for itself which
 /// parts of a scroll view get clicks.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 final class GridClickTests {
     private let session: CardSession
     private let window: NSWindow
@@ -34,16 +34,18 @@ final class GridClickTests {
         session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: root.appending(path: "rejects.json")))
         await session.open(root)
         session.mark(session.displayOrder.suffix(20).map(\.id), rejected: true)
-        window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.size), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Grid(session: session).frame(width: Self.size.width, height: Self.size.height))
-        window.orderFrontOffScreen()
+        window = try .showing(Grid(session: session).frame(width: Self.size.width, height: Self.size.height), size: Self.size)
         try await settle()
     }
 
     isolated deinit { window.close() }
 
+    /// For what has no outcome to wait for: the grid laying out, or nothing happening at all.
     private func settle() async throws { try await Task.sleep(for: .milliseconds(400)) }
+
+    private func waitFor(_ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, _ outcome: () -> Bool) async throws {
+        try await until(what, timeout: .seconds(5), sourceLocation: sourceLocation, outcome)
+    }
 
     /// `point` is in `LayoutTracker.space`, from the top left.
     private func send(_ type: NSEvent.EventType, _ point: CGPoint) async throws {
@@ -59,7 +61,6 @@ final class GridClickTests {
     private func click(_ point: CGPoint) async throws {
         try await send(.leftMouseDown, point)
         try await send(.leftMouseUp, point)
-        try await settle()
     }
 
     private func drag(from start: CGPoint, to end: CGPoint) async throws {
@@ -69,7 +70,6 @@ final class GridClickTests {
             try await send(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part))
         }
         try await send(.leftMouseUp, end)
-        try await settle()
     }
 
     /// A little at a time, down only, as one long jump throws off SwiftUI's estimate of the height of
@@ -103,7 +103,7 @@ final class GridClickTests {
             session.highlightOnly(try #require([0, 40, -40].lazy.compactMap { self.session.tile(at: CGPoint(x: 100, y: middle + $0)) }.first))
             try await settle()
             try await click(point)
-            #expect(session.highlighted.isEmpty, "A click at \(point) should clear the highlight")
+            try await waitFor("A click at \(point) should clear the highlight") { session.highlighted.isEmpty }
         }
     }
 
@@ -136,27 +136,29 @@ final class GridClickTests {
         let id = try #require(session.tile(at: point))
         session.clearHighlight()
         try await click(point)
-        #expect(session.highlighted == [id])
+        try await waitFor("the shot is picked") { session.highlighted == [id] }
     }
 
     @Test func draggingSelectsFromAnywhereButAShot() async throws {
         // From the hint above the first row.
         session.clearHighlight()
         try await drag(from: CGPoint(x: 300, y: 10), to: CGPoint(x: 320, y: 200))
-        #expect(!session.highlighted.isEmpty)
+        try await waitFor("the drag picks shots") { !session.highlighted.isEmpty }
 
         // Not from a shot.
         session.clearHighlight()
         let shot = try #require(session.layout.tiles[session.displayOrder[0].id])
         try await drag(from: CGPoint(x: shot.midX, y: shot.midY), to: CGPoint(x: shot.midX + 30, y: shot.midY + 200))
+        try await settle()
         #expect(session.highlighted == [session.displayOrder[0].id])
 
         // From below the last row, up, over selected shots and rejects alike.
         try await scrollToEnd()
         session.clearHighlight()
         try await drag(from: CGPoint(x: 300, y: 594), to: CGPoint(x: 320, y: 100))
-        let picked = session.displayOrder.filter { session.highlighted.contains($0.id) }
-        #expect(picked.contains { session.bucket(of: $0) == .rejected })
+        try await waitFor("the drag picks rejects too") {
+            session.displayOrder.contains { session.highlighted.contains($0.id) && session.bucket(of: $0) == .rejected }
+        }
     }
 
     @Test func theGridEndsAsFarFromTheBottomAsFromTheSides() async throws {
@@ -177,11 +179,13 @@ final class GridClickTests {
         session.highlightOnly(shown[0])
         try await settle()
         try await click(try rejectButton(of: shown[0]))
+        try await settle()
         #expect(session.bucket(of: try #require(session.item(shown[0]))) == .rejected)
         #expect(session.highlighted == [shown[0]])
         #expect(session.fullScreenID == nil)
         try await click(try rejectButton(of: shown[0]))
-        #expect(session.bucket(of: try #require(session.item(shown[0]))) == .selected)
+        let first = try #require(session.item(shown[0]))
+        try await waitFor("the shot is kept again") { session.bucket(of: first) == .selected }
     }
 
     @Test func clickingTheRejectButtonOnAPickedOutShotRejectsThemAll() async throws {
@@ -190,6 +194,7 @@ final class GridClickTests {
         session.click(shown[2], modifiers: .command)
         try await settle()
         try await click(try rejectButton(of: shown[2]))
+        try await settle()
         let rejected = shown.filter { session.bucket(of: session.item($0)!) == .rejected }
         #expect(rejected == [shown[0], shown[2]])
         #expect(session.highlighted == [shown[0], shown[2]])

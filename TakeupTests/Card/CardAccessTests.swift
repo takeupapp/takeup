@@ -4,7 +4,7 @@ import Testing
 @testable import Takeup
 
 /// The card picked last time is opened again when it's back, unless it was closed.
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct CardAccessTests {
     @Test func closingACardForgetsIt() async throws {
         defer { Sandbox.defaults.removeObject(forKey: CardAccess.bookmarkKey) }

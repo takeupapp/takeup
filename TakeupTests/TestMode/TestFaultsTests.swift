@@ -20,9 +20,9 @@ extension TestModeImportTests {
 
     private func finish(_ importer: Importer, _ cleaner: TestCleaner) async throws {
         TestFaults.shared.clear()
-        try await card.until("everything is uploaded") { importer.pendingJobs.isEmpty }
+        try await until("everything is uploaded") { importer.pendingJobs.isEmpty }
         importer.finish(.leave)
-        try await card.until("the test files are removed") { !cleaner.hasWork && !cleaner.isRemoving }
+        try await until("the test files are removed") { !cleaner.hasWork && !cleaner.isRemoving }
         #expect(try bench.contents() == before)
         #expect(card.left == [1, 2, 3])
         await importer.retire()
@@ -43,7 +43,7 @@ extension TestModeImportTests {
         let session = CardSession(library: NASIndex(live: live, cacheURL: bench.bench.root.appending(path: "index.json")), rejects: card.rejects, target: { [live] in live.current })
         await session.open(card.card)
         importer.start(ImportPlan(session: session, target: live.current), eraseMode: .afterUpload)
-        try await card.until("uploading stops") { self.problem(of: importer) != nil }
+        try await until("uploading stops") { self.problem(of: importer) != nil }
         #expect(problem(of: importer)?.needsUser == true)
         #expect(testFiles.count == (fault == .full ? TestFaults.filesFirst : 0))
         try await finish(importer, cleaner)
@@ -59,16 +59,16 @@ extension TestModeImportTests {
         let session = CardSession(library: NASIndex(live: live, cacheURL: bench.bench.root.appending(path: "index.json")), rejects: card.rejects, target: { [live] in live.current })
         await session.open(card.card)
         importer.start(ImportPlan(session: session, target: live.current), eraseMode: .afterUpload)
-        try await card.until("it's waited for") { self.problem(of: importer) == .waiting(for: bench.destination) }
+        try await until("it's waited for") { self.problem(of: importer) == .waiting(for: bench.destination) }
         #expect(testFiles.count == TestFaults.filesFirst)
         let target = live.current
         #expect(await !target.store.checkConnected())
 
         TestFaults.shared.clear()
-        try await card.until("everything is uploaded") { importer.pendingJobs.isEmpty }
+        try await until("everything is uploaded") { importer.pendingJobs.isEmpty }
         TestFaults.shared.place = .away
         importer.finish(.leave)
-        try await card.until("removing waits") { cleaner.state == .waiting(for: bench.destination) }
+        try await until("removing waits") { cleaner.state == .waiting(for: bench.destination) }
         #expect(testFiles.count == 5 - TestFaults.filesFirst)
         try await finish(importer, cleaner)
     }
@@ -85,7 +85,7 @@ extension TestModeImportTests {
         let session = CardSession(library: NASIndex(live: live, cacheURL: bench.bench.root.appending(path: "index.json")), rejects: card.rejects, target: { [live] in live.current })
         await session.open(card.card)
         importer.start(ImportPlan(session: session, target: live.current), eraseMode: .afterUpload)
-        try await card.until("the card is copied") { importer.step != .copying }
+        try await until("the card is copied") { importer.step != .copying }
         #expect(importer.jobs.first?.unread?.sorted() == unread.map { "DCIM/100_FUJI/DSCF000\($0).JPG" })
         importer.finish(.leave)
         await importer.retire()
@@ -103,7 +103,7 @@ extension TestModeImportTests {
         let session = CardSession(library: NASIndex(live: live, cacheURL: bench.bench.root.appending(path: "index.json")), rejects: card.rejects, target: { [live] in live.current })
         await session.open(place)
         importer.start(ImportPlan(session: session, target: live.current), eraseMode: .afterUpload)
-        try await card.until("the import ends") { importer.step != .copying }
+        try await until("the import ends") { importer.step != .copying }
         guard case .failed = importer.step else { Issue.record("Expected a failure, got \(importer.step)"); return }
         #expect(cards.cards.first { $0.contents == .repeated }?.url == nil)
         #expect(importer.jobs.isEmpty)
@@ -123,7 +123,7 @@ extension TestModeImportTests {
         importer.startWorking()
         try await copyCard(importer)
         importer.finish(.leave)
-        try await card.until("the test files are removed") { !cleaner.hasWork && !cleaner.isRemoving && importer.pendingJobs.isEmpty }
+        try await until("the test files are removed") { !cleaner.hasWork && !cleaner.isRemoving && importer.pendingJobs.isEmpty }
         let mine = try #require(importer.jobs.first?.id)
         func stored() throws -> Set<String> {
             Set([ImportRecord.folder, ImportRecord.staging, RejectedBin.root, CopyAhead.folder].flatMap { (try? FileManager.default.contentsOfDirectory(atPath: $0.path(percentEncoded: false))) ?? [] })
@@ -139,7 +139,7 @@ extension TestModeImportTests {
         let half = try #require(importer.jobs.first { $0.id == TestExamples.halfUploaded.id })
         #expect(half.uploadedBytes > 0 && half.hasStaged)
         #expect(half.entries.allSatisfy { half.stagedURL(of: $0).fileExists })
-        try await card.until("the drive is waited for") { self.problem(of: importer) == .waiting(for: half.destination!) }
+        try await until("the drive is waited for") { self.problem(of: importer) == .waiting(for: half.destination!) }
         let bin = try #require(importer.rejectBins[TestExamples.expiringRejects.id])
         let daysLeft = try #require(bin.expires).timeIntervalSinceNow / 86400
         #expect(daysLeft > 1 && daysLeft < 3)

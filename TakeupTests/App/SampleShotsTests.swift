@@ -41,8 +41,7 @@ nonisolated final class SampleShotsTests: XCTestCase {
     }
 
     @MainActor private func until(_ what: String, _ condition: () -> Bool) async throws {
-        for _ in 0..<3000 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
-        if !condition() { throw TimedOut(waitingFor: what) }
+        if try await !comesTrue(within: .seconds(60), every: .milliseconds(20), condition) { throw TimedOut(waitingFor: what) }
     }
 
     @MainActor private func enter() async throws -> SampleShots.Visit {

@@ -33,14 +33,10 @@ struct TrackpadSwipeTests {
     private static let panel = CGPoint(x: 700, y: 300)
     private static let filmstrip = CGPoint(x: 200, y: 20)
 
-    private static func makeWindow() -> NSWindow {
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        return window
-    }
+    private static func makeWindow() -> NSWindow { .forTesting(size: CGSize(width: 800, height: 600)) }
 
     init() {
-        window.contentView = NSHostingView(rootView: HStack(spacing: 0) {
+        window.host(HStack(spacing: 0) {
             Color.black.background { TrackpadSwipeArea(monitor: monitor) }
             Color.gray.frame(width: 200)
         }.frame(width: 800, height: 600))

@@ -6,7 +6,7 @@ import Testing
 /// A destination that stops answering while a card is checked against it before erasing.
 struct StalledEraseTests {
     /// Holds everything in `stuck` until it's let go.
-    nonisolated final class StuckNAS: NASStore {
+    nonisolated final class StuckNAS: ForwardingNAS {
         enum Call { case fileURL, copiesStayHere }
         let base: MountedNAS
         let stuck: Set<Call>
@@ -31,7 +31,6 @@ struct StalledEraseTests {
 
         var isConnected: Bool { !isAway.isSet && base.isConnected }
         func connect() async throws {}
-        func connectForReading() async {}
         var copiesStayHere: Bool {
             wait(.copiesStayHere)
             return false
@@ -40,8 +39,6 @@ struct StalledEraseTests {
             asked.withLock { $0.append(path) }
             return try await base.item(at: path)
         }
-        func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: folder) }
-        func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
         func hash(of path: String) async throws -> String {
             hashed.withLock { $0.append(path) }
             if unreadable.contains(path) { throw error }
@@ -230,7 +227,7 @@ struct UnansweredChecksTests {
 }
 
 /// Takes every upload, then no longer answers about one of them.
-nonisolated private final class PatchyNAS: NASStore {
+nonisolated private final class PatchyNAS: ForwardingNAS {
     let base: MountedNAS
     let name: String
     /// The question about it, counted from the first after it's uploaded, at which the connection goes too.
@@ -263,14 +260,10 @@ nonisolated private final class PatchyNAS: NASStore {
         isDisconnected.set(true)
         throw POSIXError(.ETIMEDOUT)
     }
-    func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: folder) }
-    func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
-    func hash(of path: String) async throws -> String { try await base.hash(of: path) }
     func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
         try await base.upload(file, to: path, hash: hash, progress: progress)
         if path.hasSuffix(name) { questions.withLock { $0 = 0 } }
     }
-    func fileURL(of path: String) -> URL? { base.fileURL(of: path) }
 }
 
 extension ImporterEraseTests {

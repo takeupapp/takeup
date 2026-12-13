@@ -4,13 +4,13 @@ import Testing
 
 /// A folder standing in for the NAS, which can be slow to answer: what's asked of it while a flag
 /// is set is read at once, but handed over only after `release()`.
-nonisolated final class HeldNAS: NASStore {
+nonisolated final class HeldNAS: ForwardingNAS {
     let root: URL
     let holdsListings = Flag()
     let holdsFingerprints = Flag()
     let isHeld = Flag()
     private let released = Flag()
-    private var base: MountedNAS { MountedNAS(root: root) }
+    var base: MountedNAS { MountedNAS(root: root) }
 
     init() throws {
         root = URL.testFolder.appending(path: "held-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -22,7 +22,7 @@ nonisolated final class HeldNAS: NASStore {
     private func hold(_ flag: Flag) async {
         guard flag.isSet else { return }
         isHeld.set(true)
-        while !released.isSet { try? await Task.sleep(for: .milliseconds(5)) }
+        await released.waitUntilSet()
     }
 
     /// As a destination of its own, so nothing remembered of another test's is used.
@@ -34,10 +34,7 @@ nonisolated final class HeldNAS: NASStore {
         return LiveDestination(Destination(smb: settings), testMode: false) { _ in self }
     }
 
-    var isConnected: Bool { base.isConnected }
     func connect() async throws {}
-    func connectForReading() async {}
-    func item(at path: String) async throws -> NASItem? { try await base.item(at: path) }
     func contents(of folder: String) async throws -> [NASItem] {
         let contents = try await base.contents(of: folder)
         await hold(holdsListings)
@@ -48,11 +45,6 @@ nonisolated final class HeldNAS: NASStore {
         await hold(holdsFingerprints)
         return fingerprint
     }
-    func hash(of path: String) async throws -> String { try await base.hash(of: path) }
-    func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        try await base.upload(file, to: path, hash: hash, progress: progress)
-    }
-    func fileURL(of path: String) -> URL? { base.fileURL(of: path) }
 }
 
 extension ImporterEraseTests {

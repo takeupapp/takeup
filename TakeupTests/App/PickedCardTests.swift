@@ -4,7 +4,7 @@ import Testing
 @testable import Takeup
 
 /// Shares the remembered card with `CardAccessTests`, which is why each test puts it back.
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct PickedCardTests {
     private func card() throws -> URL {
         let folder = URL.testFolder.appending(path: "\(Sandbox.cardPrefix)-\(UUID().uuidString)", directoryHint: .isDirectory)

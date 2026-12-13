@@ -90,13 +90,13 @@ struct VolumeTests {
         #expect(cards == [volumes[2].url])
     }
 
-    @Test func aCardIsLocal() throws {
-        let card = try TestDrive("ExFAT", name: "SANDCARD9")
+    @Test func aCardIsLocal() async throws {
+        let card = try await TestDrive("ExFAT", name: "SANDCARD9")
         _ = try card.folder("DCIM/100_FUJI")
         let volume = try #require(Volume.current().first { $0.url.pathComponents.contains(card.image.deletingLastPathComponent().lastPathComponent) })
         #expect(volume.isLocal)
         #expect(CardScanner.isCameraCard(volume.url))
-        try card.unplug()
+        try await card.unplug()
         #expect(!Volume.current().contains { $0.url == volume.url })
     }
 }

@@ -18,7 +18,6 @@ extension ImporterEraseTests {
 
     private func finish(_ model: AppModel) async {
         await model.retire()
-        Sandbox.defaults.removeObject(forKey: EraseMode.key)
     }
 
     private func hasFailed(_ model: AppModel) -> Bool { if case .failed = model.importer.step { true } else { false } }
@@ -134,7 +133,7 @@ extension ImporterEraseTests {
         try FileManager.default.copyItem(at: card, to: bin)
         let job = ImportRecord(id: UUID(), started: .now, cardName: "OTHER", shots: 0, rejectedShots: 3, entries: [])
         let opening = Task { await model.session.open(past: job, bin: bin, recoveries: [], earlierBins: []) }
-        while model.session.source == card { await Task.yield() }
+        try await until("the past import begins to open", every: .zero) { model.session.source != card }
         try #require(model.session.past == nil)
 
         await model.reopenCardAfterImport()
@@ -231,12 +230,8 @@ extension ImporterEraseTests {
 
     #if os(macOS)
     /// A window's follow-ups, without the rest of it.
-    private func window(of model: AppModel) -> NSWindow {
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Color.clear.importFlow(model))
-        window.orderFrontOffScreen()
-        return window
+    private func window(of model: AppModel) throws -> NSWindow {
+        try .showing(Color.clear.importFlow(model), size: CGSize(width: 200, height: 200))
     }
 
     private func importOpenCard(_ model: AppModel) async throws {
@@ -277,10 +272,13 @@ extension ImporterEraseTests {
         return (model, job)
     }
 
+    /// Long enough for the window to have opened the past import again, were it going to.
+    private var nothingReopens: Duration { .milliseconds(400) }
+
     @Test func onlyItsOwnRecoveriesReopenAPastImport() async throws {
         let (model, job) = try await pastImportOpenWhileAnotherWaits()
         let session = model.session, importer = model.importer
-        let window = window(of: model)
+        let window = try window(of: model)
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(200))
         let picked = session.highlighted
@@ -288,12 +286,12 @@ extension ImporterEraseTests {
         try connectNAS()
         importer.nudge()
         try await until("the other import finishes") { importer.history.count == 2 }
-        try await Task.sleep(for: .seconds(1))
+        try await Task.sleep(for: nothingReopens)
         #expect(session.loading == nil)
         #expect(session.highlighted == picked)
 
         importer.forget(try #require(importer.history.first { $0.id != job.id }))
-        try await Task.sleep(for: .seconds(1))
+        try await Task.sleep(for: nothingReopens)
         #expect(session.highlighted == picked)
 
         model.recover(Array(session.allShots(in: .rejected).prefix(1)))
@@ -307,7 +305,7 @@ extension ImporterEraseTests {
 
     @Test func removingThePastImportShownGoesBackToTheCard() async throws {
         let (model, job) = try await pastImportOpenWhileAnotherWaits()
-        let window = window(of: model)
+        let window = try window(of: model)
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(200))
         model.importer.forget(job)

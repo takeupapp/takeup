@@ -5,6 +5,7 @@ import Testing
 @testable import Takeup
 
 /// Copying ahead as cards come and go while it's slow to stop, and while one is imported.
+@Suite(.timeLimit(.minutes(2)))
 struct CopyAheadOverlapTests {
     /// Copies as the app does, but holds each one until it's let go, and says how many are under way.
     nonisolated private final class Copying: Sendable {
@@ -16,7 +17,7 @@ struct CopyAheadOverlapTests {
         @Sendable func copy(_ file: CardFile, into copies: CardCopies, stopping: Flag) async throws {
             state.withLock { $0.running += 1; $0.started.append(file.url) }
             defer { state.withLock { $0.running -= 1 } }
-            while !release.isSet { try? await Task.sleep(for: .milliseconds(5)) }
+            await release.waitUntilSet()
             try await CopyAhead.copy(file, into: copies, stopping: stopping)
         }
     }
@@ -46,11 +47,6 @@ struct CopyAheadOverlapTests {
 
     private func start(_ copyAhead: CopyAhead, _ card: Card) async {
         await copyAhead.start(card: card.url, key: card.url.lastPathComponent) { card.files }
-    }
-
-    private func until(_ what: Comment, _ condition: () -> Bool) async throws {
-        for _ in 0..<1500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(condition(), what)
     }
 
     private func bytes(_ card: Card) -> Int64 { card.files.reduce(0) { $0 + $1.size } }
@@ -449,7 +445,7 @@ extension ImporterEraseTests {
         let (copyAhead, session) = try await copiedAhead()
         let importer = importer(copyAhead)
         importer.start(ImportPlan(session: session), eraseMode: .never)
-        while importer.step == .copying, importer.copiedBytes == 0 { await Task.yield() }
+        try await until("the first bytes are copied", every: .zero) { importer.step != .copying || importer.copiedBytes > 0 }
         importer.cardRemoved(try #require(session.source))
         try await until("the import ends") { importer.step != .copying }
         guard case .failed = importer.step else { Issue.record("Expected a failure, got \(importer.step)"); return }

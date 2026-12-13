@@ -15,38 +15,6 @@ nonisolated extension FolderPlace {
     }
 }
 
-/// A folder to import to, beside a card's and this device's copies.
-struct FolderBench {
-    let root = URL.testFolder.appending(path: "folder-\(UUID().uuidString)", directoryHint: .isDirectory)
-
-    func folder(_ path: String) throws -> URL {
-        let url = root.appending(path: path, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
-
-    func place(_ path: String = "Photos") throws -> FolderPlace {
-        try FolderPlace(choosing: try folder(path), card: nil)
-    }
-
-    func file(_ name: String, _ data: Data) throws -> URL {
-        let url = try folder("files").appending(path: name)
-        try data.write(to: url)
-        return url
-    }
-}
-
-extension NASStore {
-    func send(_ file: URL, to path: String) async throws {
-        try await upload(file, to: path, hash: try FileTransfer.hash(of: file)) { _ in }
-    }
-}
-
-func filesLeft(in folder: URL) -> Set<String> {
-    Set((FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
-        .filter { !$0.hasDirectoryPath }.map(\.lastPathComponent))
-}
-
 struct FolderPlaceTests {
     let bench = FolderBench()
 
@@ -349,15 +317,13 @@ struct FolderWordingTests {
         }
     }
 
-    @Test func erasingSaysWhenTheOnlyCopiesWouldBeHere() throws {
-        let place = try FolderBench().place()
-        func said(_ mode: EraseMode, _ storage: FolderPlace.Storage) throws -> Bool {
-            mode.explanation(at: Destination(kind: .folder, folder: try place.stored(storage))).contains("The only copy is then on this")
-        }
-        for mode in [EraseMode.afterUpload, .now] {
-            #expect(try said(mode, .device) && said(mode, .cloud))
-        }
-        #expect(try !said(.afterUpload, .drive) && !said(.afterUpload, .network))
+    @Test(arguments: [
+        (EraseMode.afterUpload, FolderPlace.Storage.device, true), (.afterUpload, .cloud, true), (.now, .device, true), (.now, .cloud, true),
+        (.afterUpload, .drive, false), (.afterUpload, .network, false),
+    ])
+    func erasingSaysWhenTheOnlyCopiesWouldBeHere(mode: EraseMode, storage: FolderPlace.Storage, says: Bool) throws {
+        let place = try FolderBench().place().stored(storage)
+        #expect(mode.explanation(at: Destination(kind: .folder, folder: place)).contains("The only copy is then on this") == says)
     }
 }
 
@@ -373,7 +339,8 @@ struct FolderEraseTests {
 
     private func drive() throws -> FolderStore { FolderStore(place: try place.stored(.drive), storage: { _ in .drive }) }
 
-    @Test func aDriveCountsAsANASDoes() async throws {
+    @Test(arguments: [EraseMode.afterUpload, .now, .never])
+    func aDriveCountsAsANASDoes(mode: EraseMode) async throws {
         let sent = try bench.cardFile("A.RAF", Bench.bytes(1)), there = try bench.cardFile("B.RAF", Bench.bytes(2))
         let differs = try bench.cardFile("C.RAF", Bench.bytes(3))
         try bench.write(Bench.bytes(1), to: "Camera/A.RAF", in: bench.nas)
@@ -381,13 +348,13 @@ struct FolderEraseTests {
         try bench.write(Bench.bytes(3, differingBetweenSamples: true), to: "Camera/C.RAF", in: bench.nas)
         let basis: [URL: CardErase.Basis] = [sent.url: .imported(entry: 0), there.url: .atDestination("Camera/B.RAF"), differs.url: .atDestination("Camera/C.RAF")]
         let entries = [try bench.entry(sent, state: .uploaded, checkedWhole: true)]
-        for mode in [EraseMode.afterUpload, .now] {
-            let verdict = await bench.check([[sent], [there], [differs]], mode, entries: entries, store: try drive(), basis: basis)
+        let verdict = await bench.check([[sent], [there], [differs]], mode, entries: entries, store: try drive(), basis: basis)
+        if mode == .never {
+            #expect(verdict.erasable.isEmpty)
+        } else {
             #expect(verdict.erasable == [[sent.url], [there.url]])
             #expect(verdict.kept.map(\.reason) == [.copyDiffers])
         }
-        let never = await bench.check([[sent], [there]], .never, entries: entries, store: try drive(), basis: basis)
-        #expect(never.erasable.isEmpty)
     }
 
     @Test(arguments: [FolderPlace.Storage.cloud, .device], [EraseMode.afterUpload, .now])

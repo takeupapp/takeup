@@ -4,7 +4,7 @@ import Testing
 
 /// Imports uploaded straight from the card, when this device has no room to copy it first.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct CardReadingTests {
     let base: URL
     let card: URL
@@ -37,11 +37,6 @@ struct CardReadingTests {
         let folder = nas.appending(path: NAS.importFolder)
         let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
         return files.filter { $0.pathExtension == "JPG" }.map(\.lastPathComponent).sorted()
-    }
-
-    func until(_ what: Comment, _ condition: () -> Bool) async throws {
-        for _ in 0..<1500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
-        try #require(condition(), what)
     }
 
     func importer() -> Importer {

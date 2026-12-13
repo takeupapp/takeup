@@ -32,7 +32,7 @@ struct PhotosAssetTests {
 
 /// Imports with shots marked for Photos, against the sandbox's NAS folder.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)), .restoringDefaults(PhotosOption.key, PhotosOption.rawKey, PhotosOption.everyKey))
 struct PhotosImportTests {
     let base: URL
     let card: URL
@@ -60,11 +60,6 @@ struct PhotosImportTests {
         try FileManager.default.createDirectory(at: nas.appending(path: NAS.importFolder), withIntermediateDirectories: true)
         Sandbox.defaults.set(true, forKey: PhotosOption.key)
         Sandbox.defaults.set(true, forKey: PhotosOption.rawKey)
-    }
-
-    func until(_ what: Comment, _ condition: () -> Bool) async throws {
-        for _ in 0..<1500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
-        try #require(condition(), what)
     }
 
     /// A plan with the first two shots marked for Photos and the second rejected, so only the first goes.
@@ -263,7 +258,7 @@ struct PhotosImportTests {
 
 /// Test Mode's stand-in for the Photos library.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct TestPhotosTests {
     private func asset() throws -> PhotosAsset {
         let folder = URL.testFolder.appending(path: "test-photos-\(UUID().uuidString)", directoryHint: .isDirectory)

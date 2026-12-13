@@ -4,21 +4,15 @@ import Testing
 @testable import Takeup
 
 /// A destination that went out of reach, counting what it's asked for.
-nonisolated private final class LostNAS: NASStore {
+nonisolated private final class LostNAS: ForwardingNAS {
+    let base = UnsetNAS()
     private let lookups = Mutex(0)
     var asked: Int { lookups.withLock { $0 } }
-    var isConnected: Bool { false }
-    func connect() async throws { throw UploadProblem.NotConnected() }
-    func connectForReading() async {}
     func item(at path: String) async throws -> NASItem? {
         lookups.withLock { $0 += 1 }
         throw UploadProblem.NotConnected()
     }
-    func contents(of folder: String) async throws -> [NASItem] { throw UploadProblem.NotConnected() }
-    func fingerprint(of path: String) async throws -> String { throw UploadProblem.NotConnected() }
-    func hash(of path: String) async throws -> String { throw UploadProblem.NotConnected() }
     func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func fileURL(of path: String) -> URL? { nil }
 }
 
 struct LostDestinationTests {

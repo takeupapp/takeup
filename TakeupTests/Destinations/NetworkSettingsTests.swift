@@ -15,8 +15,8 @@ struct NetworkSettingsTests {
         nas.smb.share = "Photos"
         let live = LiveDestination(nas, testMode: false) { _ in UnsetNAS() }
         let destinations = Destinations(live: live, defaults: try .forTesting(), passwords: .forTesting(), unfinished: { [] })
-        let window = try show(NetworkSettings(destinations: destinations))
-        defer { close(window) }
+        let window = try TestWindow.showing(NetworkSettings(destinations: destinations), size: CGSize(width: 520, height: 560))
+        defer { window.dismiss() }
         try await Task.sleep(for: .milliseconds(300))
 
         try destinations.apply(Destination(kind: .folder, smb: nas.smb, folder: FolderPlace(choosing: root, card: nil)))
@@ -30,27 +30,6 @@ struct NetworkSettingsTests {
         #expect(destinations.current == nas)
     }
 
-    #if os(macOS)
-    private func show(_ view: some View) throws -> NSWindow {
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 560), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view)
-        window.orderFrontOffScreen()
-        return window
-    }
-
-    private func close(_ window: NSWindow) { window.close() }
-    #else
-    private func show(_ view: some View) throws -> UIWindow {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: view)
-        window.makeKeyAndVisible()
-        return window
-    }
-
-    private func close(_ window: UIWindow) { window.isHidden = true }
-    #endif
 }
 
 /// Here as only one suite at a time can have elements made.
@@ -66,7 +45,7 @@ extension ShotAccessibilityTests {
         let window = try await AccessibleWindow(NetworkSettings(destinations: destinations) { address in
             guard address == "slow.invalid" else { return address == "away.invalid" }
             asked.set(true)
-            while !release.isSet { try? await Task.sleep(for: .milliseconds(5)) }
+            await release.waitUntilSet()
             ended.set(true)
             return false
         })
@@ -74,17 +53,16 @@ extension ShotAccessibilityTests {
         func isShown(_ text: String) -> Bool {
             window.elements.contains { $0.label?.contains(text) == true || $0.value?.contains(text) == true }
         }
-        try #require(asked.isSet)
-        #expect(isShown("Checking…"))
+        try await until("the address is checked", timeout: .seconds(5)) { asked.isSet && isShown("Checking…") }
 
         nas.smb.awayAddress = "away.invalid"
         try destinations.apply(nas)
-        try await Task.sleep(for: .milliseconds(600))
-        #expect(isShown("//away.invalid/Photos"))
+        try await until("the new address is shown", timeout: .seconds(5)) { isShown("//away.invalid/Photos") }
 
         release.set(true)
-        try await Task.sleep(for: .milliseconds(600))
-        #expect(ended.isSet)
+        try await until("the slow check ends", timeout: .seconds(5)) { ended.isSet }
+        // Long enough for its answer to have been shown, had it been taken.
+        try await Task.sleep(for: .milliseconds(200))
         #expect(isShown("//away.invalid/Photos"))
     }
 }

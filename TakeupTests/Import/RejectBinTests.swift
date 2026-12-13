@@ -17,7 +17,7 @@ nonisolated final class HeldDeletion: Sendable {
         { verdict, card, volume, gone in
             if card.isSameCard(as: self.card) {
                 self.held.withLock { $0 = gone }
-                while !self.release.isSet { try? await Task.sleep(for: .milliseconds(5)) }
+                await self.release.waitUntilSet()
             }
             return await CardEraser.delete(verdict, from: card, volume: volume, gone: gone)
         }
@@ -328,5 +328,64 @@ extension ImporterEraseTests {
             #expect(importer.history.isEmpty)
         }
         await importer.retire()
+    }
+}
+
+extension ImporterEraseTests {
+    /// The bin is emptied as a window opens, so a Mac left running can hold a folder past its time.
+    @Test func aRejectIsNotErasedAgainstABinFolderAboutToBeEmptied() async throws {
+        let first = importer()
+        try await copyCard(first, .never)
+        first.finish(.leave)
+        let job = try #require(first.jobs.first)
+        var bin = try #require(RejectedBin.folder(of: job))
+        var values = URLResourceValues()
+        values.creationDate = Calendar.current.date(byAdding: .day, value: -(RejectedBin.keepDays + 1), to: .now)
+        try bin.setResourceValues(values)
+
+        let second = importer()
+        try await copyCard(second, .now)
+        second.finish(.eraseNow)
+        try await until("the card is erased") { second.step == .idle }
+        RejectedBin.emptyOld()
+
+        let kept = RejectedBin.folders(cardName: "SANDCARD").contains { $0.appending(path: "DCIM/100_FUJI/DSCF0003.JPG").fileExists }
+        #expect(kept || shot(3).fileExists)
+    }
+
+    @Test func erasingAgainstAnEarlierBinFolderKeepsItForAsLongAgain() async throws {
+        let first = importer()
+        try await copyCard(first, .never)
+        first.finish(.leave)
+        var bin = try #require(first.jobs.first.flatMap(RejectedBin.folder(of:)))
+        var values = URLResourceValues()
+        values.creationDate = Calendar.current.date(byAdding: .day, value: -(RejectedBin.keepDays - 1), to: .now)
+        try bin.setResourceValues(values)
+
+        let second = importer()
+        try await copyCard(second, .now)
+        second.finish(.eraseNow)
+        try await until("the card is erased") { second.step == .idle }
+        #expect(left == [])
+        #expect(RejectedBin.folders(cardName: "SANDCARD").count == 1)
+        let expiry = try #require(RejectedBin.expiry(of: bin))
+        #expect(expiry > Date.now.addingTimeInterval(Double(RejectedBin.keepDays - 1) * 86_400))
+    }
+
+    /// The card was decided on while the folder still had time, but not the upload.
+    @Test func aRejectWhoseBinFolderExpiredWhileWaitingStaysOnTheCard() async throws {
+        let first = importer()
+        try await copyCard(first, .afterUpload)
+        first.finish(.eraseWhenUploaded)
+        var bin = try #require(first.jobs.first.flatMap(RejectedBin.folder(of:)))
+        var values = URLResourceValues()
+        values.creationDate = Calendar.current.date(byAdding: .day, value: -(RejectedBin.keepDays + 1), to: .now)
+        try bin.setResourceValues(values)
+
+        try connectNAS()
+        let second = importer()
+        second.startWorking()
+        try await until("the card is erased") { second.history.first?.card != nil }
+        #expect(left == [3])
     }
 }

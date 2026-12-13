@@ -52,22 +52,14 @@ private struct TwoPlaces {
 }
 
 /// Holds each upload until it's let go.
-nonisolated private struct SlowNAS: NASStore {
+nonisolated private struct SlowNAS: ForwardingNAS {
     let base: MountedNAS
     let started: Flag, release: Flag
-    var isConnected: Bool { base.isConnected }
-    func connect() async throws { try await base.connect() }
-    func connectForReading() async {}
-    func item(at path: String) async throws -> NASItem? { try await base.item(at: path) }
-    func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: folder) }
-    func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
-    func hash(of path: String) async throws -> String { try await base.hash(of: path) }
     func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
         started.set(true)
         while !release.isSet { try await Task.sleep(for: .milliseconds(5)) }
         try await base.upload(file, to: path, hash: hash, progress: progress)
     }
-    func fileURL(of path: String) -> URL? { base.fileURL(of: path) }
 }
 
 extension ImporterEraseTests {
@@ -416,24 +408,21 @@ struct RedirectTests {
     }
 
     /// Even if one were ever asked to be erased.
-    @Test func aCopyAtAnEarlierDestinationErasesNothing() async throws {
+    @Test(arguments: [(sentTo: nil, erasable: 1), (sentTo: 0, erasable: 0)] as [(sentTo: Int?, erasable: Int)], [EraseMode.now, .afterUpload])
+    func aCopyAtAnEarlierDestinationErasesNothing(_ copy: (sentTo: Int?, erasable: Int), mode: EraseMode) async throws {
         let bench = try Bench()
         let file = try bench.cardFile("A.RAF", Bench.bytes(1))
         try bench.write(Bench.bytes(1), to: "Camera/A.RAF", in: bench.nas)
         var entry = try bench.entry(file, state: .uploaded, checkedWhole: true)
-        for (sentTo, erasable) in [(nil, 1), (0, 0)] as [(Int?, Int)] {
-            entry.sentTo = sentTo
-            for mode in [EraseMode.now, .afterUpload] {
-                let verdict = await bench.check([[file]], mode, entries: [entry], basis: [file.url: .imported(entry: 0)])
-                #expect(verdict.erasable.count == erasable)
-            }
-        }
+        entry.sentTo = copy.sentTo
+        let verdict = await bench.check([[file]], mode, entries: [entry], basis: [file.url: .imported(entry: 0)])
+        #expect(verdict.erasable.count == copy.erasable)
     }
 }
 
 /// There, but won't take a file. Held at one of the points where the importer waits for it: the first
 /// lookup of a name, or the given time it's asked whether it's there.
-nonisolated private final class RefusingNAS: NASStore {
+nonisolated private final class RefusingNAS: ForwardingNAS {
     let base: MountedNAS
     let heldCheck: Int?
     let isHeld = Flag(), release = Flag()
@@ -453,7 +442,6 @@ nonisolated private final class RefusingNAS: NASStore {
         return true
     }
     func connect() async throws {}
-    func connectForReading() async {}
     func item(at path: String) async throws -> NASItem? {
         if heldCheck == nil, !isHeld.isSet {
             isHeld.set(true)
@@ -462,13 +450,9 @@ nonisolated private final class RefusingNAS: NASStore {
         }
         return try await base.item(at: path)
     }
-    func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: folder) }
-    func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
-    func hash(of path: String) async throws -> String { try await base.hash(of: path) }
     func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
         throw POSIXError(.EPERM)
     }
-    func fileURL(of path: String) -> URL? { base.fileURL(of: path) }
 }
 
 extension ImporterEraseTests {

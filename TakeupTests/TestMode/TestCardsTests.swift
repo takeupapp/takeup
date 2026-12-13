@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import Takeup
 
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct TestCardsTests {
-    private let root = FileManager.default.temporaryDirectory.appending(path: "Test Cards \(UUID().uuidString)", directoryHint: .isDirectory)
+    private let root = URL.testFolder.appending(path: "Test Cards \(UUID().uuidString)", directoryHint: .isDirectory)
 
     private func shots(on card: URL) -> [MediaItem] { CardScanner.items(in: CardScanner.list(volume: card)) }
 
@@ -111,8 +111,8 @@ struct TestCardsTests {
     private static let rules = SpareCard.Rules(prefix: "TKFORMAT", allowsDiskImages: true)
 
     /// Not named as a test card, as it's mounted in `/Volumes` once it's erased.
-    private func spareDrive(_ fileSystem: String = "ExFAT") throws -> TestDrive {
-        let drive = try TestDrive(fileSystem, name: "TKFORMAT", size: "1200m", isSparse: true)
+    private func spareDrive(_ fileSystem: String = "ExFAT") async throws -> TestDrive {
+        let drive = try await TestDrive(fileSystem, name: "TKFORMAT", size: "1200m")
         try Data("old".utf8).write(to: drive.folder("DCIM/100CANON").appending(path: "IMG_0001.JPG"))
         try Data("older".utf8).write(to: drive.mountPoint.appending(path: "notes.txt"))
         return drive
@@ -120,7 +120,8 @@ struct TestCardsTests {
 
     @Test(arguments: ["ExFAT", "MS-DOS FAT32"])
     func aRealCardIsErasedAndFilled(fileSystem: String) async throws {
-        let drive = try spareDrive(fileSystem)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let drive = try await spareDrive(fileSystem)
         let card = try SpareCard(drive.mountPoint, rules: Self.rules)
         let type = FileSystem(at: drive.mountPoint)?.type
         let holding = await card.contents()
@@ -130,7 +131,6 @@ struct TestCardsTests {
         var opened: [URL] = []
         cards.open = { opened.append($0) }
         await cards.format(card, with: .repeated)
-        defer { try? drive.unplug(device: card.device) }
         #expect(cards.problem == nil)
         let now = try #require(opened.first)
         #expect(FileSystem(at: now)?.source == card.device)
@@ -142,7 +142,8 @@ struct TestCardsTests {
     }
 
     @Test func aCardInUseOrSwappedIsNotErased() async throws {
-        let drive = try spareDrive()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let drive = try await spareDrive()
         let card = try SpareCard(drive.mountPoint, rules: Self.rules)
         let cards = TestCards(folder: root.appending(path: "Cards"), mounts: root)
         cards.letGo = { _ in false }
@@ -151,16 +152,16 @@ struct TestCardsTests {
         #expect(await card.contents().files == 2)
 
         cards.letGo = { _ in true }
-        try drive.unplug()
-        let other = try spareDrive()
-        try other.unplug()
-        try other.plugIn(at: drive.mountPoint)
+        try await drive.unplug()
+        let other = try await spareDrive()
+        try await other.unplug()
+        try await other.plugIn(at: drive.mountPoint)
         await cards.format(card, with: .repeated)
         #expect(cards.problem == SpareCard.Refusal.changed.errorDescription)
         #expect(try await SpareCard(other.mountPoint, rules: Self.rules).contents().files == 2)
 
-        try other.unplug()
-        try other.plugIn(readOnly: true)
+        try await other.unplug()
+        try await other.plugIn(readOnly: true)
         let locked = try SpareCard(other.mountPoint, rules: Self.rules)
         #expect(locked.isLocked)
         await cards.format(locked, with: .repeated)
@@ -168,13 +169,14 @@ struct TestCardsTests {
         #expect(await locked.contents().files == 2)
     }
 
-    @Test func onlyARemovableCardOfTheRightNameAndFormatCanBeErased() throws {
-        let drive = try spareDrive()
+    @Test func onlyARemovableCardOfTheRightNameAndFormatCanBeErased() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let drive = try await spareDrive()
         #expect(throws: SpareCard.Refusal.self) { try SpareCard(drive.mountPoint) }
         #expect(throws: SpareCard.Refusal.self) { try SpareCard(drive.mountPoint, rules: .init(prefix: "TKFORMAT")) }
         #expect(throws: SpareCard.Refusal.self) { try SpareCard(drive.mountPoint, rules: .init(prefix: "SANDCARD", allowsDiskImages: true)) }
         #expect(throws: SpareCard.Refusal.self) { try SpareCard(drive.folder("DCIM"), rules: Self.rules) }
-        let mac = try TestDrive("HFS+", name: "TKFORMAT", size: "1200m", isSparse: true)
+        let mac = try await TestDrive("HFS+", name: "TKFORMAT", size: "1200m")
         #expect(throws: SpareCard.Refusal.self) { try SpareCard(mac.mountPoint, rules: Self.rules) }
     }
     #endif

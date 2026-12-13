@@ -4,7 +4,7 @@ import Testing
 @testable import Takeup
 
 /// A mounted share or drive that stops answering, which no call to it can be got back from.
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct StalledShareTests {
     private let bench = FolderBench()
 
@@ -23,7 +23,7 @@ struct StalledShareTests {
     /// Released from a queue, as this can't go on either if nothing else does.
     private func othersRun(whileStuck call: @escaping @Sendable () async -> Void, release: @escaping @Sendable () -> Void) async throws -> Bool {
         let isReleased = Flag()
-        DispatchQueue(label: "StalledShareTests.release").asyncAfter(deadline: .now() + 3) {
+        DispatchQueue(label: "StalledShareTests.release").asyncAfter(deadline: .now() + 2) {
             isReleased.set(true)
             release()
         }
@@ -147,8 +147,7 @@ struct StalledShareTests {
 
         gate.open()
         for store in stores() {
-            for _ in 0..<500 where await !store.checkConnected() { try await Task.sleep(for: .milliseconds(10)) }
-            #expect(await store.checkConnected())
+            try await until("it's found again", timeout: .seconds(5)) { await store.checkConnected() }
             try await store.connect()
         }
     }
@@ -169,7 +168,7 @@ struct StalledShareTests {
         #expect(await PastImport.load(job, bin: nil, recoveries: [], metadata: metadata).0.hiddenShots == 1)
 
         gate.open()
-        for _ in 0..<500 where await !FolderStore(place: place).checkConnected() { try await Task.sleep(for: .milliseconds(10)) }
+        try await until("it's found again", timeout: .seconds(5)) { await FolderStore(place: place).checkConnected() }
         #expect(await PastImport.load(job, bin: nil, recoveries: [], metadata: metadata).0.hiddenShots == 0)
     }
 
@@ -205,7 +204,7 @@ struct StalledShareTests {
         let gate = Gate()
         let key = UUID().uuidString
         let slow = Task { try await Concurrently.probing(key) { gate.wait(); return true } }
-        for _ in 0..<500 where gate.waiting.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await until("the slow check is under way", timeout: .seconds(5)) { gate.waiting.withLock { $0 } > 0 }
         #expect(try await Concurrently.probing(key) { true })
         gate.open()
         #expect(try await slow.value)
@@ -221,16 +220,10 @@ struct StalledShareTests {
         #expect(asked.withLock { $0 } == [false])
     }
 
-    nonisolated private struct Watched: NASStore {
+    nonisolated private struct Watched: ForwardingNAS {
         let base: MountedNAS
         let onURL: @Sendable () -> Void
-        var isConnected: Bool { base.isConnected }
         func connect() async throws {}
-        func connectForReading() async {}
-        func item(at path: String) async throws -> NASItem? { try await base.item(at: path) }
-        func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: folder) }
-        func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
-        func hash(of path: String) async throws -> String { try await base.hash(of: path) }
         func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {}
         func fileURL(of path: String) -> URL? {
             onURL()

@@ -4,90 +4,13 @@ import Synchronization
 import Testing
 @testable import Takeup
 
-/// A drive to plug in and unplug: a disk image mounted somewhere only the test looks.
-nonisolated final class TestDrive {
-    let image: URL
-    let name: String
-    private(set) var mountPoint: URL
-    /// Another drive may be mounted at `mountPoint` once this one is unplugged.
-    private var isPluggedIn = false
-
-    /// The folder is named after it too, as that's what the app knows a test card by.
-    init(_ fileSystem: String, name: String = "T7", size: String = "64m", isSparse: Bool = false) throws {
-        let base = URL(filePath: "/tmp/takeup-drives/\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        image = base.appending(path: isSparse ? "drive.sparseimage" : "drive.dmg")
-        mountPoint = base.appending(path: name, directoryHint: .isDirectory)
-        self.name = name
-        try Self.hdiutil("create", "-size", size, "-fs", fileSystem, "-volname", name, "-layout", fileSystem == "APFS" ? "GPTSPUD" : "MBRSPUD", "-type", isSparse ? "SPARSE" : "UDIF", image.path(percentEncoded: false))
-        try plugIn()
-    }
-
-    func plugIn(at url: URL? = nil, readOnly: Bool = false) throws {
-        if let url { mountPoint = url }
-        try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
-        try Self.hdiutil(["attach", "-nobrowse", "-noautoopen", "-mountpoint", mountPoint.path(percentEncoded: false), image.path(percentEncoded: false)] + (readOnly ? ["-readonly"] : []))
-        isPluggedIn = true
-    }
-
-    /// Without its folder being left behind, unless asked: what's there while it's out is the point.
-    func unplug(leavingMountPoint: Bool = false) throws {
-        try Self.hdiutil("detach", "-force", mountPoint.path(percentEncoded: false))
-        isPluggedIn = false
-        if leavingMountPoint {
-            try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
-        } else if mountPoint.fileExists {
-            try FileManager.default.removeItem(at: mountPoint)
-        }
-    }
-
-    /// Wherever it has been mounted since.
-    func unplug(device: String) throws {
-        try Self.hdiutil("detach", "-force", device)
-        isPluggedIn = false
-    }
-
-    func folder(_ path: String) throws -> URL {
-        let url = mountPoint.appending(path: path, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
-
-    deinit {
-        if isPluggedIn { try? Self.hdiutil("detach", "-force", mountPoint.path(percentEncoded: false)) }
-        try? FileManager.default.removeItem(at: image.deletingLastPathComponent())
-    }
-
-    private static func hdiutil(_ arguments: String...) throws { try hdiutil(arguments) }
-    private static func hdiutil(_ arguments: [String]) throws {
-        // It fails now and then while the system still has a disk busy.
-        for _ in 1...5 {
-            let process = Process()
-            process.executableURL = URL(filePath: "/usr/bin/hdiutil")
-            process.arguments = arguments + ["-quiet"]
-            try process.run()
-            process.waitUntilExit()
-            if process.terminationStatus == 0 { return }
-            Thread.sleep(forTimeInterval: 1)
-        }
-        throw POSIXError(.EIO)
-    }
-}
-
-/// Disk images standing in for drives, which Takeup otherwise takes for this Mac's own storage.
-nonisolated func asDrive(_ url: URL) -> FolderPlace.Storage { .drive }
-
-extension FolderStore {
-    init(drive place: FolderPlace) { self.init(place: place, storage: asDrive) }
-}
-
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct DriveTests {
     let bench = FolderBench()
 
     @Test(arguments: ["APFS", "HFS+", "ExFAT", "MS-DOS FAT32"])
     func unpluggedPluggedBackInAndMistakenForAnother(fileSystem: String) async throws {
-        let drive = try TestDrive(fileSystem)
+        let drive = try await TestDrive(fileSystem)
         let place = try FolderPlace(choosing: try drive.folder("Photos"), card: nil, storage: asDrive)
         #expect(place.storage == .drive)
         #expect(place.volume != nil)
@@ -100,31 +23,30 @@ struct DriveTests {
 
         // Out: nothing is written where it was, even into a folder left there.
         for leaving in [false, true] {
-            try drive.unplug(leavingMountPoint: leaving)
+            try await drive.unplug(leavingMountPoint: leaving)
             if leaving { _ = try drive.folder("Photos") }
             #expect(!store.isConnected)
             await #expect(throws: UploadProblem.NotConnected.self) { try await store.send(file, to: "2026/11/B.RAF") }
             #expect(filesLeft(in: drive.mountPoint).isEmpty)
             #expect(drive.mountPoint.fileExists == leaving)
             if leaving { try FileManager.default.removeItem(at: drive.mountPoint) }
-            try drive.plugIn()
+            try await drive.plugIn()
             #expect(store.isConnected)
         }
 
         // Another drive of the same name, with the same folder, in its place.
-        try drive.unplug()
-        let other = try TestDrive(fileSystem)
-        try other.unplug()
-        try other.plugIn(at: drive.mountPoint)
+        try await drive.unplug()
+        let other = try await TestDrive(fileSystem, pluggedIn: false)
+        try await other.plugIn(at: drive.mountPoint)
         let lookalike = try other.folder("Photos")
         #expect(!store.isConnected)
         await #expect(throws: UploadProblem.NotConnected.self) { try await store.send(file, to: "2026/11/B.RAF") }
         #expect(filesLeft(in: lookalike).isEmpty)
         #expect(try FolderPlace(choosing: lookalike, card: nil, storage: asDrive).key != place.key)
-        try other.unplug()
+        try await other.unplug()
 
         // Back, mounted somewhere else.
-        try drive.plugIn(at: drive.mountPoint.deletingLastPathComponent().appending(path: "mount 1", directoryHint: .isDirectory))
+        try await drive.plugIn(at: drive.mountPoint.deletingLastPathComponent().appending(path: "mount 1", directoryHint: .isDirectory))
         #expect(store.isConnected)
         #expect(try await store.item(at: "2026/11/A.RAF")?.size == 1_000_000)
         #expect(try FolderPlace(choosing: try drive.folder("Photos"), card: nil, storage: asDrive).key == place.key)
@@ -133,10 +55,10 @@ struct DriveTests {
     /// The other is given the first's device number, and its folders the same inodes.
     @Test(arguments: ["APFS", "HFS+", "ExFAT", "MS-DOS FAT32"])
     func swappedForAnotherAsACopyBeginsWritesNothingToIt(fileSystem: String) async throws {
-        let drive = try TestDrive(fileSystem), other = try TestDrive(fileSystem)
+        let drive = try await TestDrive(fileSystem), other = try await TestDrive(fileSystem)
         let year = try drive.folder("Photos/2026")
         _ = try other.folder("Photos/2026")
-        try other.unplug()
+        try await other.unplug()
         let store = FolderStore(drive: try FolderPlace(choosing: try drive.folder("Photos"), card: nil, storage: asDrive))
 
         // Opening a pipe to read it waits for someone to write to it, which holds the upload between
@@ -149,12 +71,11 @@ struct DriveTests {
         try Data([1]).write(to: leftover)
         let written = Mutex<Int64>(0)
         let upload = Task { try await store.upload(pipe, to: "2026/A.RAF", hash: hash) { count in written.withLock { $0 += count } } }
-        for _ in 0..<1000 where leftover.fileExists { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(!leftover.fileExists)
+        try await until("the upload clears what an earlier one left", timeout: .seconds(10)) { !leftover.fileExists }
         try await Task.sleep(for: .milliseconds(200))
 
-        try drive.unplug()
-        try other.plugIn(at: drive.mountPoint)
+        try await drive.unplug()
+        try await other.plugIn(at: drive.mountPoint)
         let writer = open(pipe.path(percentEncoded: false), O_WRONLY | O_NONBLOCK)
         try #require(writer >= 0)
         _ = fcntl(writer, F_SETNOSIGPIPE, 1)
@@ -164,14 +85,14 @@ struct DriveTests {
         await #expect(throws: UploadProblem.NotConnected.self) { try await upload.value }
         #expect(written.withLock { $0 } == 0)
         #expect(filesLeft(in: try other.folder("Photos")).isEmpty)
-        try other.unplug()
+        try await other.unplug()
     }
 
     /// Its file may be on this Mac's own disk, with the copies staged here.
     // One with volume UUIDs and one without.
     @Test(arguments: ["APFS", "MS-DOS FAT32"])
-    func aDiskImageCountsAsThisMac(fileSystem: String) throws {
-        let image = try TestDrive(fileSystem)
+    func aDiskImageCountsAsThisMac(fileSystem: String) async throws {
+        let image = try await TestDrive(fileSystem)
         let place = try FolderPlace(choosing: try image.folder("Photos"), card: nil)
         #expect(place.storage == .device)
         // One chosen before Takeup knew.
@@ -179,15 +100,15 @@ struct DriveTests {
         #expect(FolderStore(place: before).copiesStayHere)
         #expect(before.key == place.key)
         // Still known from another, and waited for.
-        try image.unplug()
+        try await image.unplug()
         #expect(!FolderStore(place: place).isConnected)
-        let other = try TestDrive(fileSystem)
+        let other = try await TestDrive(fileSystem)
         #expect(!place.isAt(try other.folder("Photos")))
     }
 
     /// As on an iPad, where every drive is on one volume.
     @Test func aDriveWithNoVolumeToTellItByIsMarked() async throws {
-        let drive = try TestDrive("ExFAT"), other = try TestDrive("ExFAT")
+        let drive = try await TestDrive("ExFAT"), other = try await TestDrive("ExFAT")
         let place = try FolderPlace(choosing: try drive.folder("Photos"), card: nil, trustsVolumes: false, storage: asDrive)
         #expect(place.volume == nil)
         #expect(try FolderPlace(choosing: try drive.folder("Photos"), card: nil, trustsVolumes: false, storage: asDrive).key == place.key)
@@ -201,7 +122,7 @@ struct DriveTests {
 
     @Test(arguments: ["ExFAT", "MS-DOS FAT32"])
     func cameraFormatsKeepNamesApartAndNeverReplace(fileSystem: String) async throws {
-        let drive = try TestDrive(fileSystem)
+        let drive = try await TestDrive(fileSystem)
         let root = try drive.folder("Photos")
         let store = FolderStore(place: try FolderPlace(choosing: root, card: nil, storage: asDrive))
         try await store.send(try bench.file("a", Bench.bytes(1)), to: "DSCF0001.JPG")
@@ -222,7 +143,7 @@ struct DriveTests {
     }
 
     @Test func aFileTooBigForFAT32IsRefusedBeforeItIsCopied() async throws {
-        let drive = try TestDrive("MS-DOS FAT32")
+        let drive = try await TestDrive("MS-DOS FAT32")
         let store = FolderStore(place: try FolderPlace(choosing: try drive.folder("Photos"), card: nil, storage: asDrive))
         #expect(store.room?.largestFile == 4_294_967_295)
         // Takes no room: nothing is written to it.
@@ -234,7 +155,7 @@ struct DriveTests {
     }
 
     @Test func aFullDriveAndALockedOneSayWhatToDo() async throws {
-        let drive = try TestDrive("ExFAT", size: "20m")
+        let drive = try await TestDrive("ExFAT", size: "20m")
         let place = try FolderPlace(choosing: try drive.folder("Photos"), card: nil, storage: asDrive)
         let store = FolderStore(place: place)
         let target = NAS.Target(destination: Destination(kind: .folder, folder: place), key: place.key, store: store)
@@ -244,13 +165,13 @@ struct DriveTests {
         }
         #expect(try await problem(Data(count: 30_000_000)) == .needsAttention(target.destination.fullMessage))
         #expect(filesLeft(in: try drive.folder("Photos")).isEmpty)
-        try drive.unplug()
-        try drive.plugIn(readOnly: true)
+        try await drive.unplug()
+        try await drive.plugIn(readOnly: true)
         #expect(try await problem(Data(count: 1000)) == .needsAttention(target.destination.notAllowedMessage))
     }
 
-    @Test func aCardIsKnownWithNoneOpen() throws {
-        let card = try TestDrive("ExFAT", name: "SANDCARD9")
+    @Test func aCardIsKnownWithNoneOpen() async throws {
+        let card = try await TestDrive("ExFAT", name: "SANDCARD9")
         let photos = try card.folder("Photos")
         _ = try FolderPlace(choosing: photos, card: nil, storage: asDrive)
         _ = try card.folder("DCIM/100_FUJI")
@@ -266,7 +187,7 @@ extension ImporterEraseTests {
 
     /// Unplugged before the upload, with another of the same name plugged in, then back.
     @Test func afterUploadWaitsForTheRightDrive() async throws {
-        let drive = try TestDrive("ExFAT")
+        let drive = try await TestDrive("ExFAT")
         let destination = try destination(on: drive)
         let importer = Importer(seesCards: true, target: {
             let target = NAS.target(for: $0)
@@ -275,10 +196,9 @@ extension ImporterEraseTests {
         try await copyCard(importer, .afterUpload, to: destination)
         #expect(importer.eraseMode == .afterUpload)
         importer.finish(.eraseWhenUploaded)
-        try drive.unplug()
-        let other = try TestDrive("ExFAT")
-        try other.unplug()
-        try other.plugIn(at: drive.mountPoint)
+        try await drive.unplug()
+        let other = try await TestDrive("ExFAT", pluggedIn: false)
+        try await other.plugIn(at: drive.mountPoint)
         _ = try other.folder("Photos")
 
         importer.startWorking()
@@ -287,8 +207,8 @@ extension ImporterEraseTests {
         #expect(left == [1, 2, 3])
         #expect(filesLeft(in: try other.folder("Photos")).isEmpty)
 
-        try other.unplug()
-        try drive.plugIn()
+        try await other.unplug()
+        try await drive.plugIn()
         importer.nudge()
         try await until("the card is erased") { importer.history.first?.card != nil }
         #expect(importer.history.first?.card == .erased)
@@ -298,7 +218,7 @@ extension ImporterEraseTests {
 
     /// The whole card, not only the folder that's open.
     @Test func importingToTheDriveTheCardIsOnIsRefused() async throws {
-        let drive = try TestDrive("ExFAT", name: "SANDCARD9")
+        let drive = try await TestDrive("ExFAT", name: "SANDCARD9")
         let destination = try destination(on: drive)
         let source = try drive.folder("DCIM/100_FUJI")
         try Bench.bytes(1).write(to: source.appending(path: "DSCF0001.JPG"))

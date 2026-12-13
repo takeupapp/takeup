@@ -292,8 +292,8 @@ struct BurstAccessibilityTests {
     @Test func aFrameSaysItsPlaceAndCanBeKeptAlone() async throws {
         let (session, ids) = try await makeBurstCard()
         // The sort menu's setting, which the workspace passes on.
-        UserDefaults.standard.set(false, forKey: Bursts.stackedKey)
-        defer { UserDefaults.standard.removeObject(forKey: Bursts.stackedKey) }
+        Sandbox.defaults.set(false, forKey: Bursts.stackedKey)
+        defer { Sandbox.defaults.removeObject(forKey: Bursts.stackedKey) }
         let window = try await AccessibleWindow(CardWorkspace(session: session) { EmptyView() }.coordinateSpace(.named(LayoutTracker.space)))
         defer { window.close() }
         let stem = try #require(session.item(ids[1])).stem

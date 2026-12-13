@@ -4,7 +4,7 @@ import Testing
 @testable import Takeup
 
 /// One at a time, as `recentZip()` remembers only the latest.
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct SharedActivityLogTests {
     private let folder = URL.testFolder.appending(path: "log-\(UUID().uuidString)", directoryHint: .isDirectory)
     private var reports: URL { folder.appending(path: "MetricKit", directoryHint: .isDirectory) }

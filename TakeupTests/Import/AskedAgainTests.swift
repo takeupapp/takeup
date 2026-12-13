@@ -192,42 +192,41 @@ extension ImporterEraseTests {
         await again.retire()
     }
 
-    @Test func aCardWithAnotherVolumeIDIsNotAskedAboutWhateverItHolds() async throws {
+    /// One with no ID at all is, as it may be the same card.
+    @Test(arguments: [true, false])
+    func aCardWithAnotherVolumeIDIsNotAskedAboutWhateverItHolds(another: Bool) async throws {
         let first = importer()
         try await copyCard(first, .now)
         var record = try #require(ImportRecord.all().first)
         #expect(record.volume == CardErase.volumeID(of: card))
-        for (volume, step) in [("another card's", Importer.Step.idle), (nil, .choosing)] {
-            record.volume = volume
-            try record.save()
-            let again = importer(setting: { .now })
-            again.startWorking()
-            again.offerCardChoice(for: card, shots: await openedShots(), nasCopies: [:])
-            #expect(again.step == step)
-            await again.retire()
-        }
+        record.volume = another ? "another card's" : nil
+        try record.save()
+        let again = importer(setting: { .now })
+        again.startWorking()
+        again.offerCardChoice(for: card, shots: await openedShots(), nasCopies: [:])
+        #expect(again.step == (another ? .idle : .choosing))
+        await again.retire()
     }
 
-    @Test func aCardIsToldFromAnotherOfItsName() {
+    @Test(arguments: [nil, true] as [Bool?])
+    func aCardIsToldFromAnotherOfItsName(eraseStarted started: Bool?) {
         var job = ImportRecord(id: UUID(), started: .now, cardName: "CARD", shots: 1, rejectedShots: 0, entries: [])
         let its: [CardErase.Basis] = [.imported(entry: 0)], onNAS: [CardErase.Basis] = [.atDestination("A.JPG")]
         func isIts(_ volume: String?, _ holding: [CardErase.Basis]) -> Bool { Importer.isCard(of: job, volume: volume, holding: holding) }
-        for started in [nil, true] {
-            job.eraseStarted = started
-            for volume in [nil, "a"] {
-                job.volume = volume
-                #expect(isIts(volume, its))
-                #expect(isIts(volume, [.rejected]))
-                // All an erase cut short may have left, on a card with no ID too.
-                #expect(isIts(volume, onNAS) == (started == true))
-                // Emptied, then used for new shots.
-                #expect(!isIts(volume, []))
-                #expect(!isIts("b", onNAS))
-            }
-            #expect(!isIts("b", its))
-            #expect(isIts(nil, its))
-            #expect(!isIts(nil, onNAS))
+        job.eraseStarted = started
+        for volume in [nil, "a"] {
+            job.volume = volume
+            #expect(isIts(volume, its))
+            #expect(isIts(volume, [.rejected]))
+            // All an erase cut short may have left, on a card with no ID too.
+            #expect(isIts(volume, onNAS) == (started == true))
+            // Emptied, then used for new shots.
+            #expect(!isIts(volume, []))
+            #expect(!isIts("b", onNAS))
         }
+        #expect(!isIts("b", its))
+        #expect(isIts(nil, its))
+        #expect(!isIts(nil, onNAS))
     }
 
     /// What was on the NAS before the import is deleted last, so it can be all an erase cut short left.

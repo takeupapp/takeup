@@ -42,7 +42,7 @@ struct ImportTests {
     @Test func aVerifiedCopyMatchesItsSourceAndLeavesNoPartialFile() throws {
         let root = try folder()
         let source = root.appending(path: "DSCF0001.RAF")
-        try Data((0..<10_000_000).map { UInt8($0 % 251) }).write(to: source)
+        try Data.counting(10_000_000).write(to: source)
         let destination = root.appending(path: "Camera/2026/11/DSCF0001.RAF")
 
         var reported: Int64 = 0

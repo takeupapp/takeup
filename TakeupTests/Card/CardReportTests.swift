@@ -3,16 +3,6 @@ import Testing
 @testable import Takeup
 
 struct CardReportTests {
-    private func makeCard(_ files: [String: Int]) throws -> URL {
-        let card = URL.testFolder.appending(path: "annas-card-\(UUID().uuidString)", directoryHint: .isDirectory)
-        for (path, size) in files {
-            let url = card.appending(path: path)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(count: size).write(to: url)
-        }
-        return card
-    }
-
     private func lines(_ card: URL, limits: CardReport.Limits = .init()) async -> [String] {
         await CardReport.make(of: card, limits: limits).text.split(separator: "\n").map(String.init)
     }

@@ -54,7 +54,7 @@ struct ProgressMilestoneTests {
 
 /// The grid's and full screen's elements as VoiceOver gets them, and what's announced.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 final class ShotAccessibilityTests {
     private let session: CardSession
     private var said: [String] = []
@@ -117,7 +117,7 @@ final class ShotAccessibilityTests {
         #if os(macOS)
         // The cursor's shot is highlighted there, and Highlight adds to it as a Command-click does.
         session.highlightOnly(try id("HEAR0003"))
-        try await Task.sleep(for: .milliseconds(300))
+        try await window.settle()
         #else
         try await window.perform("Highlight", on: "HEAR0003")
         #endif
@@ -130,7 +130,7 @@ final class ShotAccessibilityTests {
         try await window.perform("View", on: "HEAR0001")
         #expect(session.fullScreenID == (try id("HEAR0001")))
         try await window.perform("Close", on: "Full screen")
-        #expect(session.fullScreenID == nil)
+        try await until("full screen closes", timeout: .seconds(5)) { session.fullScreenID == nil }
     }
 
     /// The element stays where it was, and only what it says changes.
@@ -141,98 +141,9 @@ final class ShotAccessibilityTests {
         let before = shots()
         #expect(before.count == 4)
         session.mark([try id("HEAR0002")], rejected: true)
-        try await Task.sleep(for: .milliseconds(300))
+        try await until("the reject says so", timeout: .seconds(5)) { (try? window.find("HEAR0002"))?.value?.hasPrefix("Rejected") == true }
         #expect(shots() == before)
         #expect(try window.find("HEAR0002").value?.hasPrefix("Rejected") == true)
         #expect(try window.find("HEAR0003").value?.hasPrefix("Keeper") == true)
-    }
-}
-
-/// What VoiceOver gets of one element.
-@MainActor
-struct SpokenElement {
-    let label: String?
-    let value: String?
-    let isHeading: Bool
-    let actions: [String: () -> Void]
-}
-
-/// A window whose elements are made as they are for VoiceOver, which SwiftUI otherwise doesn't do.
-@MainActor
-struct AccessibleWindow {
-    #if os(macOS)
-    private let window: NSWindow
-
-    init(_ view: some View) async throws {
-        NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
-        // Tall enough for every section, as shots out of sight have no elements yet.
-        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 1400), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view.frame(width: 900, height: 1400))
-        window.orderFrontOffScreen()
-        try await Task.sleep(for: .milliseconds(600))
-    }
-
-    func close() {
-        window.close()
-        NSApp.accessibilitySetValue(false, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
-    }
-
-    var elements: [SpokenElement] {
-        // SwiftUI's elements answer these without conforming to NSAccessibilityProtocol.
-        func walk(_ element: AnyObject) -> [SpokenElement] {
-            let actions = (element.accessibilityCustomActions?() ?? nil) ?? []
-            let spoken = SpokenElement(
-                label: element.accessibilityLabel?() ?? nil,
-                // A slider's is a number, which can't be read as the String that `accessibilityValue()` promises.
-                value: (element as? NSObject)?.value(forKey: "accessibilityValue") as? String,
-                isHeading: (element.accessibilityRole?() ?? nil)?.rawValue == "AXHeading",
-                actions: Dictionary(actions.map { action in (action.name, { _ = action.handler?() }) }) { first, _ in first }
-            )
-            return [spoken] + ((element.accessibilityChildren?() ?? nil) ?? []).flatMap { walk($0 as AnyObject) }
-        }
-        return walk(window.contentView!)
-    }
-    #else
-    private let window: UIWindow
-
-    init(_ view: some View) async throws {
-        let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
-        let enable = try #require(dlsym(library, "_AXSSetAutomationEnabled"))
-        unsafeBitCast(enable, to: (@convention(c) (Int32) -> Void).self)(1)
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: view)
-        window.makeKeyAndVisible()
-        try await Task.sleep(for: .milliseconds(600))
-    }
-
-    func close() { window.isHidden = true }
-
-    var elements: [SpokenElement] {
-        func walk(_ element: NSObject) -> [SpokenElement] {
-            let actions = element.accessibilityCustomActions ?? []
-            let spoken = SpokenElement(
-                label: element.accessibilityLabel,
-                value: element.accessibilityValue,
-                isHeading: element.accessibilityTraits.contains(.header),
-                actions: Dictionary(actions.map { action in (action.name, { _ = action.actionHandler?(action) }) }) { first, _ in first }
-            )
-            let children = element.accessibilityElements ?? (element as? UIView)?.subviews ?? []
-            return (element.isAccessibilityElement ? [spoken] : []) + children.compactMap { $0 as? NSObject }.flatMap(walk)
-        }
-        return walk(window)
-    }
-    #endif
-
-    func find(_ label: String) throws -> SpokenElement {
-        try #require(elements.first { $0.label?.hasPrefix(label) == true }, "No element \(label)")
-    }
-
-    func perform(_ name: String, on label: String) async throws {
-        let element = try find(label)
-        let action = try #require(element.actions[name], "\(label) can't \(name), only \(element.actions.keys.sorted())")
-        action()
-        try await Task.sleep(for: .milliseconds(600))
     }
 }

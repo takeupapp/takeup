@@ -14,6 +14,7 @@ extension CardCopies {
     }
 }
 
+@Suite(.timeLimit(.minutes(2)))
 struct CopyAheadTests {
     func makeCard() throws -> (card: URL, root: URL, file: CardFile) {
         let base = URL.testFolder.appending(path: "copyahead-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -78,7 +79,7 @@ struct CopyAheadTests {
                 readEnded.withLock { $0 = .now }
             }
         }
-        while !begun.isSet { try await Task.sleep(for: .milliseconds(5)) }
+        try await until("the read begins") { begun.isSet }
         let resumed = try await Task.detached { try reads.waitUntilQuiet(unless: stop); return ContinuousClock.now }.value
         let ended = try #require(readEnded.withLock { $0 })
         // Not just after the read, but after the quiet time that follows it.
@@ -91,7 +92,7 @@ struct CopyAheadTests {
         let stop = Flag()
         let begun = Flag()
         let reading = Task.detached { await reads.reading { begun.set(true); try? await Task.sleep(for: .seconds(5)) } }
-        while !begun.isSet { try await Task.sleep(for: .milliseconds(5)) }
+        try await until("the read begins") { begun.isSet }
         let waiting = Task.detached { try reads.waitUntilQuiet(unless: stop) }
         stop.set(true)
         await #expect(throws: CancellationError.self) { try await waiting.value }

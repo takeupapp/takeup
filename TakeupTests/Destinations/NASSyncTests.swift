@@ -684,8 +684,7 @@ struct NASSyncTests {
         try first.change { $0.name = "Attic" }
         let watching = Task { await second.sync.watch(every: .milliseconds(10)) }
         defer { watching.cancel() }
-        for _ in 0..<500 where second.nas.name != "Attic" { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(second.nas.name == "Attic")
+        try await until("the change is taken in", timeout: .seconds(5)) { second.nas.name == "Attic" }
     }
 
     /// The watch reads off the main actor, and what it was told before a change here is older than the change.
@@ -695,7 +694,7 @@ struct NASSyncTests {
         let sync = NASSync(destinations: device.destinations, store: slow, defaults: device.defaults)
         let watching = Task { await sync.watch(every: .seconds(60)) }
         defer { watching.cancel() }
-        for _ in 0..<500 where !slow.isAsked { try await Task.sleep(for: .milliseconds(10)) }
+        try await until("the watch asks", timeout: .seconds(5)) { slow.isAsked }
         sync.refresh()
         let shared = try #require(sync.shared)
         slow.letAnswer()

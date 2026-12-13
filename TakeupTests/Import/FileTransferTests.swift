@@ -71,7 +71,7 @@ struct FileTransferTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let source = folder.appending(path: "A.MOV")
-        let contents = Data((0..<9_000_000).map { UInt8(truncatingIfNeeded: $0 * 7) })
+        let contents = Data.counting(9_000_000)
         try contents.write(to: source)
 
         let chunks = try FileTransfer.HashingChunks(of: source)

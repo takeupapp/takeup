@@ -29,7 +29,7 @@ struct NASStoreTests {
 
     private func file(_ bytes: Int, in folder: URL) throws -> URL {
         let url = folder.appending(path: "source-\(UUID().uuidString).RAF")
-        try Data((0..<bytes).map { UInt8($0 % 251) }).write(to: url)
+        try Data.counting(bytes).write(to: url)
         return url
     }
 
@@ -105,27 +105,23 @@ struct NASStoreTests {
 
     /// The iPad samples NAS files piece by piece over SMB, so the pieces must hash as the Mac's
     /// whole-file sample does.
-    @Test func samplingByPiecesMatchesTheSample() throws {
-        let folder = URL.testFolder
-        for size in [100, 500_000] {
-            let url = try file(size, in: folder)
-            let data = try Data(contentsOf: url)
-            let pieces = FileTransfer.samplePieces(size: UInt64(size)).map { data[Int($0.lowerBound)..<Int($0.upperBound)] }
-            #expect(FileTransfer.sampleHash(of: pieces.map { Data($0) }) == (try FileTransfer.sample(of: url)))
-        }
+    @Test(arguments: [100, 500_000])
+    func samplingByPiecesMatchesTheSample(size: Int) throws {
+        let url = try file(size, in: URL.testFolder)
+        let data = try Data(contentsOf: url)
+        let pieces = FileTransfer.samplePieces(size: UInt64(size)).map { data[Int($0.lowerBound)..<Int($0.upperBound)] }
+        #expect(FileTransfer.sampleHash(of: pieces.map { Data($0) }) == (try FileTransfer.sample(of: url)))
     }
 }
 
 struct NASIndexTests {
     /// Records every path asked about, to show nothing outside the import folder is.
-    nonisolated private final class Spy: NASStore, Sendable {
+    nonisolated private final class Spy: ForwardingNAS, Sendable {
         let base: MountedNAS
         let asked = Mutex<[String]>([])
         init(_ base: MountedNAS) { self.base = base }
 
-        var isConnected: Bool { base.isConnected }
         func connect() async throws {}
-        func connectForReading() async {}
         func item(at path: String) async throws -> NASItem? {
             asked.withLock { $0.append(path) }
             return try await base.item(at: path)
@@ -134,10 +130,7 @@ struct NASIndexTests {
             asked.withLock { $0.append(folder) }
             return try await base.contents(of: folder)
         }
-        func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
-        func hash(of path: String) async throws -> String { try await base.hash(of: path) }
         func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-        func fileURL(of path: String) -> URL? { base.fileURL(of: path) }
     }
 
     @Test func theIndexListsOnlyTheImportFolder() async throws {

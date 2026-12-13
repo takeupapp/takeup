@@ -1,7 +1,7 @@
 import XCTest
 
-/// Apple's accessibility audit of the main screens, on the sample shots. Run it by name, as the
-/// scheme's other test, `Driver`, doesn't end:
+/// Apple's accessibility audit of the main screens, on the sample shots. The `TakeupPad` scheme's
+/// tests run it, in Xcode or with:
 ///
 ///     xcodebuild test -project Takeup.xcodeproj -scheme TakeupPad \
 ///         -destination 'platform=iOS Simulator,name=…' -only-testing:TakeupPadUITests/AccessibilityTests

@@ -134,7 +134,7 @@ extension ImporterEraseTests {
         defer { record.discard() }
         let importer = Importer(seesCards: true, target: { NAS.Target(destination: $0 ?? Destination(), key: "asked", store: store) }, eraseSetting: { .never }) { _, _ in }
         importer.startWorking()
-        for _ in 0..<500 where importer.activity == .idle { try await Task.sleep(for: .milliseconds(20)) }
+        try await until("uploads wait", timeout: .seconds(10)) { importer.activity != .idle }
         #expect(importer.activity == .stopped(.waiting(for: Destination())))
         #expect(!store.onMain.isSet)
         await importer.retire()
@@ -143,24 +143,14 @@ extension ImporterEraseTests {
 
 extension ImporterEraseTests {
     /// Connects only once it's let.
-    nonisolated struct SlowToConnect: NASStore {
+    nonisolated struct SlowToConnect: ForwardingNAS {
         let base: MountedNAS
         let connecting = Flag(), release = Flag()
-        var isConnected: Bool { base.isConnected }
         func connect() async throws {
             connecting.set(true)
             while !release.isSet { try await Task.sleep(for: .milliseconds(5)) }
             try await base.connect()
         }
-        func connectForReading() async {}
-        func item(at path: String) async throws -> NASItem? { try await base.item(at: path) }
-        func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: folder) }
-        func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
-        func hash(of path: String) async throws -> String { try await base.hash(of: path) }
-        func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
-            try await base.upload(file, to: path, hash: hash, progress: progress)
-        }
-        func fileURL(of path: String) -> URL? { base.fileURL(of: path) }
     }
 
     private func importer(at store: any NASStore, _ mode: EraseMode) -> Importer {
@@ -236,14 +226,11 @@ extension ImporterEraseTests {
 
 extension ImporterEraseTests {
     /// A share that closed the connection while it was idle, as the first request finds.
-    nonisolated final class Idled: NASStore {
+    nonisolated final class Idled: ForwardingNAS {
         let base: MountedNAS
         let hasFailed = Flag()
         init(_ base: MountedNAS) { self.base = base }
 
-        var isConnected: Bool { base.isConnected }
-        func connect() async throws { try await base.connect() }
-        func connectForReading() async {}
         func item(at path: String) async throws -> NASItem? {
             if !hasFailed.isSet {
                 hasFailed.set(true)
@@ -251,13 +238,6 @@ extension ImporterEraseTests {
             }
             return try await base.item(at: path)
         }
-        func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: folder) }
-        func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
-        func hash(of path: String) async throws -> String { try await base.hash(of: path) }
-        func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
-            try await base.upload(file, to: path, hash: hash, progress: progress)
-        }
-        func fileURL(of path: String) -> URL? { base.fileURL(of: path) }
     }
 
     @Test func aConnectionClosedWhileIdleIsNotAProblemToTellOf() async throws {

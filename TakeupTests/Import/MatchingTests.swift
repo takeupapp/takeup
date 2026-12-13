@@ -7,7 +7,7 @@ struct MatchingTests {
     @Test func theSampleChangesWithTheMiddleOfTheFile() throws {
         let root = URL.testFolder.appending(path: "sample-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        var bytes = Data((0..<5_000_000).map { UInt8($0 % 251) })
+        var bytes = Data.counting(5_000_000)
         let a = root.appending(path: "a"), b = root.appending(path: "b"), c = root.appending(path: "c")
         try bytes.write(to: a)
         try bytes.write(to: b)
@@ -79,7 +79,8 @@ struct DeadlineTests {
     @Test func workThatKeepsCheckingInRunsPastTheStallLimit() async throws {
         // Checking in every 50 ms against a 1 s limit leaves room for the test run's other work
         // to hold up a check-in, which a 200 ms limit didn't; 1.5 s in all still outlasts it.
-        let result = try await Concurrently.watching(stallLimit: .seconds(1)) { checkIn in
+        // On a queue of the default priority each 50 ms sleep is stretched to some 200 ms.
+        let result = try await Concurrently.watching(stallLimit: .seconds(1), qos: .userInitiated) { checkIn in
             for _ in 0..<30 {
                 Thread.sleep(forTimeInterval: 0.05)
                 try checkIn()

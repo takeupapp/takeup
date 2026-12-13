@@ -6,7 +6,7 @@ import Testing
 @testable import Takeup
 
 /// A NAS that drops mid-use keeps its connection open and stops answering.
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct SMBStallTests {
     /// Accepts connections and never answers.
     final class SilentServer: Sendable {

@@ -3,16 +3,6 @@ import Testing
 @testable import Takeup
 
 struct CardScannerTests {
-    private func makeCard(_ files: [String: Int]) throws -> URL {
-        let root = URL.testFolder.appending(path: "card-\(UUID().uuidString)")
-        for (path, size) in files {
-            let url = root.appending(path: path)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(count: size).write(to: url)
-        }
-        return root
-    }
-
     @Test func groupsRawWithPreviewAndPrefersPreviewForDisplay() throws {
         let card = try makeCard([
             "DCIM/100_FUJI/DSCF0001.RAF": 40,

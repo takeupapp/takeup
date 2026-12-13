@@ -45,10 +45,7 @@ final class ScreenshotTests {
         let shots = session.displayOrder
         session.send([shots[2].id, shots[7].id], to: .nowhere)
         session.send([shots[1].id, shots[5].id], to: .destinationAndPhotos)
-        window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.size), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Window(session: session).frame(width: Self.size.width, height: Self.size.height))
-        window.orderFrontOffScreen()
+        window = try .showing(Window(session: session).frame(width: Self.size.width, height: Self.size.height), size: Self.size)
         try await Task.sleep(for: .seconds(2))
     }
 

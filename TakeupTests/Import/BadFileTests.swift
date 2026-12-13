@@ -4,7 +4,7 @@ import Testing
 @testable import Takeup
 
 /// A share some files never reach.
-nonisolated final class PickyNAS: NASStore {
+nonisolated final class PickyNAS: ForwardingNAS {
     let base: MountedNAS
     private let failing: Mutex<[String: POSIXErrorCode]>
     private let tried = Mutex<[String]>([])
@@ -17,20 +17,12 @@ nonisolated final class PickyNAS: NASStore {
     var attempts: [String] { tried.withLock { $0 } }
     func accept(_ name: String) { failing.withLock { $0[name] = nil } }
 
-    var isConnected: Bool { base.isConnected }
-    func connect() async throws { try await base.connect() }
-    func connectForReading() async {}
-    func item(at path: String) async throws -> NASItem? { try await base.item(at: path) }
-    func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: folder) }
-    func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
-    func hash(of path: String) async throws -> String { try await base.hash(of: path) }
     func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let name = (path as NSString).lastPathComponent
         tried.withLock { $0.append(name) }
         if let code = failing.withLock({ $0[name] }) { throw POSIXError(code) }
         try await base.upload(file, to: path, hash: hash, progress: progress)
     }
-    func fileURL(of path: String) -> URL? { base.fileURL(of: path) }
 }
 
 extension ImporterEraseTests {

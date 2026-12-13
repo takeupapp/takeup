@@ -136,7 +136,7 @@ nonisolated final class AddedAssets: Sendable {
 
 /// Imports to Photos as the destination, and every keeper added as well as uploaded.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(2)), .restoringDefaults(PhotosOption.key, PhotosOption.rawKey, PhotosOption.everyKey))
 struct PhotosDestinationImportTests {
     let base: URL
     let card: URL
@@ -160,11 +160,6 @@ struct PhotosDestinationImportTests {
         }
         let photos = Destination(kind: .photos)
         target = NAS.Target(destination: photos, key: photos.key(testMode: false), store: PhotosStore())
-    }
-
-    func until(_ what: Comment, _ condition: () -> Bool) async throws {
-        for _ in 0..<1500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
-        try #require(condition(), what)
     }
 
     private func session(library: NASIndex = NASIndex()) async -> CardSession {

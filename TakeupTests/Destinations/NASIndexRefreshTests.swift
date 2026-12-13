@@ -11,8 +11,7 @@ struct NASIndexRefreshTests {
         let library = NASIndex(live: nas.live, cacheURL: nas.root.appending(path: ".index.json"))
         nas.holdsListings.set(true)
         let first = Task { await library.refresh() }
-        for _ in 0..<2000 where !nas.isHeld.isSet { try await Task.sleep(for: .milliseconds(5)) }
-        try #require(nas.isHeld.isSet)
+        try await until("the first refresh is held", timeout: .seconds(10)) { nas.isHeld.isSet }
 
         try Data(count: 20).write(to: nas.root.appending(path: "B.JPG"))
         await library.refresh()
@@ -45,7 +44,7 @@ struct NASIndexRefreshTests {
     }
 
     /// Drops its connection with a request that times out, as `SMBNAS` does, until it's asked to connect again.
-    nonisolated private final class DroppingNAS: NASStore {
+    nonisolated private final class DroppingNAS: ForwardingNAS {
         let base: MountedNAS
         let timesOut = Flag()
         let isAway = Flag()
@@ -62,13 +61,6 @@ struct NASIndexRefreshTests {
             isDisconnected.set(true)
             throw POSIXError(.ETIMEDOUT)
         }
-        func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: folder) }
-        func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: path) }
-        func hash(of path: String) async throws -> String { try await base.hash(of: path) }
-        func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
-            try await base.upload(file, to: path, hash: hash, progress: progress)
-        }
-        func fileURL(of path: String) -> URL? { base.fileURL(of: path) }
     }
 
     @Test func aFolderThatCannotBeLookedAtKeepsItsListing() async throws {
