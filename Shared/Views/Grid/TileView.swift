@@ -22,6 +22,9 @@ struct TileView: View {
     /// Set for a shot that is only partly backed up.
     let alreadyOnNAS: [CardFile]
     @Environment(\.destination) private var destination
+    #if os(iOS)
+    @Environment(\.hasKeyboard) private var hasKeyboard
+    #endif
     /// A word on where the shot stands, e.g. "Recovered" in a past import.
 
     var note: String? = nil
@@ -144,7 +147,7 @@ struct TileView: View {
     private var showsFocus: Bool {
         guard isFocused else { return false }
         #if os(iOS)
-        return isPicking || Keyboard.isAttached
+        return isPicking || hasKeyboard
         #else
         return true
         #endif

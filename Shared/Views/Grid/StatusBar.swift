@@ -22,7 +22,7 @@ struct StatusBar: View {
     private var compactBar: some View {
         Button { showImports?() } label: {
             HStack(spacing: 10) {
-                mostPressing
+                mostPressingLabel
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if case .uploading = importer.activity {
                     ProgressView(value: importer.uploadProgress)
@@ -41,27 +41,33 @@ struct StatusBar: View {
         .accessibilityHint("Shows imports")
     }
 
+    private enum Subject {
+        case upload, card(URL), copyAhead, destination
+    }
+
     /// An import under way, then what to do with the card, then copying ahead, then the destination.
+    private var mostPressing: Subject {
+        if importer.activity != .idle { return .upload }
+        if let card = session.card, session.past == nil, saysSomething(about: card) { return .card(card) }
+        if session.source != nil, session.past == nil, [.copying, .outOfRoom].contains(CopyAhead.shared.state) { return .copyAhead }
+        return .destination
+    }
+
     @ViewBuilder
-    private var mostPressing: some View {
-        if importer.activity != .idle {
-            uploadLabel
-        } else if let card = session.card, session.past == nil, saysSomething(about: card) {
-            cardStatus(card)
-        } else if session.source != nil, session.past == nil, [.copying, .outOfRoom].contains(CopyAhead.shared.state) {
-            copyAheadStatus
-        } else {
-            nasStatus
+    private var mostPressingLabel: some View {
+        switch mostPressing {
+        case .upload: uploadLabel
+        case .card(let card): cardStatus(card)
+        case .copyAhead: copyAheadStatus
+        case .destination: nasStatus
         }
     }
 
     /// Whether the compact line has more to say than that all is well, which is the only time
     /// the iPhone gives it room over the tabs.
     var hasNews: Bool {
-        if importer.activity != .idle { return true }
-        if let card = session.card, session.past == nil, saysSomething(about: card) { return true }
-        if session.source != nil, session.past == nil, [.copying, .outOfRoom].contains(CopyAhead.shared.state) { return true }
-        return library.destination.isConfigured && library.status == .notConnected
+        if case .destination = mostPressing { return library.destination.isConfigured && library.status == .notConnected }
+        return true
     }
 
     private func saysSomething(about card: URL) -> Bool {

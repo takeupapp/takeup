@@ -21,7 +21,7 @@ struct SignInStep: View {
             }
         ) {
             Section {
-                SettingsField("User", text: $flow.draft.smb.user, prompt: Device.name != "Mac" ? "Required" : "Optional")
+                SettingsField("User", text: $flow.draft.smb.user, prompt: NASPasswords.areKept ? "Required" : "Optional")
                 #if os(iOS)
                 PasswordField(password: $flow.password, hasSaved: false)
                 #endif

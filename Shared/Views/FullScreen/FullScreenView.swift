@@ -190,10 +190,10 @@ struct FullScreenView: View {
                         .id(item.id)
                         .transition(.identity)
                 }
-                .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { content, progress in
+                .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { [reduceMotion, isBurstView, anchor = UnitPoint(x: frame.midX / geometry.size.width, y: frame.midY / geometry.size.height)] content, progress in
                     let depth = reduceMotion ? 0 : 0.08 * (1 - progress)
                     content
-                        .scaleEffect(isBurstView ? 1 - depth : 1 + depth, anchor: UnitPoint(x: frame.midX / geometry.size.width, y: frame.midY / geometry.size.height))
+                        .scaleEffect(isBurstView ? 1 - depth : 1 + depth, anchor: anchor)
                         .opacity(0.35 + 0.65 * progress)
                 } keyframes: { _ in
                     MoveKeyframe(0)

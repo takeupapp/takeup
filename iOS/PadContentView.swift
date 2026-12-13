@@ -60,6 +60,7 @@ struct PadContentView: View {
             KeyboardFallback(isEnabled: hasKeyboard && !showingSettings && !showingSetup && model.plan == nil && !model.importer.isBusy && !choosingCard,
                              windowHasKeyboard: keyboardFocus, onKey: fallbackKey)
         }
+        .environment(\.hasKeyboard, hasKeyboard)
         .focusable(hasKeyboard, interactions: .activate)
         .focused($keyboardFocus)
         .focusEffectDisabled()

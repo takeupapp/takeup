@@ -287,9 +287,10 @@ struct ShortcutLegend: View {
     static let learnedAfter = 25
 
     @AppStorage(usesKey) private var uses = 0
+    @Environment(\.hasKeyboard) private var hasKeyboard
 
     var body: some View {
-        if uses < Self.learnedAfter, Keyboard.isAttached {
+        if uses < Self.learnedAfter, hasKeyboard {
             HStack(spacing: 12) {
                 ForEach(items, id: \.key) { item in
                     HStack(spacing: 4) {
@@ -323,4 +324,9 @@ enum Keyboard {
         true
         #endif
     }
+}
+
+extension EnvironmentValues {
+    /// `Keyboard.isAttached`, kept up to date by the iPad's window as keyboards come and go.
+    @Entry var hasKeyboard = Keyboard.isAttached
 }

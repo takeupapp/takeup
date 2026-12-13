@@ -22,7 +22,7 @@ nonisolated enum Device {
         sysctlbyname("hw.machine", nil, &size, nil, 0)
         var machine = [CChar](repeating: 0, count: size)
         sysctlbyname("hw.machine", &machine, &size, nil, 0)
-        return String(cString: machine).hasPrefix("iPhone")
+        return String(decoding: machine.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self).hasPrefix("iPhone")
     }()
     static let name = isPhone ? "iPhone" : "iPad"
     static let system = isPhone ? "iOS" : "iPadOS"
