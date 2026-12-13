@@ -188,6 +188,23 @@ struct CardSessionTests {
         #expect(session.undoTitle == "Undo Reject")
     }
 
+    /// A filmstrip tap landing as full screen closes once left it open but unseen, over the grid.
+    @Test func fullScreenClosesEvenIfTheFilmstripIsTouchedOnTheWay() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(session.fullScreenPresented)
+        session.toggleFullScreen()
+        // Once the shrink has begun, after any wait for the grid to scroll.
+        try await Task.sleep(for: .milliseconds(100))
+        session.showInFullScreen(order[2])
+        try await Task.sleep(for: CardSession.closingTime + .milliseconds(300))
+        session.showInFullScreen(order[3])
+        #expect(session.fullScreenID == nil)
+        #expect(!session.fullScreenPresented)
+    }
+
     @Test func fullScreenKeepsItsPlaceWhenAShotIsRejected() async throws {
         let (session, order) = try await makeSession()
         session.setAutoAdvances(false, saving: false)

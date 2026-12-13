@@ -1446,7 +1446,8 @@ final class CardSession {
 
     /// Jumps full screen to a shot, e.g. one clicked in the filmstrip.
     func showInFullScreen(_ id: MediaItem.ID, animated: Bool = true) {
-        guard fullScreenID != nil, fullScreenOrder.contains(id) else { return }
+        // Not while closing: the filmstrip can still land a tap or a scroll then.
+        guard viewedID != nil, fullScreenOrder.contains(id) else { return }
         lastStepAnimated = animated
         fullScreenID = id
         focusedID = id
@@ -1497,15 +1498,15 @@ final class CardSession {
             let onScreen = focusedID.flatMap { layout.tiles[$0] }.map { layout.isClear($0, margin: 10) } ?? false
             scrollRequest += 1
             let close = { [self] in
-                let closing = fullScreenID
                 withAnimation(Self.closing) {
                     fullScreenPresented = false
                 }
                 // Timed rather than in the animation's completion, which on the iPhone's square
-                // grid didn't arrive until the window closed.
+                // grid didn't arrive until the window closed. Whatever changed meanwhile, unless
+                // full screen opened again: left in place, unseen, it took every touch.
                 Task { [self] in
                     try? await Task.sleep(for: Self.closingTime)
-                    if !fullScreenPresented, fullScreenID == closing { fullScreenID = nil }
+                    if fullScreenIsClosing, !fullScreenPresented { fullScreenID = nil }
                 }
             }
             if onScreen {
