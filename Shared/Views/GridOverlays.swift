@@ -41,7 +41,7 @@ struct PastImportBanner: View {
         }
     }
 
-    /// For a phone's width, where one line left each part a sliver to wrap in.
+    /// For an iPad's narrow split view, where one line left each part a sliver to wrap in.
     private var stacked: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
@@ -78,9 +78,13 @@ struct PastImportBanner: View {
     @ViewBuilder
     private var daysLeft: some View {
         if let days = past.daysLeft {
-            Text(days == 0 ? "Rejects deleted today" : "Rejects kept \(days) more \(days == 1 ? "day" : "days")")
+            Text(Self.daysLeft(days))
                 .font(.callout.weight(days <= 7 ? .semibold : .medium))
         }
+    }
+
+    static func daysLeft(_ days: Int) -> String {
+        days == 0 ? "Rejects deleted today" : "Rejects kept \(days) more \(days == 1 ? "day" : "days")"
     }
 
     private var doneButton: some View {
@@ -90,6 +94,38 @@ struct PastImportBanner: View {
             .help("Back to the card in the reader (Esc)")
     }
 }
+
+#if os(iOS)
+/// The iPhone's banner, in the glass above the tabs, as the grid has no room for one over it.
+struct PastImportAccessory: View {
+    let past: PastImport
+    let close: () -> Void
+
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "clock.arrow.circlepath")
+                .foregroundStyle(.marigold)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                // Beside the shrunken tab bar there's room for less than the date.
+                Text(placement == .inline ? "Past Import" : "Past Import · \(past.started.formatted(.dateTime.month().day().hour().minute()))")
+                    .font(.subheadline.weight(.semibold))
+                Text(placement == .inline ? "View only" : ["View only", past.daysLeft.map(PastImportBanner.daysLeft)].compactMap(\.self).joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            Button("Done", action: close)
+                .font(.subheadline.weight(.semibold))
+        }
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .combine)
+    }
+}
+#endif
 
 /// Its own view, so redrawing the rectangle on every mouse move doesn't rebuild the window's.
 struct MarqueeView: View {

@@ -38,7 +38,8 @@ struct CardWorkspace<Placeholder: View>: View {
 
     @ViewBuilder
     private var banner: some View {
-        if let past = session.past {
+        // The iPhone's is above its tabs.
+        if let past = session.past, !Device.isPhone {
             PastImportBanner(past: past, destination: session.library.destination) { Task { await session.closePast() } }
         }
     }

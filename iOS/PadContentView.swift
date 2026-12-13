@@ -174,7 +174,13 @@ struct PadContentView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .modifier(BottomAccessory(isEnabled: !session.isPicking && phoneStatus.hasNews) { phoneStatus })
+        .modifier(BottomAccessory(isEnabled: !session.isPicking && (session.past != nil || phoneStatus.hasNews)) {
+            if let past = session.past {
+                PastImportAccessory(past: past) { Task { await session.closePast() } }
+            } else {
+                phoneStatus
+            }
+        })
     }
 
     private var phoneStatus: StatusBar {
