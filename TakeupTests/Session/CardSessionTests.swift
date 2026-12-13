@@ -324,6 +324,19 @@ struct CardSessionTests {
         #expect(session.fullScreenID == order[3])
     }
 
+    /// The filmstrip and VoiceOver ask for these on every step, and a card can hold thousands.
+    @Test func steppingInFullScreenKeepsItsListOfShots() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        let shots = session.fullScreenShots
+        #expect(shots.map(\.id) == order)
+        session.moveFocus(.right)
+        session.moveFocus(.right)
+        #expect(session.fullScreenIndex(of: session.fullScreenID) == 2)
+        #expect(session.fullScreenShots.withUnsafeBufferPointer { $0.baseAddress } == shots.withUnsafeBufferPointer { $0.baseAddress })
+    }
+
     @Test func closingFullScreenOnARejectReturnsToItsRow() async throws {
         let (session, order) = try await makeSession()
         session.setAutoAdvances(false, saving: false)

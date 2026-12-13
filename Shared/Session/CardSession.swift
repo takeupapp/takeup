@@ -155,6 +155,8 @@ final class CardSession {
     /// out of the grid meanwhile. Observed, as the filmstrip shows it: opening a stack's frames
     /// can change it without changing the shot on screen, which is the stack's first frame.
     var fullScreenOrder: [MediaItem.ID] = []
+    /// `fullScreenShots` and where each is in it, for the `fullScreenOrder` and `items` they came from.
+    @ObservationIgnored var fullScreenCache: (order: [MediaItem.ID], items: [MediaItem], shots: [MediaItem], index: [MediaItem.ID: Int])?
     /// True while full screen closes onto a different shot than the one it shows, as when the
     /// NAS check took that one out of the grid; it then fades out over it instead of shrinking
     /// into a tile that isn't there.
