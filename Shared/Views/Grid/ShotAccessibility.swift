@@ -160,7 +160,7 @@ struct FullScreenShot: View {
 
     private var description: String {
         let shots = session.fullScreenShots
-        let place = shots.firstIndex(of: item).map { "\($0 + 1) of \(shots.count)" }
+        let place = session.fullScreenIndex(of: item.id).map { "\($0 + 1) of \(shots.count)" }
         let burst = session.burst(of: item.id).map { "burst, \($0.position) of \($0.count)" }
         return [spoken.name, spoken.standing, burst, item.captureDate.formatted(date: .long, time: .shortened), place]
             .compactMap(\.self).joined(separator: ", ")

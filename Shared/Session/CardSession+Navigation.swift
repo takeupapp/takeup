@@ -72,8 +72,24 @@ extension CardSession {
         prefetchNeighbors()
     }
 
-    /// The shots full screen steps through, in order, for the filmstrip.
-    var fullScreenShots: [MediaItem] { fullScreenOrder.compactMap(item) }
+    /// The shots full screen steps through, in order, for the filmstrip. Kept from step to step,
+    /// as several views ask on every one and a card can hold thousands.
+    var fullScreenShots: [MediaItem] { fullScreenList.shots }
+
+    /// Where a shot is in `fullScreenShots`.
+    func fullScreenIndex(of id: MediaItem.ID?) -> Int? { id.flatMap { fullScreenList.index[$0] } }
+
+    private var fullScreenList: (shots: [MediaItem], index: [MediaItem.ID: Int]) {
+        // Read either way, so views asking are told when they change. Unchanged, each is the same
+        // array as before, which compares at once.
+        let order = fullScreenOrder
+        let items = items
+        if let cache = fullScreenCache, cache.order == order, cache.items == items { return (cache.shots, cache.index) }
+        let shots = order.compactMap(item)
+        let index = Dictionary(shots.enumerated().map { ($1.id, $0) }) { first, _ in first }
+        fullScreenCache = (order, items, shots, index)
+        return (shots, index)
+    }
 
     /// The grid builds rows lazily, so a shot far off screen has no view to scroll to yet; its
     /// row always does.
@@ -182,8 +198,8 @@ extension CardSession {
         // Decoding the neighbours' HEIF photos shares the hardware HEVC decoder with the clip, so
         // they wait for its first frame (see `clipReady`).
         guard item(id)?.kind != .video || readyClip == id else { return }
-        let flat = fullScreenOrder.compactMap(item)
-        guard let index = flat.firstIndex(where: { $0.id == fullScreenID }) else { return }
+        let flat = fullScreenShots
+        guard let index = fullScreenIndex(of: fullScreenID) else { return }
         let ahead = (1...8).map { index + $0 * stepDirection }
         let behind = (1...3).map { index - $0 * stepDirection }
         var order: [Int] = []

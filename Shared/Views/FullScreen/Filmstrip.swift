@@ -19,20 +19,22 @@ struct Filmstrip: View {
 
     @State private var position = ScrollPosition()
     @State private var phase: ScrollPhase = .idle
+    @State private var places = StripPlaces()
 
     var body: some View {
         GeometryReader { geometry in
-            let shots = session.fullScreenShots
-            let widths = shots.map { Self.height * CGFloat(min(max($0.aspectRatio, 0.5), 2)) }
-            let starts = Self.starts(of: widths)
-            let current = shots.firstIndex { $0.id == session.fullScreenID } ?? 0
-            let centres = shots.indices.map { starts[$0] + widths[$0] / 2 }
+            let strip = places.strip(of: session.fullScreenShots)
+            let shots = strip.shots
+            let widths = strip.widths
+            let starts = strip.starts
+            let current = session.fullScreenIndex(of: session.fullScreenID) ?? 0
+            let centres = strip.centres
             // A scroll view, for the system's own momentum. Half a window of padding at each end lets
             // the first and last shots reach the middle, so a content offset of x puts the strip's
             // point x in the middle.
             ScrollView(.horizontal) {
                 LazyHStack(spacing: Self.spacing) {
-                    ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
+                    ForEach(strip.enumerated, id: \.element.id) { index, shot in
                         let inBurstView = session.openBurst != nil
                         let stack = inBurstView ? nil : session.stack(of: shot.id)
                         let route = inBurstView ? session.route(of: shot) : session.tileRoute(of: shot)
@@ -78,15 +80,38 @@ struct Filmstrip: View {
         let index: Int
         let centre: CGFloat?
     }
+}
 
-    private static func starts(of widths: [CGFloat]) -> [CGFloat] {
+/// Where each shot sits along the strip, worked out again only when the shots change rather than
+/// on every step.
+private final class StripPlaces {
+    struct Strip {
+        var shots: [MediaItem] = []
+        var widths: [CGFloat] = []
+        var starts: [CGFloat] = []
+        var centres: [CGFloat] = []
+        var enumerated: [(offset: Int, element: MediaItem)] = []
+    }
+
+    private var strip = Strip()
+
+    func strip(of shots: [MediaItem]) -> Strip {
+        guard shots != strip.shots else {
+            // The same shots in a new array: kept, so the next comparison is instant again.
+            strip.shots = shots
+            return strip
+        }
+        let widths = shots.map { Filmstrip.height * CGFloat(min(max($0.aspectRatio, 0.5), 2)) }
         var starts: [CGFloat] = []
         var x: CGFloat = 0
         for width in widths {
             starts.append(x)
-            x += width + spacing
+            x += width + Filmstrip.spacing
         }
-        return starts
+        strip = Strip(shots: shots, widths: widths, starts: starts,
+                      centres: shots.indices.map { starts[$0] + widths[$0] / 2 },
+                      enumerated: Array(shots.enumerated()))
+        return strip
     }
 }
 
