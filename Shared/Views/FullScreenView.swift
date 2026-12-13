@@ -21,20 +21,7 @@ struct FullScreenView: View {
     #else
     private static let backdrop = 0.97
     #endif
-    /// How far a swipe up or down has to go, or be flung, to keep or reject the shot.
-    private static let swipeDistance: CGFloat = 110
-    private static let flingDistance: CGFloat = 420
-    /// How far sideways a swipe up leans to reject, to the left, or add to Photos, to the right.
-    private static let lean: CGFloat = 36
-
     #if os(iOS)
-    static let knowsSwipesKey = "knowsFullScreenSwipes"
-    static let knowsRejectSwipeKey = "knowsRejectSwipe"
-    /// Set once a swipe has sent a shot to Photos, or where Photos isn't offered has kept one; and
-    /// once one has rejected a shot. The hint at the top stays until both: leaning is the part not
-    /// seen otherwise.
-    @AppStorage(knowsSwipesKey) private var knowsSwipes = false
-    @AppStorage(knowsRejectSwipeKey) private var knowsRejectSwipe = false
     static let burstGesturesKey = "burstGestureUses"
     /// How often a tap or pinch has gone into a burst or back out, until which a hint says they can.
     @AppStorage(burstGesturesKey) private var burstGestures = 0
@@ -49,8 +36,9 @@ struct FullScreenView: View {
     @State private var swipeAxis: Axis?
     /// How far a pinch has shrunk the photo toward closing.
     @State private var pinch: CGFloat = 1
-    /// Where the last swipe sent its shot, shown for a moment over the next one.
+    /// Where the last shot decided went, shown for a moment over the next one auto-advance brings.
     @State private var sent: SentShot?
+    @State private var decisions = 0
     /// In the burst view, how far the photo is zoomed in, kept from frame to frame so focus can be
     /// compared at the same spot; and where it's panned to.
     @State private var zoom: CGFloat = 1
@@ -70,19 +58,6 @@ struct FullScreenView: View {
     private var shownBucket: Bucket { stack.map { $0.kept == 0 ? .rejected : .selected } ?? bucket }
     /// In the burst view, the frame's own, though the first frame is also its stack's tile.
     private var route: CardSession.Route? { isBurstView ? session.route(of: item) : session.tileRoute(of: item) }
-    /// What letting go now would do, while a swipe up is under way: straight up keeps, leaning
-    /// left rejects and leaning right adds to Photos too, the same way round for every shot.
-    private var swipeIntent: SwipeIntent? {
-        guard swipeAxis == .vertical, let route, pull.height < 0 else { return nil }
-        let target: CardSession.Route = if pull.width < -Self.lean {
-            .nowhere
-        } else if session.offersPhotos, pull.width > Self.lean {
-            .destinationAndPhotos
-        } else {
-            .destination
-        }
-        return SwipeIntent(route: target, current: route, progress: min(-pull.height / Self.swipeDistance, 1))
-    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     #if os(macOS)
@@ -132,9 +107,6 @@ struct FullScreenView: View {
                     .position(x: target.midX, y: target.midY)
                     .allowsHitTesting(false)
 
-                SwipeWash(intent: swipeIntent)
-                    .allowsHitTesting(false)
-
                 // Going into a burst comes forward and back out recedes, so the change of level
                 // reads as one. The stack keeps the animation outside the shot's identity, which
                 // changes too when a burst opens on a frame other than its top one.
@@ -164,11 +136,11 @@ struct FullScreenView: View {
                             }
                         }
                         // With no tile to shrink into, it sinks back slightly as it fades.
-                        .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * (presented ? pullProgress : 0)) * (1 - 0.06 * (swipeIntent?.progress ?? 0)))
+                        .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * (presented ? pullProgress : 0)))
                         .position(x: frame.midX, y: frame.midY)
                         // Dropped in the same update that starts the shrink into the tile, so one
                         // animation carries the photo there from under the finger.
-                        .offset(!presented ? .zero : route == nil || pull.height > 0 ? pull : CGSize(width: pull.width * 0.5, height: pull.height * 0.7))
+                        .offset(presented ? pull : .zero)
                         .opacity(presented || source != nil ? 1 : 0)
                         .id(item.id)
                         .transition(.identity)
@@ -184,7 +156,7 @@ struct FullScreenView: View {
                 }
 
                 #if os(iOS)
-                if presented, swipeIntent == nil, let hint = touchHint {
+                if presented, let hint = touchHint {
                     hint
                         // Below the close button where it would reach it.
                         .padding(.top, topInset + (Device.isPhone ? 64 : 14))
@@ -194,15 +166,9 @@ struct FullScreenView: View {
                 }
                 #endif
 
-                SwipeTargets(intent: swipeIntent, destination: session.destination, offersPhotos: session.offersPhotos)
-                    .padding(.top, topInset + 12)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .allowsHitTesting(false)
-
                 if let sent {
-                    // Where the target it was swiped to showed, so that target seems to confirm.
-                    SwipeConfirmation(route: sent.route, destination: session.destination)
-                        .padding(.top, topInset + 12)
+                    DecisionConfirmation(route: sent.route, destination: session.destination)
+                        .padding(.top, topInset + 60)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .allowsHitTesting(false)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
@@ -230,18 +196,22 @@ struct FullScreenView: View {
                     culledHUD
                         .padding(.top, topInset + 12)
                         .padding(.leading, 74)
-                        .padding(.trailing, 14)
+                        .padding(.trailing, 14 + 36 + 10)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .environment(\.colorScheme, .dark)
-                        .opacity(presented && swipeIntent == nil ? 1 - min(pullProgress * 4, 1) : 0)
+                        .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
                 }
 
-                closeButton
-                    .padding(.top, topInset + 12)
-                    .padding(.leading, 14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .environment(\.colorScheme, .dark)
-                    .opacity(presented && swipeIntent == nil ? 1 - min(pullProgress * 4, 1) : 0)
+                HStack(alignment: .top) {
+                    closeButton
+                    Spacer(minLength: 12)
+                    if route != nil { autoAdvanceToggle }
+                }
+                .padding(.top, topInset + 12)
+                .padding(.horizontal, 14)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .environment(\.colorScheme, .dark)
+                .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
 
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -334,18 +304,14 @@ struct FullScreenView: View {
     }
 
     #if os(iOS)
-    /// At the top, until each has been done: how to cull by swiping, and how to go into a burst
-    /// and back out, which a pinch or tap does with nothing on screen to say so.
+    /// At the top, until it's been done a few times: how to go into a burst and back out, which a
+    /// pinch or tap does with nothing on screen to say so.
     private var touchHint: AnyView? {
-        let swipes = !(knowsSwipes && knowsRejectSwipe) && route != nil
         let burst: String? = burstGestures >= 3 ? nil
             : stack.map { "Tap or pinch out to see its \($0.frames.count) frames" }
             ?? (isBurstView && zoom == 1 ? "Pinch in to go back to the stack" : nil)
-        guard swipes || burst != nil else { return nil }
-        return AnyView(VStack(spacing: 8) {
-            if swipes { SwipeHint(offersPhotos: session.offersPhotos) }
-            if let burst { HintCapsule { Label(burst, systemImage: "hand.pinch") } }
-        })
+        guard let burst else { return nil }
+        return AnyView(HintCapsule { Label(burst, systemImage: "hand.pinch") })
     }
     #endif
 
@@ -360,8 +326,6 @@ struct FullScreenView: View {
     }
 
     /// A swipe sideways steps to the next or previous shot, and pulling down closes, as in Photos.
-    /// Up culls the shot, leaning toward what it does, and moves on once let go far enough, or
-    /// springs back.
     private func swipeMoved(_ translation: CGSize) {
         let x = translation.width, y = translation.height
         if isBurstView, zoom > 1 {
@@ -372,8 +336,8 @@ struct FullScreenView: View {
             swipeAxis = abs(y) > abs(x) ? .vertical : .horizontal
         }
         if swipeAxis == .vertical {
-            // Up only follows the finger where it culls; otherwise it resists.
-            pull = CGSize(width: x, height: y < 0 && route == nil ? y / 4 : y)
+            // Up does nothing, so it resists.
+            pull = CGSize(width: x, height: y < 0 ? y / 4 : y)
         }
     }
 
@@ -383,24 +347,10 @@ struct FullScreenView: View {
             return
         }
         let axis = swipeAxis
-        let intent = swipeIntent
         swipeAxis = nil
         let x = translation.width
         if axis == .vertical {
-            let far = -translation.height > Self.swipeDistance || -predicted.height > Self.flingDistance
-            if let intent, far, predicted.height < 0 {
-                pull = .zero
-                #if os(iOS)
-                if intent.route == .destinationAndPhotos || (intent.route == .destination && !session.offersPhotos) { knowsSwipes = true }
-                if intent.route == .nowhere { knowsRejectSwipe = true }
-                #endif
-                confirm(intent.route)
-                if intent.route == .nowhere {
-                    session.rejectAndMoveOn()
-                } else {
-                    session.keepAndMoveOn(to: intent.route)
-                }
-            } else if translation.height > 120 || predicted.height > 400 {
+            if translation.height > 120 || predicted.height > 400 {
                 // Left where the finger let go until the shrink into the tile starts, which can
                 // wait for the grid to scroll; letting go back sooner sent it to the middle first.
                 if isBurstView { withAnimation(CardSession.closing) { pull = .zero } }
@@ -411,6 +361,19 @@ struct FullScreenView: View {
         } else if abs(x) > 50 {
             session.moveFocus(x < 0 ? .right : .left)
         }
+    }
+
+    /// What full screen's buttons do: the session decides, and if that moved on, the shot's verdict
+    /// shows for a moment over the next one, so it can be seen to land.
+    private func decide(by decision: () -> Void) {
+        let shot = item
+        let inBurst = isBurstView
+        decision()
+        decisions += 1
+        guard session.fullScreenID != shot.id,
+              let route = inBurst ? session.route(of: shot) : session.tileRoute(of: shot)
+        else { return }
+        confirm(route)
     }
 
     private func confirm(_ route: CardSession.Route) {
@@ -481,6 +444,32 @@ struct FullScreenView: View {
         #endif
     }
 
+    /// Whether deciding moves on to the next shot: on to cull quickly, off to look at each in turn.
+    private var autoAdvanceToggle: some View {
+        let on = session.autoAdvances
+        // Beside the HUD on an iPhone on its side, or a burst's back button upright: its symbol alone.
+        let iconOnly = isShort || (Device.isPhone && isBurstView)
+        return Button { session.setAutoAdvances(!on) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: on ? "forward.end.fill" : "forward.end")
+                if !iconOnly { Text("Auto-Advance") }
+            }
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(on ? Color.rejectShade : .white)
+            .padding(.horizontal, iconOnly ? 0 : 14)
+            .frame(minWidth: 36, minHeight: 36)
+            .background(on ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.16)), in: Capsule())
+            .contentShape(Capsule())
+            .animation(.easeOut(duration: 0.15), value: on)
+        }
+        .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .help(on ? "Auto-advance is on: deciding moves on to the next shot" : "Auto-advance is off: deciding stays on the shot")
+        .accessibilityLabel("Auto-advance")
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityHint("Whether deciding moves on to the next shot")
+    }
+
     /// Inside a burst, in place of the close button: back out to the stack, saying where in the
     /// burst and how many frames are kept.
     private var backButton: some View {
@@ -535,21 +524,28 @@ struct FullScreenView: View {
         return keys
     }
 
+    /// The verdicts stay put from shot to shot, so the thumb learns them: along the bottom of an
+    /// upright iPhone, sharing its width; elsewhere in the bottom right corner, with a burst's
+    /// action to their left and the shot's name across from them.
     private var culledHUD: some View {
-        // Across one line where it fits, otherwise the shot's name above the buttons. An upright
-        // iPhone always stacks them, so stepping to a shot with more buttons, like a burst's,
-        // doesn't move them.
         ViewThatFits(in: .horizontal) {
             if !Device.isPhone || isShort {
                 HStack(spacing: 14) {
-                    controls
+                    about(alignment: .leading)
                     Spacer(minLength: 0)
-                    about(alignment: .trailing)
+                    burstControl
+                    verdicts(fills: false)
                 }
             }
-            VStack(spacing: 8) {
-                about(alignment: .center)
-                HStack(spacing: 14) { controls }
+            VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    about(alignment: .leading)
+                    Spacer(minLength: 0)
+                    burstControl
+                }
+                // As tall with a burst's button as without, so the photo above doesn't move.
+                .frame(minHeight: 44)
+                verdicts(fills: true)
             }
         }
         .font(.callout)
@@ -558,38 +554,52 @@ struct FullScreenView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        #if os(iOS)
+        .sensoryFeedback(.impact(weight: .light), trigger: decisions)
+        #endif
     }
 
-    @ViewBuilder private var controls: some View {
+    @ViewBuilder private var burstControl: some View {
+        if route != nil, let action = stack.map({ CullControls.BurstAction.open(frames: $0.frames.count) }) ?? (burst != nil ? .keepOnly(count: 1) : nil) {
+            BurstButton(action: action) {
+                if stack != nil { session.openBurstView(item.id) } else { session.keepOnlyThis() }
+            }
+            .font(.callout.weight(.semibold))
+        }
+    }
+
+    /// The decision buttons, or for a shot that can't be decided here, what it is.
+    @ViewBuilder private func verdicts(fills: Bool) -> some View {
         if let route {
-            CullControls(rejects: route != .nowhere, isForPhotos: session.offersPhotos ? route == .destinationAndPhotos : nil,
-                         burst: stack.map { .open(frames: $0.frames.count) } ?? (burst != nil ? .keepOnly(count: 1) : nil),
-                         reject: { session.toggleRejected([item.id]) },
-                         photos: { session.togglePhotos([item.id]) },
-                         burstAction: {
-                             if stack != nil { session.openBurstView(item.id) } else { session.keepOnlyThis() }
-                         })
+            DecisionButtons(route: route, offersPhotos: session.offersPhotos, fills: fills,
+                            reject: { decide { session.rejectInFullScreen() } },
+                            keep: { decide { session.keepInFullScreen() } },
+                            photos: { decide { session.togglePhotos() } })
         } else {
-            Group {
-                if let pillTone {
-                    StatusBadge(pillText, tone: pillTone)
-                } else {
-                    Text(pillText)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.red.opacity(0.25)))
-                        .foregroundStyle(.red)
-                }
+            HStack(spacing: 14) { pastControls }
+        }
+    }
+
+    @ViewBuilder private var pastControls: some View {
+        Group {
+            if let pillTone {
+                StatusBadge(pillText, tone: pillTone)
+            } else {
+                Text(pillText)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.red.opacity(0.25)))
+                    .foregroundStyle(.red)
             }
-            // Capitals can be spelled out.
-            .accessibilityLabel(pillText.localizedCapitalized)
-            if canRecover {
-                Button("Upload to \(session.library.destination.displayName)", systemImage: "arrow.up.circle") { session.toggleRejected() }
-                    .buttonStyle(.bordered)
-                    .tint(.lake)
-                    .help("Upload to \(session.library.destination.phrase) (X)")
-            }
+        }
+        // Capitals can be spelled out.
+        .accessibilityLabel(pillText.localizedCapitalized)
+        if canRecover {
+            Button("Upload to \(session.library.destination.displayName)", systemImage: "arrow.up.circle") { session.toggleRejected() }
+                .buttonStyle(.bordered)
+                .tint(.lake)
+                .help("Upload to \(session.library.destination.phrase) (X)")
         }
     }
 
@@ -597,9 +607,12 @@ struct FullScreenView: View {
     private func about(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 2) {
             HStack(spacing: 10) {
+                // On an iPhone, the stack's Frames button beside it says so.
                 if let stack {
-                    Label("Burst of \(stack.frames.count)", systemImage: "square.stack")
-                        .monospacedDigit()
+                    if !Device.isPhone {
+                        Label("Burst of \(stack.frames.count)", systemImage: "square.stack")
+                            .monospacedDigit()
+                    }
                 } else if let burst, !isBurstView {
                     Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
                         .monospacedDigit()
@@ -887,20 +900,6 @@ private struct FilmstripThumb: View {
     }
 }
 
-/// What letting go of a swipe up or down would do, and how far it has gone toward doing it.
-private struct SwipeIntent: Equatable {
-    let route: CardSession.Route
-    /// Where the shot goes now, which letting go there leaves as it is and moves on.
-    let current: CardSession.Route
-    /// 1 once letting go does it.
-    let progress: CGFloat
-
-    var isReady: Bool { progress >= 1 }
-    /// What's lit: where the shot goes now, until far enough that leaning picks what letting go does.
-    var shown: CardSession.Route { isReady ? route : current }
-}
-
-/// Tints the screen from the top while a swipe up is under way, in the colour of what it would do.
 /// The edges of the frames under a stack's top one, peeking out above it as in the grid, so
 /// the photo reads as a pile to go into.
 private struct FullScreenStackEdges: View {
@@ -924,30 +923,13 @@ private struct FullScreenStackEdges: View {
     }
 }
 
-private struct SwipeWash: View {
-    let intent: SwipeIntent?
-
-    var body: some View {
-        let progress = intent?.progress ?? 0
-        // Reaches halfway down as the swipe completes.
-        let reach = 0.15 + 0.35 * progress
-        LinearGradient(colors: [(intent?.shown == .nowhere ? Color.tomato : Color.lake).opacity(0.55), .clear],
-                       startPoint: .top, endPoint: UnitPoint(x: 0.5, y: reach))
-            .opacity(intent == nil ? 0 : 0.4 + 0.6 * progress)
-            .animation(.easeOut(duration: 0.12), value: intent)
-            .accessibilityHidden(true)
-    }
-}
-
-/// Where a swipe would send the shot, over the photo while it's under way: up, the destination
-/// alone or with Photos, the one leant toward lit; down, Reject.
 private struct SentShot: Equatable {
     let id = UUID()
     let route: CardSession.Route
 }
 
-/// Where a swiped shot went, shown for a moment as the next one comes in.
-private struct SwipeConfirmation: View {
+/// Where a decided shot went, shown for a moment as auto-advance brings in the next one.
+private struct DecisionConfirmation: View {
     let route: CardSession.Route
     let destination: Destination
 
@@ -976,33 +958,6 @@ private struct SwipeConfirmation: View {
     }
 }
 
-/// How to cull by swiping, until leaning each way has been done.
-private struct SwipeHint: View {
-    let offersPhotos: Bool
-
-    var body: some View {
-        HintCapsule {
-            HStack(spacing: 14) {
-                Label("Keep", systemImage: "arrow.up")
-                Label("Reject", systemImage: "arrow.up.left")
-                if offersPhotos { Label("Photos", systemImage: "arrow.up.right") }
-                Label("Close", systemImage: "arrow.down")
-            }
-            .labelStyle(SwipeHintLabel())
-            .fixedSize()
-        }
-    }
-}
-
-private struct SwipeHintLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.icon.imageScale(.small).opacity(0.75)
-            configuration.title
-        }
-    }
-}
-
 private struct HintCapsule<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -1020,74 +975,3 @@ private struct HintCapsule<Content: View>: View {
     }
 }
 
-private struct SwipeTargets: View {
-    let intent: SwipeIntent?
-    let destination: Destination
-    let offersPhotos: Bool
-
-    var body: some View {
-        ZStack {
-            if let intent {
-                HStack(spacing: Device.isPhone ? 8 : 12) {
-                    target("Reject", detail: "Don't import", symbol: "xmark", route: .nowhere, intent: intent)
-                    target(Device.isPhone ? "Keep" : destination.displayName, detail: "Keep", symbol: destination.symbol,
-                           route: .destination, intent: intent)
-                    if offersPhotos {
-                        target(Device.isPhone ? "+ Photos" : "\(destination.displayName) + Photos", detail: "Keep and add to Photos",
-                               symbol: "photo.on.rectangle", route: .destinationAndPhotos, intent: intent)
-                    }
-                }
-                .padding(.horizontal, Device.isPhone ? 12 : 0)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .animation(.snappy(duration: 0.2), value: intent)
-        .sensoryFeedback(.selection, trigger: intent?.isReady == true ? intent?.route : nil) { _, route in route != nil }
-        .accessibilityHidden(true)
-    }
-
-    /// In the same place for every shot, so where to lean is learnt once. Until the swipe is far
-    /// enough to do anything, the one the shot already has is outlined; then the one leant toward
-    /// fills, and is what letting go does.
-    private func target(_ title: String, detail: String, symbol: String, route: CardSession.Route, intent: SwipeIntent) -> some View {
-        let isOn = intent.isReady && intent.route == route
-        let isCurrent = !intent.isReady && intent.current == route
-        let shape = RoundedRectangle(cornerRadius: Device.isPhone ? 18 : 30)
-        return Group {
-            if Device.isPhone {
-                // Three across a phone's width, so a title alone, under its symbol.
-                VStack(spacing: 3) {
-                    Image(systemName: symbol).font(.title3)
-                    Text(title).font(.subheadline.weight(.semibold))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-            } else {
-                HStack(spacing: 10) {
-                    Image(systemName: symbol)
-                        .font(.title3)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(title).font(.headline)
-                        Text(intent.current == route ? "As it is · next" : detail).font(.caption).opacity(0.75)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 11)
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .foregroundStyle(isOn && route != .nowhere ? Color.rejectShade : .white)
-        .background {
-            if isOn {
-                shape.fill(route == .nowhere ? Color.tomato : .white)
-            } else {
-                shape.fill(.black.opacity(isCurrent ? 0.5 : 0.35))
-                    .overlay(shape.strokeBorder(.white.opacity(isCurrent ? 0.9 : 0.35), lineWidth: isCurrent ? 2 : 1.5))
-            }
-        }
-        .scaleEffect(isOn ? 1.08 : isCurrent ? 1 : 0.96)
-        .shadow(color: .black.opacity(isOn ? 0.3 : 0), radius: 8, y: 3)
-    }
-}

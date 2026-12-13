@@ -808,7 +808,10 @@ final class CardSession {
             if past.bin != nil, !rejects.isEmpty { requestRecovery(rejects) }
             return
         }
+        let rejecting = wouldReject(targets)
         toggleRejected(targets.map(\.id), movingOn: true)
+        // As full screen's Reject; keeping a reject again stays to see it land.
+        if rejecting { advanceAfterDeciding() }
     }
 
     /// Rejects the shots, or keeps them again as they were, as X does: a stacked burst all its
@@ -826,8 +829,8 @@ final class CardSession {
         return picked.isEmpty ? item(viewedID ?? focusedID).map { [$0] } ?? [] : picked
     }
 
-    /// ⇧X: rejects, never keeps, and moves on to the next shot, in full screen too, where X stays
-    /// so the verdict can be seen to land. As Lightroom's ⇧X does.
+    /// ⇧X: rejects, never keeps, and moves on to the next shot, in full screen too, whether or not
+    /// auto-advance is on. As Lightroom's ⇧X does.
     func rejectAndMoveOn() {
         guard past == nil else { return }
         let targets = targets.filter { bucket(of: $0) != .onNAS }
@@ -1277,15 +1280,43 @@ final class CardSession {
         send(frames: shots.map(\.id), to: shots.allSatisfy { route(of: $0) == .destinationAndPhotos } ? .destination : .destinationAndPhotos)
     }
 
-    /// P: as the Photos button, for what X acts on.
+    /// P: as the Photos button, for what X acts on. In full screen, adding a shot to Photos decides
+    /// it, so auto-advance moves on; taking it off doesn't.
     func togglePhotos() {
-        togglePhotos(targets.map(\.id))
+        let ids = targets.map(\.id)
+        let adding = offersPhotos && !ids.compactMap(item).allSatisfy { route(of: $0) == .destinationAndPhotos || route(of: $0) == nil }
+        togglePhotos(ids)
+        if adding { advanceAfterDeciding() }
     }
 
-    /// Swiping up in full screen: keeps the shot on screen, to Photos as well if asked, and moves on.
-    func keepAndMoveOn(to route: Route) {
+    static let autoAdvanceKey = "autoAdvances"
+    /// Whether deciding on a shot in full screen moves on to the next, as Lightroom's Auto Advance.
+    /// On to start with, since culling quickly is the point; off to look at each shot for longer.
+    private(set) var autoAdvances = Sandbox.defaults.object(forKey: CardSession.autoAdvanceKey) as? Bool ?? true
+
+    func setAutoAdvances(_ on: Bool, saving: Bool = true) {
+        autoAdvances = on
+        if saving { Sandbox.defaults.set(on, forKey: Self.autoAdvanceKey) }
+        Announcer.say(on ? "Auto-advance on" : "Auto-advance off", .important)
+    }
+
+    /// Full screen's Keep: keeps the shot on screen again as it was, if it's a reject.
+    func keepInFullScreen() {
         guard past == nil, let shot = item(viewedID) else { return }
-        send([shot.id], to: route)
+        if !wouldReject([shot]) { toggleRejected([shot.id]) }
+        advanceAfterDeciding()
+    }
+
+    /// Full screen's Reject: rejects the shot on screen, never keeps it.
+    func rejectInFullScreen() {
+        guard past == nil, let shot = item(viewedID) else { return }
+        if wouldReject([shot]) { toggleRejected([shot.id]) }
+        advanceAfterDeciding()
+    }
+
+    /// Moves on from the shot just decided in full screen, if auto-advance is on.
+    private func advanceAfterDeciding() {
+        guard viewedID != nil, autoAdvances else { return }
         stepFullScreen(stepDirection, animated: true)
     }
 

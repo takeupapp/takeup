@@ -190,6 +190,7 @@ struct CardSessionTests {
 
     @Test func fullScreenKeepsItsPlaceWhenAShotIsRejected() async throws {
         let (session, order) = try await makeSession()
+        session.setAutoAdvances(false, saving: false)
         session.highlightOnly(order[0])
         session.toggleFullScreen()
         session.moveFocus(.right)
@@ -199,10 +200,58 @@ struct CardSessionTests {
         #expect(session.fullScreenID == order[2])
     }
 
+    @Test func fullScreensButtonsDecideAndAutoAdvanceMovesOn() async throws {
+        let (session, order) = try await makeSession()
+        session.setAutoAdvances(true, saving: false)
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        session.rejectInFullScreen()
+        #expect(rejected(session) == [order[0]])
+        #expect(session.fullScreenID == order[1])
+        // Deciding what a shot already is still moves on.
+        session.keepInFullScreen()
+        #expect(rejected(session) == [order[0]])
+        #expect(session.fullScreenID == order[2])
+        session.moveFocus(.left)
+        session.moveFocus(.left)
+        session.keepInFullScreen()
+        #expect(rejected(session).isEmpty)
+        // Going backwards, and at the start.
+        #expect(session.fullScreenID == order[0])
+    }
+
+    @Test func withAutoAdvanceOffDecidingStaysOnTheShot() async throws {
+        let (session, order) = try await makeSession()
+        session.setAutoAdvances(false, saving: false)
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        session.rejectInFullScreen()
+        #expect(rejected(session) == [order[0]])
+        #expect(session.fullScreenID == order[0])
+        session.keepInFullScreen()
+        #expect(rejected(session).isEmpty)
+        #expect(session.fullScreenID == order[0])
+    }
+
+    /// X moves on when it rejects, as the Reject button does, but stays when it keeps a reject again.
+    @Test func xFollowsAutoAdvance() async throws {
+        let (session, order) = try await makeSession()
+        session.setAutoAdvances(true, saving: false)
+        session.highlightOnly(order[0])
+        session.toggleFullScreen()
+        #expect(session.perform("x", command: false))
+        #expect(session.fullScreenID == order[1])
+        session.moveFocus(.left)
+        #expect(session.perform("x", command: false))
+        #expect(rejected(session).isEmpty)
+        #expect(session.fullScreenID == order[0])
+    }
+
     /// The photo takes a moment to shrink back into its tile.
     @Test func keysActOnTheGridAsSoonAsFullScreenIsClosed() async throws {
         func closeOnAReject() async throws -> (CardSession, [MediaItem.ID]) {
             let (session, order) = try await makeSession()
+            session.setAutoAdvances(false, saving: false)
             session.highlightOnly(order[0])
             session.toggleFullScreen()
             try await Task.sleep(for: .milliseconds(100))
@@ -242,6 +291,7 @@ struct CardSessionTests {
 
     @Test func closingFullScreenOnARejectReturnsToItsRow() async throws {
         let (session, order) = try await makeSession()
+        session.setAutoAdvances(false, saving: false)
         session.highlightOnly(order[0])
         session.toggleFullScreen()
         try await Task.sleep(for: .milliseconds(100))

@@ -37,18 +37,59 @@ struct CullControls: View {
                     PhotosGlyph(isOn: isForPhotos)
                 }
             }
-            switch burst {
-            case .keepOnly(let count):
-                CullButton(isCompact ? "Keep Only" : count > 1 ? "Keep Only These" : "Keep Only This", isOn: false, tint: .white, isCompact: isCompact,
-                           help: "Keep \(count > 1 ? "these" : "this") and reject the rest of the burst (B)", action: burstAction) {
-                    Image(systemName: "checkmark.rectangle.stack")
+            if let burst { BurstButton(action: burst, isCompact: isCompact, perform: burstAction) }
+        }
+        .font(.callout.weight(.semibold))
+        .lineLimit(1)
+    }
+}
+
+/// A burst's action, after the marks: keep only the frames picked out, or go into a stack.
+struct BurstButton: View {
+    let action: CullControls.BurstAction
+    var isCompact = false
+    let perform: () -> Void
+
+    var body: some View {
+        switch action {
+        case .keepOnly(let count):
+            CullButton(isCompact ? "Keep Only" : count > 1 ? "Keep Only These" : "Keep Only This", isOn: false, tint: .white, isCompact: isCompact,
+                       help: "Keep \(count > 1 ? "these" : "this") and reject the rest of the burst (B)", action: perform) {
+                Image(systemName: "checkmark.rectangle.stack")
+            }
+        case .open(let frames):
+            CullButton("\(frames) Frames", isOn: false, tint: .white, isCompact: isCompact, help: "See the burst's frames (Return)", action: perform) {
+                Image(systemName: "square.stack")
+            }
+        }
+    }
+}
+
+/// Full screen's verdicts, always all there with the shot's own filled, so each stays where the
+/// thumb learnt it: Reject, Keep, and Photos as well where it's offered.
+struct DecisionButtons: View {
+    let route: CardSession.Route
+    let offersPhotos: Bool
+    /// Shares out the width between them, along the bottom of an iPhone.
+    var fills = false
+    let reject: () -> Void
+    let keep: () -> Void
+    let photos: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            CullButton("Reject", isOn: route == .nowhere, tint: .tomato, fills: fills, help: "Reject: don't import it (X)", action: reject) {
+                Image(systemName: "xmark")
+            }
+            CullButton("Keep", isOn: route != .nowhere, tint: .white, fills: fills, help: "Keep it (X keeps a reject again)", action: keep) {
+                Image(systemName: "checkmark")
+            }
+            if offersPhotos {
+                let isOn = route == .destinationAndPhotos
+                CullButton("Photos", isOn: isOn, tint: .white, fills: fills,
+                           help: isOn ? "Don't add to Photos (P)" : "Keep it and add it to Photos as well (P)", action: photos) {
+                    PhotosGlyph(isOn: isOn)
                 }
-            case .open(let frames):
-                CullButton("\(frames) Frames", isOn: false, tint: .white, isCompact: isCompact, help: "See the burst's frames (Return)", action: burstAction) {
-                    Image(systemName: "square.stack")
-                }
-            case nil:
-                EmptyView()
             }
         }
         .font(.callout.weight(.semibold))
@@ -62,15 +103,18 @@ private struct CullButton<Icon: View>: View {
     let isOn: Bool
     let tint: Color
     let isCompact: Bool
+    let fills: Bool
     let help: String
     let action: () -> Void
     @ViewBuilder let icon: Icon
 
-    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, help: String, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) {
+    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, fills: Bool = false, help: String,
+         action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) {
         self.title = title
         self.isOn = isOn
         self.tint = tint
         self.isCompact = isCompact
+        self.fills = fills
         self.help = help
         self.action = action
         self.icon = icon()
@@ -100,7 +144,7 @@ private struct CullButton<Icon: View>: View {
                         Text(title)
                     }
                     .padding(.horizontal, 14)
-                    .frame(minHeight: height)
+                    .frame(maxWidth: fills ? .infinity : nil, minHeight: fills ? 50 : height)
                 }
             }
             .foregroundStyle(isOn ? (tint == .white ? Color.rejectShade : .white) : .white.opacity(0.9))

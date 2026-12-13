@@ -242,7 +242,8 @@ struct BurstSessionTests {
         #expect(session.perform("X", command: false, shift: true))
         #expect(rejected(session) == [ids[0]])
         #expect(session.fullScreenID == ids[1])
-        // Plain X still stays, so the verdict can be seen to land.
+        // Plain X stays with auto-advance off.
+        session.setAutoAdvances(false, saving: false)
         _ = session.perform("x", command: false)
         #expect(session.fullScreenID == ids[1])
         // ⇧X never keeps a reject.
@@ -431,11 +432,11 @@ struct BurstStackTests {
         #expect(session.perform("X", command: false, shift: true))
         #expect(rejected(session) == [ids[0]])
         #expect(session.fullScreenID == ids[1])
-        session.keepAndMoveOn(to: .destination)
+        session.keepInFullScreen()
         #expect(session.fullScreenID == ids[2])
+        session.setAutoAdvances(false, saving: false)
         #expect(session.perform("x", command: false))
         #expect(rejected(session) == [ids[0], ids[2]])
-        // X stays, so the verdict can be seen to land.
         #expect(session.fullScreenID == ids[2])
         session.undo()
         #expect(rejected(session) == [ids[0]])
@@ -589,6 +590,7 @@ struct BurstPhotosTests {
         let frames = try ids[0...3].map { try #require(session.item($0)) }
         #expect(frames.map(session.isForPhotos) == [false, true, false, false])
         // Photos on a reject keeps it.
+        session.setAutoAdvances(false, saving: false)
         session.showInFullScreen(ids[2])
         #expect(session.perform("x", command: false))
         #expect(session.perform("p", command: false))
