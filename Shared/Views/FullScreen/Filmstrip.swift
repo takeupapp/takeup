@@ -20,48 +20,65 @@ struct Filmstrip: View {
     @State private var position = ScrollPosition()
     @State private var phase: ScrollPhase = .idle
     @State private var places = StripPlaces()
+    /// The shots on screen and for half a window beyond either side, which alone have views.
+    @State private var nearby: Range<Int> = 0..<0
 
     var body: some View {
         GeometryReader { geometry in
             let strip = places.strip(of: session.fullScreenShots)
-            let shots = strip.shots
-            let widths = strip.widths
-            let starts = strip.starts
+            let layout = strip.layout
+            let width = geometry.size.width
             let current = session.fullScreenIndex(of: session.fullScreenID) ?? 0
-            let centres = strip.centres
-            // A scroll view, for the system's own momentum. Half a window of padding at each end lets
-            // the first and last shots reach the middle, so a content offset of x puts the strip's
-            // point x in the middle.
+            let target = StripTarget(index: current, centre: layout.centre(of: current), width: width)
+            let inBurstView = session.openBurst != nil
+            // A scroll view, for the system's own momentum, around content whose every place is
+            // worked out here: a lazy stack only estimates the shots it hasn't built, so the scroll
+            // view's idea of where a shot is could differ from where it's told to go. Half a window
+            // at each end lets the first and last shots reach the middle, so a content offset of x
+            // puts the strip's point x in the middle.
             ScrollView(.horizontal) {
-                LazyHStack(spacing: Self.spacing) {
-                    ForEach(strip.enumerated, id: \.element.id) { index, shot in
-                        let inBurstView = session.openBurst != nil
+                ZStack(alignment: .leading) {
+                    ForEach(Self.shown(nearby, around: target.centre, in: layout, width: width).map { (index: $0, shot: strip.shots[$0]) }, id: \.shot.id) { index, shot in
                         let stack = inBurstView ? nil : session.stack(of: shot.id)
                         let route = inBurstView ? session.route(of: shot) : session.tileRoute(of: shot)
                         FilmstripThumb(item: stack?.cover ?? shot,
                                        rejected: stack.map { $0.kept == 0 } ?? (session.bucket(of: shot) == .rejected),
                                        frames: stack?.frames.count,
-                                       isForPhotos: session.offersPhotos && route == .destinationAndPhotos)
-                            .frame(width: widths[index], height: Self.height)
-                            .opacity(index == current ? 1 : 0.55)
+                                       isForPhotos: session.offersPhotos && route == .destinationAndPhotos,
+                                       isCurrent: index == current)
+                            .equatable()
+                            .frame(width: layout.widths[index], height: Self.height)
+                            .offset(x: width / 2 + layout.starts[index])
                             .onTapGesture { session.showInFullScreen(shot.id) }
                     }
                 }
-                .padding(.horizontal, geometry.size.width / 2)
+                .frame(width: layout.length + width, height: Self.height, alignment: .leading)
             }
             .scrollIndicators(.never)
             .scrollPosition($position)
-            .scrollTargetBehavior(CentreSnapping(centres: centres))
-            .onScrollPhaseChange { _, newPhase in phase = newPhase }
+            .scrollTargetBehavior(CentreSnapping(layout: layout))
+            .onScrollPhaseChange { _, newPhase, context in
+                phase = newPhase
+                // A flick ends on a shot's centre, but a step taken while it glided goes elsewhere.
+                if newPhase == .idle, let centre = target.centre, abs(context.geometry.contentOffset.x - centre) > 0.5 {
+                    withAnimation(Motion.unlessReduced(.snappy(duration: 0.25))) { position.scrollTo(x: centre) }
+                }
+            }
+            .onScrollGeometryChange(for: Range<Int>.self) { geometry in
+                let x = geometry.contentOffset.x, width = geometry.containerSize.width
+                return layout.indices(from: x - width, to: x + width)
+            } action: { _, range in
+                nearby = range
+            }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in
-                // Only the user's scrolling picks the shot; scrolling to follow a swipe doesn't.
-                guard phase == .interacting || phase == .decelerating, !shots.isEmpty else { return }
-                let index = starts.lastIndex { $0 - Self.spacing / 2 <= x } ?? 0
-                if shots[index].id != session.fullScreenID { session.showInFullScreen(shots[index].id, animated: false) }
+                // Only the user's scrolling picks the shot; scrolling to follow a step doesn't.
+                guard phase == .interacting || phase == .decelerating, let index = layout.index(at: x) else { return }
+                let id = strip.shots[index].id
+                if id != session.fullScreenID { session.showInFullScreen(id, animated: false) }
             }
             // The shot's place moves too when one before it turns out a different shape, as a clip
-            // does once its video is read.
-            .onChange(of: StripTarget(index: current, centre: centres.indices.contains(current) ? centres[current] : nil), initial: true) { old, new in
+            // does once its video is read, and when the window changes width.
+            .onChange(of: target, initial: true) { old, new in
                 // Not while the user is scrolling the strip; but while it's still gliding to the last
                 // shot, as happens with every step of a held arrow key, it heads for this one instead.
                 guard phase != .interacting, phase != .decelerating, let centre = new.centre else { return }
@@ -76,21 +93,88 @@ struct Filmstrip: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { session.layout.filmstrip = $0 }
     }
 
+    /// The shots to build: those the scroll view last reported near its window, and those around
+    /// where it's headed, which it hasn't reported yet when it jumps there.
+    private static func shown(_ nearby: Range<Int>, around centre: CGFloat?, in layout: FilmstripLayout, width: CGFloat) -> [Int] {
+        let nearby = nearby.clamped(to: 0..<layout.count)
+        guard let centre else { return Array(nearby) }
+        let ahead = layout.indices(from: centre - width, to: centre + width)
+        if nearby.overlaps(ahead) || nearby.upperBound == ahead.lowerBound || ahead.upperBound == nearby.lowerBound {
+            return Array(min(nearby.lowerBound, ahead.lowerBound)..<max(nearby.upperBound, ahead.upperBound))
+        }
+        return nearby.lowerBound < ahead.lowerBound ? Array(nearby) + Array(ahead) : Array(ahead) + Array(nearby)
+    }
+
     private struct StripTarget: Equatable {
         let index: Int
         let centre: CGFloat?
+        let width: CGFloat
     }
 }
 
-/// Where each shot sits along the strip, worked out again only when the shots change rather than
-/// on every step.
+/// Where each shot sits along the strip, from the left end of the first to the right end of the last.
+nonisolated struct FilmstripLayout: Equatable {
+    let widths: [CGFloat]
+    /// Each shot's left end, rising.
+    let starts: [CGFloat]
+    let spacing: CGFloat
+
+    init(widths: [CGFloat], spacing: CGFloat) {
+        self.widths = widths
+        self.spacing = spacing
+        var starts: [CGFloat] = []
+        starts.reserveCapacity(widths.count)
+        var x: CGFloat = 0
+        for width in widths {
+            starts.append(x)
+            x += width + spacing
+        }
+        self.starts = starts
+    }
+
+    /// Each shot as wide as it is at the strip's height, but no narrower than half that or wider than twice.
+    init(aspectRatios: [Double], height: CGFloat, spacing: CGFloat) {
+        self.init(widths: aspectRatios.map { height * CGFloat(min(max($0, 0.5), 2)) }, spacing: spacing)
+    }
+
+    var count: Int { widths.count }
+
+    var length: CGFloat { (starts.last ?? 0) + (widths.last ?? 0) }
+
+    func centre(of index: Int) -> CGFloat? {
+        widths.indices.contains(index) ? starts[index] + widths[index] / 2 : nil
+    }
+
+    /// The shot at `x`, each taking half the gap on either side; the first or last beyond the ends.
+    func index(at x: CGFloat) -> Int? {
+        guard count > 0 else { return nil }
+        return max(firstIndex { starts[$0] - spacing / 2 > x } - 1, 0)
+    }
+
+    /// The shots any part of which lies between `lower` and `upper`.
+    func indices(from lower: CGFloat, to upper: CGFloat) -> Range<Int> {
+        let first = firstIndex { starts[$0] + widths[$0] > lower }
+        let end = firstIndex { starts[$0] >= upper }
+        return first..<max(first, end)
+    }
+
+    /// The first index for which `test`, which turns true once and stays so along the strip, holds,
+    /// or `count` if none.
+    private func firstIndex(where test: (Int) -> Bool) -> Int {
+        var low = 0, high = count
+        while low < high {
+            let middle = (low + high) / 2
+            if test(middle) { high = middle } else { low = middle + 1 }
+        }
+        return low
+    }
+}
+
+/// The strip's layout, worked out again only when the shots change rather than on every step.
 private final class StripPlaces {
     struct Strip {
         var shots: [MediaItem] = []
-        var widths: [CGFloat] = []
-        var starts: [CGFloat] = []
-        var centres: [CGFloat] = []
-        var enumerated: [(offset: Int, element: MediaItem)] = []
+        var layout = FilmstripLayout(widths: [], spacing: Filmstrip.spacing)
     }
 
     private var strip = Strip()
@@ -101,37 +185,29 @@ private final class StripPlaces {
             strip.shots = shots
             return strip
         }
-        let widths = shots.map { Filmstrip.height * CGFloat(min(max($0.aspectRatio, 0.5), 2)) }
-        var starts: [CGFloat] = []
-        var x: CGFloat = 0
-        for width in widths {
-            starts.append(x)
-            x += width + Filmstrip.spacing
-        }
-        strip = Strip(shots: shots, widths: widths, starts: starts,
-                      centres: shots.indices.map { starts[$0] + widths[$0] / 2 },
-                      enumerated: Array(shots.enumerated()))
+        strip = Strip(shots: shots, layout: FilmstripLayout(aspectRatios: shots.map(\.aspectRatio), height: Filmstrip.height, spacing: Filmstrip.spacing))
         return strip
     }
 }
 
-/// Brings the strip to rest with the shot nearest where it would stop centred.
+/// Brings the strip to rest with the shot it would stop on centred.
 private struct CentreSnapping: ScrollTargetBehavior {
-    let centres: [CGFloat]
+    let layout: FilmstripLayout
 
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        let x = target.rect.minX
-        guard let nearest = centres.min(by: { abs($0 - x) < abs($1 - x) }) else { return }
-        target.rect.origin.x = nearest
+        guard let index = layout.index(at: target.rect.minX), let centre = layout.centre(of: index) else { return }
+        target.rect.origin.x = centre
     }
 }
 
-private struct FilmstripThumb: View {
+/// Compared before its body is asked for, so a step redraws only the two thumbnails it changes.
+private struct FilmstripThumb: View, Equatable {
     let item: MediaItem
     let rejected: Bool
     /// A stack's frame count.
     var frames: Int?
     var isForPhotos = false
+    var isCurrent = false
 
     var body: some View {
         ShotThumbnail(item: item)
@@ -183,6 +259,7 @@ private struct FilmstripThumb: View {
                     RoundedRectangle(cornerRadius: 3).strokeBorder(Color.tomato, lineWidth: 1.5)
                 }
             }
+            .opacity(isCurrent ? 1 : 0.55)
             .contentShape(Rectangle())
     }
 }
