@@ -233,8 +233,22 @@ struct CardSessionTests {
         session.moveFocus(.left)
         session.keepInFullScreen()
         #expect(rejected(session).isEmpty)
-        // Going backwards, and at the start.
-        #expect(session.fullScreenID == order[0])
+        // Going backwards from the first shot, which has nothing before it, turns around.
+        #expect(session.fullScreenID == order[1])
+        session.keepInFullScreen()
+        #expect(session.fullScreenID == order[2])
+    }
+
+    /// In the grid too, X on the first shot after coming back to it moves on to the second.
+    @Test func cullingBackToTheFirstShotTurnsAround() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[1])
+        session.moveFocus(.left)
+        #expect(session.focusedID == order[0])
+        _ = session.perform("x", command: false)
+        #expect(session.focusedID == order[1])
+        _ = session.perform("x", command: false)
+        #expect(session.focusedID == order[2])
     }
 
     @Test func withAutoAdvanceOffDecidingStaysOnTheShot() async throws {

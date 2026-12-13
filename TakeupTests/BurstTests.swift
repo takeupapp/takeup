@@ -157,8 +157,8 @@ struct BurstSessionTests {
         session.moveFocus(.left)
         #expect(session.perform("b", command: false))
         #expect(rejected(session) == [ids[0], ids[1], ids[3]])
-        // Nothing is before the burst, so the cursor stays on the keeper.
-        #expect(session.focusedID == ids[2])
+        // Nothing is before the burst, so it turns around to the shot after it.
+        #expect(session.focusedID == ids[4])
 
         session.highlightOnly(ids[7])
         session.moveFocus(.left)

@@ -851,8 +851,8 @@ final class CardSession {
             mark(frames, rejected: true, from: targets.map(\.id))
         }
         if viewedID != nil {
-            stepFullScreen(stepDirection, animated: true)
-        } else if !changes, targets.count == 1, let next = shot(from: targets[0].id, step: stepDirection) {
+            stepFullScreen(onwardStep(from: fullScreenID, in: fullScreenOrder), animated: true)
+        } else if !changes, targets.count == 1, let next = shot(from: targets[0].id, step: onwardStep(from: targets[0].id, in: displayOrder.map(\.id))) {
             moveCursor(to: next)
         }
     }
@@ -878,7 +878,7 @@ final class CardSession {
         if rejected { GridTip.culled() }
         #endif
         let tiles = tiles ?? ids
-        if movingOn, viewedID == nil, tiles.count == 1, let next = shot(from: tiles[0], step: stepDirection) {
+        if movingOn, viewedID == nil, tiles.count == 1, let next = shot(from: tiles[0], step: onwardStep(from: tiles[0], in: displayOrder.map(\.id))) {
             moveCursor(to: next)
         }
         announceMove(of: changing, to: target)
@@ -1122,7 +1122,7 @@ final class CardSession {
         let order = viewedID == nil ? displayOrder.map(\.id) : fullScreenOrder
         let indices = frames.compactMap(order.firstIndex(of:))
         guard let first = indices.min(), let last = indices.max() else { return }
-        let next = stepDirection < 0 ? first - 1 : last + 1
+        let next = onwardStep(from: order[first], in: order) < 0 ? first - 1 : last + 1
         guard order.indices.contains(next) else { return }
         if viewedID != nil {
             showInFullScreen(order[next])
@@ -1327,7 +1327,15 @@ final class CardSession {
     /// Moves on from the shot just decided in full screen, if auto-advance is on.
     private func advanceAfterDeciding() {
         guard viewedID != nil, autoAdvances else { return }
-        stepFullScreen(stepDirection, animated: true)
+        stepFullScreen(onwardStep(from: fullScreenID, in: fullScreenOrder), animated: true)
+    }
+
+    /// Which way culling moves on from `id`: the way the user was going, except from the first
+    /// shot, where going back has nowhere to go and they've most likely turned to work forward.
+    /// The last shot stays put going forward, as the end of the card.
+    private func onwardStep(from id: MediaItem.ID?, in order: [MediaItem.ID]) -> Int {
+        if stepDirection < 0, order.count > 1, id != nil, order.first == id { stepDirection = 1 }
+        return stepDirection
     }
 
     // MARK: Undo
