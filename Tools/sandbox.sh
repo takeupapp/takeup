@@ -1,4 +1,8 @@
 #!/bin/zsh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Runs a Debug build of Takeup against a throwaway sandbox (see Shared/Support/Sandbox.swift): its own
 # data folder, log and stand-in NAS, and a disk-image card named SANDCARD1, mounted hidden in the
 # sandbox's folder so that no other copy of Takeup opens it, holding a copy of the camera folder given. Nothing real is read from or written to apart from that folder.

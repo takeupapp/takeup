@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # dmgbuild settings for the Mac release's disk image (Tools/release-mac.sh). The app's path comes
 # in as -D app=…, and paths are from the project folder. Positions are the icons' centres, in
 # points from the window's top left, and line up with the arrow in background.png.

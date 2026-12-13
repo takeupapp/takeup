@@ -1,4 +1,8 @@
 #!/bin/zsh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Fills a spare SD card with a copy of a camera card's photos and videos, for the iPad's Test Mode
 # (Settings → Test Mode), which only opens cards named SANDCARD…. Run it again to refill the card
 # after an import erases it. Name the card in Disk Utility first; this doesn't format anything.

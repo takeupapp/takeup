@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Draws the app icon, B · Wind: swift Design/DrawIcon.swift <output.png> [--ipad [--dark | --tinted]]
 // The iPad's is a full square without a shadow, as iPadOS rounds its corners itself.
 // Its dark variant has a transparent background and its tinted one is grayscale on black,

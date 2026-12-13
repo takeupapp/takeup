@@ -1,4 +1,8 @@
 #!/bin/zsh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Runs the iPad app in the simulator against a throwaway sandbox (see Shared/Support/Sandbox.swift):
 # its own data folder, log and stand-in NAS folder, and a card folder SANDCARD1 holding a copy
 # of the camera folder given. The UI driver (TakeupPadUITests/Driver.swift) then carries out
