@@ -10,6 +10,9 @@ struct FullScreenHost: View {
     var body: some View {
         if let item = session.item(session.fullScreenID) {
             FullScreenView(session: session, item: item, bucket: session.bucket(of: item), alreadyOnNAS: session.filesOnNAS(item), topInset: topInset)
+                // Landed on its tile, the photo fades off it, so the tile's buttons and badges
+                // come through gradually rather than all at once.
+                .transition(.opacity)
         }
     }
 }

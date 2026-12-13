@@ -287,22 +287,28 @@ struct RejectMark: View {
     var showsGlyph = true
 
     var body: some View {
-        GeometryReader { geometry in
-            // The website's glyph: 34% of a landscape tile's width, of which the ✕ fills ten
-            // 24ths. A portrait tile's is as big as a landscape one of its height would have.
-            let arm = min(geometry.size.width, geometry.size.height * 1.5) * 0.34 * 10 / 24
-            let centre = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
-            Path { path in
-                path.move(to: CGPoint(x: centre.x - arm / 2, y: centre.y - arm / 2))
-                path.addLine(to: CGPoint(x: centre.x + arm / 2, y: centre.y + arm / 2))
-                path.move(to: CGPoint(x: centre.x + arm / 2, y: centre.y - arm / 2))
-                path.addLine(to: CGPoint(x: centre.x - arm / 2, y: centre.y + arm / 2))
+        // A shape rather than a GeometryReader, so it resizes with the full-screen photo shrinking
+        // into its tile without being rebuilt every frame.
+        Color.rejectShade.opacity(0.72)
+            .overlay {
+                if showsGlyph { RejectGlyph().fill(Color.rejectGlyph) }
             }
-            .stroke(Color.rejectGlyph, style: StrokeStyle(lineWidth: max(arm * 0.32, 2), lineCap: .round))
-            .opacity(showsGlyph ? 1 : 0)
-        }
-        .background(Color.rejectShade.opacity(0.72))
-        .allowsHitTesting(false)
+            .allowsHitTesting(false)
+    }
+}
+
+nonisolated private struct RejectGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        // The website's glyph: 34% of a landscape tile's width, of which the ✕ fills ten
+        // 24ths. A portrait tile's is as big as a landscape one of its height would have.
+        let arm = min(rect.width, rect.height * 1.5) * 0.34 * 10 / 24
+        let centre = CGPoint(x: rect.midX, y: rect.midY)
+        var cross = Path()
+        cross.move(to: CGPoint(x: centre.x - arm / 2, y: centre.y - arm / 2))
+        cross.addLine(to: CGPoint(x: centre.x + arm / 2, y: centre.y + arm / 2))
+        cross.move(to: CGPoint(x: centre.x + arm / 2, y: centre.y - arm / 2))
+        cross.addLine(to: CGPoint(x: centre.x - arm / 2, y: centre.y + arm / 2))
+        return cross.strokedPath(StrokeStyle(lineWidth: max(arm * 0.32, 2), lineCap: .round))
     }
 }
 

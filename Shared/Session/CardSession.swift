@@ -1514,7 +1514,9 @@ final class CardSession {
                 // full screen opened again: left in place, unseen, it took every touch.
                 Task { [self] in
                     try? await Task.sleep(for: Self.closingTime)
-                    if fullScreenIsClosing, !fullScreenPresented { fullScreenID = nil }
+                    if fullScreenIsClosing, !fullScreenPresented {
+                        withAnimation(.easeOut(duration: 0.2)) { fullScreenID = nil }
+                    }
                 }
             }
             if onScreen {

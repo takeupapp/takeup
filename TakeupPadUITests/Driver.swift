@@ -83,6 +83,7 @@ final class Driver: XCTestCase {
         case "tapxy": point(args[0], args[1]).tap()
         case "hold": point(args[0], args[1]).press(forDuration: Double(args[2]) ?? 1)
         case "swipe": point(args[0], args[1]).press(forDuration: 0.05, thenDragTo: point(args[2], args[3]))
+        case "flick": point(args[0], args[1]).press(forDuration: 0.01, thenDragTo: point(args[2], args[3]), withVelocity: .fast, thenHoldForDuration: 0)
         // Touch and hold, then drag slowly and hold at the end, as when dragging a shot somewhere.
         // A quick press, then a slow drag held at the end, as when sweeping in Select mode.
         case "sweep": point(args[0], args[1]).press(forDuration: 0.05, thenDragTo: point(args[2], args[3]), withVelocity: .slow, thenHoldForDuration: Double(args[4]) ?? 2)

@@ -433,6 +433,8 @@ private struct HiddenUnderFullScreen: ViewModifier {
     let id: MediaItem.ID
 
     func body(content: Content) -> some View {
-        content.opacity(session.fullScreenID == id ? 0 : 1)
+        let hidden = session.fullScreenID == id
+        // At once, under the photo fading off it; fading in too, the two would thin out together.
+        content.opacity(hidden ? 0 : 1).animation(nil, value: hidden)
     }
 }
