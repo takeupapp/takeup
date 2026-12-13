@@ -307,7 +307,7 @@ struct PadContentView: View {
         } label: {
             // Spelled out: a toolbar shows a `Label` as its icon alone.
             HStack(spacing: 6) {
-                Image(systemName: session.past == nil ? "sdcard" : "clock.arrow.circlepath")
+                Image(systemName: "sdcard")
                     .accessibilityHidden(true)
                 if named { Text(session.shownName ?? "No Card") }
             }

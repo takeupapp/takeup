@@ -138,8 +138,10 @@ struct ContentView: View {
                     CardReportButtons(card: card, copier: cardReport)
                 }
             } label: {
+                // The card's icon even for a past import: the menu is for changing cards, and the
+                // banner already says it's a past import.
                 if let name = session.shownName, session.past != nil || session.loading == .openingPast(card: name) {
-                    Label(name, systemImage: "clock.arrow.circlepath")
+                    Label(name, systemImage: "sdcard")
                         .labelStyle(.titleAndIcon)
                         .accessibilityLabel("Import from, \(name)")
                 } else {
