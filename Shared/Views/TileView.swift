@@ -1,5 +1,16 @@
 import SwiftUI
 
+/// Compared without `act`, which the grid makes afresh each time and which SwiftUI can't compare,
+/// so a change to one tile, such as the highlight moving, doesn't redraw every tile in view.
+extension TileView: @MainActor Equatable {
+    static func == (lhs: TileView, rhs: TileView) -> Bool {
+        lhs.item == rhs.item && lhs.bucket == rhs.bucket && lhs.isFocused == rhs.isFocused
+            && lhs.alreadyOnNAS == rhs.alreadyOnNAS && lhs.note == rhs.note && lhs.isPast == rhs.isPast
+            && lhs.route == rhs.route && lhs.offersPhotos == rhs.offersPhotos && lhs.burst == rhs.burst
+            && lhs.isPicking == rhs.isPicking && lhs.stack == rhs.stack
+    }
+}
+
 struct TileView: View {
     let item: MediaItem
     let bucket: Bucket

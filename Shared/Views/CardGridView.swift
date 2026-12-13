@@ -187,6 +187,7 @@ struct CardGridView: View {
                              route: session.tileRoute(of: item), offersPhotos: offersPhotos, act: { session.act($0, on: item.id) },
                              burst: stack == nil ? session.burstBand(of: item.id) : nil, isPicking: isPicking,
                              stack: stack)
+                        .equatable()
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.tiles[item.id] = $0 }
                         .id(item.id)
                         .modifier(HiddenUnderFullScreen(session: session, id: item.id))

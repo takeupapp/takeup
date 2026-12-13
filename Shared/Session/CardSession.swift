@@ -1522,9 +1522,14 @@ final class CardSession {
             if onScreen {
                 close()
             } else {
-                // Let the scroll land so the shot has a tile on screen to shrink into.
+                // Let the scroll land so the shot has a tile on screen to shrink into. It isn't
+                // animated, so that's usually the next frame or two; the photo hangs till then.
+                let shot = focusedID
                 Task {
-                    try? await Task.sleep(for: .milliseconds(60))
+                    for _ in 0..<8 {
+                        try? await Task.sleep(for: .milliseconds(8))
+                        if let tile = shot.flatMap({ layout.tiles[$0] }), layout.isClear(tile, margin: 0) { break }
+                    }
                     close()
                 }
             }

@@ -38,7 +38,9 @@ struct PadContentView: View {
 
     private var showingSetup: Bool { model.showsSetup && !showingSettings }
 
-    var body: some View {
+    /// The window and its keys; split from `body`, whose one long expression the compiler
+    /// otherwise runs out of time to check.
+    private var window: some View {
         ZStack {
             if Device.isPhone { phoneTabs } else { padLayout }
             // Over the whole window, Imports panel or tab bar included, as on the Mac.
@@ -69,6 +71,10 @@ struct PadContentView: View {
         .onKeyPress(keys: CardSession.navigationKeys, phases: .all) { press in
             handle(press)
         }
+    }
+
+    var body: some View {
+        window
         .fileImporter(isPresented: $choosingCard, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url):
