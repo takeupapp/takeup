@@ -30,6 +30,19 @@ nonisolated extension URL {
     var fileExists: Bool { FileManager.default.fileExists(atPath: path(percentEncoded: false)) }
 }
 
+nonisolated extension URL {
+    /// Whether this and `other` are the same card's folder, however each was written.
+    func isSameCard(as other: URL) -> Bool {
+        func key(_ url: URL) -> URL { URL(filePath: url.path(percentEncoded: false), directoryHint: .isDirectory).standardizedFileURL }
+        return key(self) == key(other)
+    }
+
+    func isOnVolume(_ volume: URL) -> Bool {
+        let root = volume.standardizedFileURL.path(percentEncoded: false)
+        return isSameCard(as: volume) || standardizedFileURL.path(percentEncoded: false).hasPrefix(root.hasSuffix("/") ? root : root + "/")
+    }
+}
+
 /// Small JSON files the app keeps in `AppPaths.support`.
 nonisolated enum JSONFile {
     /// Nil if the file is missing or doesn't decode.
