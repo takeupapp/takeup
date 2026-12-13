@@ -57,11 +57,8 @@ struct KeyboardFallback: UIViewControllerRepresentable {
 
         override var keyCommands: [UIKeyCommand]? {
             guard isEnabled else { return nil }
-            let arrows = [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow]
-            let plain = (arrows + [UIKeyCommand.inputEscape, " ", "x", "b", "k"]).map { ($0, UIKeyModifierFlags()) }
-            let modified = (arrows + ["x", "b"]).map { ($0, UIKeyModifierFlags.shift) } + [("a", .command)]
-            return (plain + modified).map { input, modifiers in
-                let command = UIKeyCommand(input: input, modifierFlags: modifiers, action: #selector(pressed))
+            return Self.bindings.map { binding in
+                let command = UIKeyCommand(input: binding.input, modifierFlags: binding.modifiers, action: #selector(pressed))
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             }
@@ -70,18 +67,52 @@ struct KeyboardFallback: UIViewControllerRepresentable {
         /// `onKey` asks the window's content to take the keyboard back. This keeps it until the
         /// content does, which can wait for an animation to end, so keys pressed meanwhile still land.
         @objc private func pressed(_ command: UIKeyCommand) {
-            if let input = command.input { onKey(Self.key(for: input), command.modifierFlags) }
+            if let input = command.input { onKey(KeyboardFallback.key(for: input), command.modifierFlags) }
         }
 
-        private static func key(for input: String) -> KeyEquivalent {
-            switch input {
-            case UIKeyCommand.inputLeftArrow: .leftArrow
-            case UIKeyCommand.inputRightArrow: .rightArrow
-            case UIKeyCommand.inputUpArrow: .upArrow
-            case UIKeyCommand.inputDownArrow: .downArrow
-            case UIKeyCommand.inputEscape: .escape
-            default: KeyEquivalent(Character(input))
-            }
+        private static let bindings = KeyboardFallback.bindings(for: CardSession.navigationKeys)
+    }
+
+    struct KeyBinding: Equatable {
+        let input: String
+        let modifiers: UIKeyModifierFlags
+    }
+
+    /// The window's keys that only mean something with ⌘. The rest are left to the system with
+    /// it, ⌘Z among them.
+    private static let commandKeys: Set<KeyEquivalent> = ["a"]
+
+    /// A key command for each of the window's keys, so the fallback takes whatever the window
+    /// does: with ⇧ as well for the arrows, which extend, and for a letter listed as a capital.
+    static func bindings(for keys: Set<KeyEquivalent>) -> [KeyBinding] {
+        keys.flatMap { key -> [KeyBinding] in
+            let input = input(for: key)
+            if commandKeys.contains(key) { return [KeyBinding(input: input, modifiers: .command)] }
+            if key.character.isUppercase { return [KeyBinding(input: input.lowercased(), modifiers: .shift)] }
+            if CardSession.Direction(key) != nil { return [KeyBinding(input: input, modifiers: []), KeyBinding(input: input, modifiers: .shift)] }
+            return [KeyBinding(input: input, modifiers: [])]
+        }
+    }
+
+    private static func input(for key: KeyEquivalent) -> String {
+        switch key {
+        case .leftArrow: UIKeyCommand.inputLeftArrow
+        case .rightArrow: UIKeyCommand.inputRightArrow
+        case .upArrow: UIKeyCommand.inputUpArrow
+        case .downArrow: UIKeyCommand.inputDownArrow
+        case .escape: UIKeyCommand.inputEscape
+        default: String(key.character)
+        }
+    }
+
+    static func key(for input: String) -> KeyEquivalent {
+        switch input {
+        case UIKeyCommand.inputLeftArrow: .leftArrow
+        case UIKeyCommand.inputRightArrow: .rightArrow
+        case UIKeyCommand.inputUpArrow: .upArrow
+        case UIKeyCommand.inputDownArrow: .downArrow
+        case UIKeyCommand.inputEscape: .escape
+        default: KeyEquivalent(Character(input))
         }
     }
 }

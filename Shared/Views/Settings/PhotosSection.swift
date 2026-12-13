@@ -32,7 +32,7 @@ struct PhotosSection: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(explanation)
                 if refused {
-                    Text(PhotosLibrary.NotAllowed().localizedDescription).foregroundStyle(.red)
+                    ProblemText(PhotosLibrary.NotAllowed().localizedDescription, font: nil)
                 }
             }
         }

@@ -100,7 +100,7 @@ struct DestinationSettings: View {
                         ConnectionChecklist(check: editor.check)
                     }
                     if let refusal = editor.refusal {
-                        Text(refusal).font(.callout).foregroundStyle(.red)
+                        ProblemText(refusal, announces: false)
                     }
                 } header: {
                     Text(isNAS ? "Connection" : "Check")

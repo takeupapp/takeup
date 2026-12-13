@@ -3,6 +3,8 @@ import SwiftUI
 /// The share imports go to, from those the NAS offers.
 struct ShareStep: View {
     @Bindable var flow: OnboardingFlow
+    /// Wide enough for the symbol at any text size.
+    @ScaledMetric private var symbolWidth: CGFloat = 24
 
     var body: some View {
         OnboardingPage(
@@ -19,7 +21,7 @@ struct ShareStep: View {
                         HStack {
                             Image(systemName: "folder.badge.person.crop")
                                 .foregroundStyle(.secondary)
-                                .frame(width: 24)
+                                .frame(width: symbolWidth)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading) {
                                 Text(share.name).foregroundStyle(Color.primary)

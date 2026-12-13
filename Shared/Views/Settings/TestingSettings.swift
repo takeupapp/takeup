@@ -75,7 +75,7 @@ struct TestingSettings: View {
                 Toggle("Hide the folder", isOn: Binding(get: { !destination.testsVisibly }, set: { hides in apply { $0.testsVisibly = !hides } }))
             }
             if let refusal {
-                Text(refusal).font(.callout).foregroundStyle(.red)
+                ProblemText(refusal)
             }
         } header: {
             Text("Where Test Files Go")

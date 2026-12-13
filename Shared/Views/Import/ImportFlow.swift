@@ -46,7 +46,7 @@ private struct ImportFlow: ViewModifier {
                 let folder = destination.importFolder.isEmpty ? destination.phrase : "the “\(destination.importFolder)” folder"
                 Text("\(one ? "It goes" : "They go") into \(folder) like any import, and \(one ? "leaves" : "leave") the Rejected bin once \(one ? "it's" : "they're") \(destination.located).")
             }
-            .alert("Couldn't recover the shots", isPresented: Binding(get: { model.recoveryError != nil }, set: { if !$0 { model.recoveryError = nil } })) {
+            .alert("Couldn't recover the shots", isPresented: Binding(isSet: $model.recoveryError)) {
                 Button("OK") {}
             } message: {
                 Text(model.recoveryError ?? "")

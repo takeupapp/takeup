@@ -390,6 +390,21 @@ struct CardSessionTests {
         #expect(session.changedInTab == 0)
     }
 
+    /// The count is kept from one redraw to the next, so it has to follow every change.
+    @Test func theChangedCountFollowsEachCullAndUndo() async throws {
+        let (session, order) = try await makeSession()
+        session.tab = .selected
+        #expect(session.changedInTab == 0)
+        session.mark([order[0]], rejected: true)
+        #expect(session.changedInTab == 1)
+        session.mark([order[1]], rejected: true)
+        #expect(session.changedInTab == 2)
+        session.undo()
+        #expect(session.changedInTab == 1)
+        session.tab = .rejected
+        #expect(session.changedInTab == 0)
+    }
+
     @Test func nothingIsDoneToAShotTheTabHides() async throws {
         let (session, order) = try await makeSession()
         session.highlightOnly(order[1])

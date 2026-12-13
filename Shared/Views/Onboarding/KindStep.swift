@@ -3,6 +3,8 @@ import SwiftUI
 /// A NAS or a folder. Shown before anything looks on the network, so only a NAS asks for that.
 struct KindStep: View {
     @Bindable var flow: OnboardingFlow
+    /// Wide enough for the symbol at any text size.
+    @ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 28
 
     var body: some View {
         OnboardingPage(
@@ -35,7 +37,7 @@ struct KindStep: View {
                 Image(systemName: symbol)
                     .font(.title3)
                     .foregroundStyle(Color.accentColor)
-                    .frame(width: 28)
+                    .frame(width: symbolWidth)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(Color.primary)

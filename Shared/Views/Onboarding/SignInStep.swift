@@ -22,7 +22,7 @@ struct SignInStep: View {
                 PasswordField(password: $flow.password, hasSaved: false)
                 #endif
                 if let problem = flow.signInProblem {
-                    Text(problem).font(.callout).foregroundStyle(.red)
+                    ProblemText(problem, announces: false)
                 }
             }
         }

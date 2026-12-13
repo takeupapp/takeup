@@ -20,7 +20,7 @@ struct CardWaitingSection: View {
             VStack(alignment: .leading) {
                 Text("Takeup waits in the menu bar from login and opens when you insert a camera card. It also finishes uploads cut short by quitting or shutting down.")
                 if let problem = waiting.problem {
-                    Text(problem).foregroundStyle(.red)
+                    ProblemText(problem, font: nil)
                 }
             }
         }

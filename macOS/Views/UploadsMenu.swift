@@ -111,7 +111,7 @@ extension Importer {
     var headline: String {
         switch activity {
         case .uploading: uploadingTo?.sending ?? "Uploading"
-        case .erasing(let id): "Erasing \(jobs.first { $0.id == id }?.cardName ?? "a card")"
+        case .erasing(let id): "Erasing \(job(id)?.cardName ?? "a card")"
         case .stopped(let problem): problem.title
         case .idle where step == .copying: "Copying a card"
         case .idle where !pendingJobs.isEmpty: nextDestination.sending

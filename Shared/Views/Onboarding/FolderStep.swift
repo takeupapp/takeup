@@ -70,7 +70,7 @@ struct FolderStep: View {
                     }
                 }
                 if let problem {
-                    Text(problem).font(.callout).foregroundStyle(.red)
+                    ProblemText(problem, announces: false)
                     if subfolders == nil {
                         Button("Try Again", systemImage: "arrow.clockwise") { Task { await list() } }
                     }

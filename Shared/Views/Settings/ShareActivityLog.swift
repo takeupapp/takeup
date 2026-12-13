@@ -6,6 +6,8 @@ import AppKit
 /// Controls for sending the activity log when reporting a problem: a share sheet on the iPad,
 /// and Show in Finder and Share… on the Mac. Shown with `note`, so people know what they send.
 struct ShareActivityLogButtons: View {
+    @State private var isEmpty = false
+
     static var note: String {
         (NAS.destination.kind == .smb
             ? "The log contains the names of your files, and your NAS's address and user name."
@@ -19,7 +21,7 @@ struct ShareActivityLogButtons: View {
         Button("Show in Finder") {
             NSWorkspace.shared.activateFileViewerSelecting(log.filesInFinder)
         }
-        .disabled(log.isEmpty)
+        .disabled(isEmpty)
         #endif
         ShareLink(item: log, subject: Text("Takeup activity log"), preview: SharePreview("Takeup Activity Log")) {
             #if os(macOS)
@@ -28,7 +30,8 @@ struct ShareActivityLogButtons: View {
             Label("Share Activity Log", systemImage: "square.and.arrow.up")
             #endif
         }
-        .disabled(log.isEmpty)
+        .disabled(isEmpty)
+        .task { isEmpty = log.isEmpty }
     }
 }
 

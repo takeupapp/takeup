@@ -360,6 +360,10 @@ struct ShotThumbnail: View {
                 }
             }
             .task(id: item.id) {
+                // A view that outlives its shot, as a stack's tile does when the cover changes,
+                // still holds the last one's image.
+                image = Thumbnails.shared.cached(for: item, maxPixelSize: Thumbnails.gridSize)
+                hasNone = false
                 guard image == nil else { return }
                 let loaded = await Thumbnails.shared.image(for: item, maxPixelSize: Thumbnails.gridSize)
                 guard !Task.isCancelled else { return }

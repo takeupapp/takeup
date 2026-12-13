@@ -8,13 +8,15 @@ struct FolderFields: View {
 
     @State private var choosing = false
     @State private var problem: String?
+    /// Wide enough for the symbol at any text size.
+    @ScaledMetric private var symbolWidth: CGFloat = 24
 
     var body: some View {
         if let folder {
             HStack(spacing: 12) {
                 Image(systemName: Destination(kind: .folder, folder: folder).symbol)
                     .foregroundStyle(Color.lake)
-                    .frame(width: 24)
+                    .frame(width: symbolWidth)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(folder.place)
@@ -35,8 +37,7 @@ struct FolderFields: View {
             }
             #endif
         if let problem {
-            Text(problem).font(.callout).foregroundStyle(.red)
-                .onAppear { Announcer.say(problem, .important) }
+            ProblemText(problem)
         }
     }
 

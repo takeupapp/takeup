@@ -49,7 +49,7 @@ private struct SampleShotsNotice: View {
         .padding(.vertical, 8)
         .background(Color.paper)
         .overlay(alignment: .top) { Divider() }
-        .alert("Couldn't start over", isPresented: Binding(get: { host.problem != nil }, set: { if !$0 { host.problem = nil } })) {
+        .alert("Couldn't start over", isPresented: Binding(isSet: Bindable(host).problem)) {
             Button("OK") {}
         } message: {
             Text(host.problem ?? "")

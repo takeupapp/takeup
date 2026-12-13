@@ -257,7 +257,7 @@ struct FullScreenView: View {
                     session.toggleFullScreen()
                     withAnimation(CardSession.closing) { pinch = 1 }
                 } else {
-                    withAnimation(.snappy(duration: 0.3)) { pinch = 1 }
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { pinch = 1 }
                 }
             }
     }
@@ -306,7 +306,7 @@ struct FullScreenView: View {
 
     /// Double-tapping, or Z, zooms in to 2.5× or back out.
     private func toggleZoom(to scale: CGFloat? = nil) {
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
             zoom = scale ?? (zoom > 1 ? 1 : 2.5)
             if zoom == 1 { pan = .zero }
         }
@@ -360,7 +360,7 @@ struct FullScreenView: View {
                 session.toggleFullScreen()
                 withAnimation(CardSession.closing) { pull = .zero }
             } else {
-                withAnimation(.snappy(duration: 0.3)) { pull = .zero }
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { pull = .zero }
             }
         } else if abs(x) > 50 {
             session.moveFocus(x < 0 ? .right : .left)
@@ -640,8 +640,10 @@ private struct FullScreenImage: View {
                         }
                     }
                 }
-                .onAppear {
-                    guard playback == nil else { return }
+                // After a pause, so stepping past clips with an arrow key held doesn't build a
+                // player for each one.
+                .task(id: item.id) {
+                    guard playback == nil, (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
                     let url = CopyAhead.localCopy(of: item.displayFile.url) ?? item.displayFile.url
                     playback = Playback(url: url, duration: item.duration)
                 }
@@ -653,6 +655,10 @@ private struct FullScreenImage: View {
         .task(id: item.id) {
             // The player draws a clip at full size itself.
             let size = item.kind == .video ? Thumbnails.gridSize : Thumbnails.fullSize
+            // A stack's cover can change while its view stays, still holding the last one's image.
+            image = Thumbnails.shared.cached(for: item, maxPixelSize: Thumbnails.fullSize)
+                ?? Thumbnails.shared.cached(for: item, maxPixelSize: Thumbnails.gridSize)
+            hasNone = false
             let full = await Thumbnails.shared.image(for: item, maxPixelSize: size)
             // The load carries on (and is cached) if the user steps on; don't show it here then.
             guard !Task.isCancelled else { return }

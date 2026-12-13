@@ -109,7 +109,7 @@ struct OnboardingPage<Content: View>: View {
                 .accessibilityFocused($isHeadingFocused)
                 .task {
                     // Once the page has slid in, or VoiceOver goes to the Back button.
-                    try? await Task.sleep(for: .milliseconds(600))
+                    guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
                     isHeadingFocused = true
                 }
             Text(message)

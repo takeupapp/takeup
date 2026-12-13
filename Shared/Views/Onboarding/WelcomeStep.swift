@@ -135,12 +135,15 @@ struct WelcomeStep: View {
         }
     }
 
+    /// Wide enough for the symbol at any text size.
+    @ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 28
+
     private func point(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Image(systemName: symbol)
                 .font(.title3)
                 .foregroundStyle(Color.accentColor)
-                .frame(width: 28)
+                .frame(width: symbolWidth)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)

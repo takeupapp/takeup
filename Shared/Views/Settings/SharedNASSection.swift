@@ -16,6 +16,7 @@ struct SharedNASSection: View {
             if let offer = sync.offer {
                 LabeledContent("Changed on \(offer.source)") {
                     Button("Review…") { review = SharedNASReview(offer, sync: sync) }
+                        .disabled(SharedNASAsking.shared.isUp)
                 }
             }
             if !sync.isOn, sync.shared?.nas != nil {

@@ -5,6 +5,8 @@ struct FindServerStep: View {
     @Bindable var flow: OnboardingFlow
     /// Looking has gone on long enough that a NAS that answers would have.
     @State private var hasLookedAWhile = false
+    /// Wide enough for the symbol at any text size.
+    @ScaledMetric private var symbolWidth: CGFloat = 24
 
     var body: some View {
         OnboardingPage(
@@ -39,7 +41,7 @@ struct FindServerStep: View {
                         HStack {
                             Image(systemName: "externaldrive.connected.to.line.below")
                                 .foregroundStyle(.secondary)
-                                .frame(width: 24)
+                                .frame(width: symbolWidth)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading) {
                                 Text(server.name).foregroundStyle(Color.primary)
@@ -68,7 +70,7 @@ struct FindServerStep: View {
         }
         .onAppear { flow.browser.start() }
         .task {
-            try? await Task.sleep(for: .seconds(8))
+            guard (try? await Task.sleep(for: .seconds(8))) != nil else { return }
             hasLookedAWhile = true
         }
     }

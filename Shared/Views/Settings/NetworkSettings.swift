@@ -69,7 +69,7 @@ struct NetworkSettings: View {
                         .multilineTextAlignment(.trailing)
                 }
                 if let refusal {
-                    Text(refusal).font(.callout).foregroundStyle(.red)
+                    ProblemText(refusal)
                 }
             }
         }

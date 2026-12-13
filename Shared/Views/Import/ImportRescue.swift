@@ -125,7 +125,7 @@ extension ImportRescue.Removal {
         let export = "Export copies first if you still need them."
         switch self {
         case .unfinished(let job, let losesRejects):
-            let count = job.entries.count { $0.state == .staged }
+            let count = job.stagedCount
             let files = "\(count) \(count == 1 ? "file hasn't" : "files haven't") reached \((job.destination ?? NAS.destination).phrase)"
             var lines = [job.readsCard != nil
                 ? "\(files). They're still on \(job.cardName), as they were uploaded straight from it, and stay there."
@@ -179,20 +179,20 @@ private struct ImportRescueFlow: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(rescue.redirect?.title ?? "", isPresented: Binding(get: { rescue.redirect != nil }, set: { if !$0 { rescue.redirect = nil } }), presenting: rescue.redirect) { redirect in
+            .alert(rescue.redirect?.title ?? "", isPresented: Binding(isSet: Bindable(rescue).redirect), presenting: rescue.redirect) { redirect in
                 Button("Cancel", role: .cancel) {}
                 Button("Send") { Task { await rescue.confirm(redirect, with: importer) } }
                     .keyboardShortcut(.defaultAction)
             } message: { redirect in
                 Text(redirect.message)
             }
-            .alert(rescue.removal?.title ?? "", isPresented: Binding(get: { rescue.removal != nil }, set: { if !$0 { rescue.removal = nil } }), presenting: rescue.removal) { removal in
+            .alert(rescue.removal?.title ?? "", isPresented: Binding(isSet: Bindable(rescue).removal), presenting: rescue.removal) { removal in
                 Button("Cancel", role: .cancel) {}
                 Button("Remove", role: .destructive) { rescue.confirm(removal, with: importer) }
             } message: { removal in
                 Text(removal.message)
             }
-            .alert(rescue.outcome?.title ?? "", isPresented: Binding(get: { rescue.outcome != nil }, set: { if !$0 { rescue.outcome = nil } }), presenting: rescue.outcome) { _ in
+            .alert(rescue.outcome?.title ?? "", isPresented: Binding(isSet: Bindable(rescue).outcome), presenting: rescue.outcome) { _ in
                 Button("OK") {}
             } message: { outcome in
                 Text(outcome.message)

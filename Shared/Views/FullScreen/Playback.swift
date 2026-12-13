@@ -16,7 +16,8 @@ final class Playback {
     init(url: URL, duration: Double?) {
         self.duration = duration ?? 0
         player = AVPlayer(url: url)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] time in
+        // As often as the slider needs: every tick redraws the controls and their times.
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.update(time) }
         }
         statusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in

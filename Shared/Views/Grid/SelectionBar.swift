@@ -9,6 +9,12 @@ struct SelectionOverlay: View {
 
     /// What the last button did, while it's shown.
     @State private var applied: Applied?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Up from the bottom edge; with Reduce Motion it only fades.
+    private var slide: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+    }
 
     private struct Applied: Equatable {
         let id = UUID()
@@ -22,14 +28,14 @@ struct SelectionOverlay: View {
                     session.undo()
                     self.applied = nil
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(slide)
                 .task(id: applied.id) {
-                    try? await Task.sleep(for: .seconds(4))
+                    guard (try? await Task.sleep(for: .seconds(4))) != nil else { return }
                     if self.applied == applied { withAnimation(.snappy) { self.applied = nil } }
                 }
             } else if isShown {
                 SelectionBar(session: session, picked: picked, done: done)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(slide)
             }
         }
         .animation(.snappy(duration: 0.25), value: isShown)

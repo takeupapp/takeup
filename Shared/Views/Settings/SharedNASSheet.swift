@@ -26,6 +26,8 @@ struct SharedNASSheet: View {
         .frame(width: 460, height: 480)
         #endif
         .interactiveDismissDisabled()
+        .onAppear { SharedNASAsking.shared.isUp = true }
+        .onDisappear { SharedNASAsking.shared.isUp = false }
         // Only once, as a second time would close what's under the sheet.
         .onChange(of: review.isOver) { _, over in
             guard over else { return }
@@ -75,7 +77,7 @@ struct SharedNASSheet: View {
                 }
             }
             if let refusal = review.refusal {
-                Text(refusal).font(.callout).foregroundStyle(.red)
+                ProblemText(refusal, announces: false)
             }
         }
         #if os(macOS)
@@ -100,7 +102,7 @@ struct SharedNASSheet: View {
                 .accessibilityFocused($isHeadingFocused)
                 .task {
                     // Once the sheet is up, or VoiceOver goes to Not Now without hearing what's asked.
-                    try? await Task.sleep(for: .milliseconds(600))
+                    guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
                     isHeadingFocused = true
                 }
             Text(message)
@@ -191,6 +193,16 @@ struct SharedNASSheet: View {
     }
 }
 
+/// Whether a change from another device is being asked about, so that the Mac's main window and
+/// its Settings, which can each bring the sheet up, don't both.
+@Observable
+final class SharedNASAsking {
+    static let shared = SharedNASAsking()
+
+    /// The sheet is up in some window.
+    var isUp = false
+}
+
 extension View {
     /// Brings up changes to the NAS from other devices over the window, and looks for them while it's open.
     func sharedNASPrompt(_ model: AppModel, isBlocked: Bool = false) -> some View {
@@ -206,18 +218,20 @@ private struct SharedNASPrompt: ViewModifier {
     /// Kept while it's up, so a later change doesn't swap what's being read.
     @State private var review: SharedNASReview?
 
+    private var asking: SharedNASAsking { .shared }
     private var prompt: SharedNAS? { isBlocked ? nil : model.sharedNASPrompt }
 
     func body(content: Content) -> some View {
         content
             .sheet(item: $review, onDismiss: bringUp) { SharedNASSheet(review: $0) }
             .onChange(of: prompt?.id, initial: true) { bringUp() }
+            .onChange(of: asking.isUp) { _, isUp in if !isUp { bringUp() } }
             .onChange(of: scenePhase) { _, phase in if phase == .active { model.sync.refresh() } }
             .task { await model.sync.watch() }
     }
 
     private func bringUp() {
-        guard review == nil, let prompt else { return }
+        guard review == nil, !asking.isUp, let prompt else { return }
         review = SharedNASReview(prompt, sync: model.sync)
     }
 }

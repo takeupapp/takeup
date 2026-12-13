@@ -36,7 +36,7 @@ struct CheckStep: View {
             Section {
                 ConnectionChecklist(check: flow.check)
                 if let refusal = flow.refusal {
-                    Text(refusal).font(.callout).foregroundStyle(.red)
+                    ProblemText(refusal, announces: false)
                 }
             } footer: {
                 if flow.check.hasRun, !flow.check.isRunning, !flow.check.passed {
