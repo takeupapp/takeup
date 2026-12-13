@@ -116,7 +116,7 @@ extension Importer {
             let shot = SidecarName.isSidecar(path) && files.contains(named) ? named.deletingPathExtension() : named
             return StagedCopy(file: file, entry: ImportRecord.Entry(
                 shot: shot.path(percentEncoded: false), folder: (path as NSString).deletingLastPathComponent,
-                originalName: file.lastPathComponent, size: Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0), hash: "", state: .staged
+                originalName: file.lastPathComponent, size: file.fileSize ?? 0, hash: "", state: .staged
             ))
         }
         return Dictionary(grouping: copies, by: \.entry.shot).sorted { $0.key < $1.key }.map(\.value)

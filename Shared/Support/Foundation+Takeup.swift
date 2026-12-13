@@ -22,12 +22,25 @@ nonisolated extension URL {
     private func written(within folder: URL) -> String? {
         let base = folder.path(percentEncoded: false)
         let path = path(percentEncoded: false)
-        guard path.hasPrefix(base) else { return nil }
-        let trimmed = String(path.dropFirst(base.count))
-        return trimmed.hasPrefix("/") ? String(trimmed.dropFirst()) : trimmed
+        if path == base { return "" }
+        // Up to a whole folder name: `/Volumes/CARD2` isn't in `/Volumes/CARD`.
+        let root = base.hasSuffix("/") ? base : base + "/"
+        guard path.hasPrefix(root) else { return nil }
+        return String(path.dropFirst(root.count))
     }
 
     var fileExists: Bool { FileManager.default.fileExists(atPath: path(percentEncoded: false)) }
+
+    /// Nil if there's no file there, or it can't be read.
+    var fileSize: Int64? { (try? resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) }
+
+    /// Read from the file system each time: a `URL` keeps the values it has read, so the same one
+    /// would miss a change.
+    func freshValues(forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues {
+        var url = self
+        url.removeAllCachedResourceValues()
+        return try url.resourceValues(forKeys: keys)
+    }
 }
 
 nonisolated extension URL {

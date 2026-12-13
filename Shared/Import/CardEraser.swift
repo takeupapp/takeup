@@ -21,7 +21,7 @@ nonisolated enum CardEraser {
             let rejects = Set(erase.shots.joined().filter { $0.basis == .rejected }.map { erase.card.appending(path: $0.path) })
             let relying = erasable.filter { !rejects.isDisjoint(with: $0) }
             erasable.removeAll { !rejects.isDisjoint(with: $0) }
-            kept += relying.compactMap(\.first).map { KeptShot(shot: ($0.path(within: erase.card) as NSString).deletingPathExtension, reason: .copyMissing) }
+            kept += relying.filter { !$0.isEmpty }.map { KeptShot(shot: CardEraser.shotName(of: $0, on: erase.card), reason: .copyMissing) }
         }
     }
 
@@ -171,7 +171,7 @@ nonisolated enum CardEraser {
 
     /// Nil when the card file at `url` has a confirmed copy; otherwise why not.
     private static func confirm(_ file: CardErase.File, at url: URL, stamp: FileStamp, in erase: CardErase, against copies: Copies, answers: inout Answers) async -> KeepReason? {
-        guard let size = size(of: url) else { return .unreadableOnCard }
+        guard let size = url.fileSize else { return .unreadableOnCard }
         guard size == file.size else { return .changedOnCard }
         switch file.basis {
         case .nowhere:
@@ -215,7 +215,7 @@ nonisolated enum CardEraser {
 
         case .rejected:
             let found = copies.bins
-                .filter { self.size(of: $0.appending(path: file.path)) == file.size && RejectedBin.keep($0) }
+                .filter { $0.appending(path: file.path).fileSize == file.size && RejectedBin.keep($0) }
                 .map { $0.appending(path: file.path) }
             guard !found.isEmpty else { return .copyMissing }
             guard let hash = try? FileTransfer.hash(of: url) else { return .unreadableOnCard }
@@ -226,7 +226,7 @@ nonisolated enum CardEraser {
     /// Whether the import's own copy of `entry`, checked when it was staged, is still here.
     private static func holdsStaged(_ entry: ImportRecord.Entry, in staging: URL, rereading: Bool) -> Bool {
         let url = staging.appending(path: entry.stagedPath)
-        guard size(of: url) == entry.size else { return false }
+        guard url.fileSize == entry.size else { return false }
         return !rereading || (try? FileTransfer.hash(of: url)) == entry.hash
     }
 
@@ -248,13 +248,8 @@ nonisolated enum CardEraser {
             answers.noteSettled(by: asked)
             guard let item, !item.isDirectory else { return .copyMissing }
             return item.size == size ? .copyOnlineOnly : .copyDiffers
-        } catch is FolderStore.OnlineOnly {
-            return .copyOnlineOnly
         } catch {
-            ActivityLog.problem("import", "Couldn't read \(path) to compare it with the card: \(error)")
-            answers.note(error, from: asked)
-            answers.isMissing = isWorthWaitingFor(error)
-            return .copyMissing
+            return reason(for: error, reading: path, at: asked, answers: &answers)
         }
     }
 
@@ -270,14 +265,18 @@ nonisolated enum CardEraser {
             let copy = try await asked.store.hash(of: path)
             answers.noteSettled(by: asked)
             return copy == hash ? nil : .copyDiffers
-        } catch is FolderStore.OnlineOnly {
-            return .copyOnlineOnly
         } catch {
-            ActivityLog.problem("import", "Couldn't read \(path) to compare it with the card: \(error)")
-            answers.note(error, from: asked)
-            answers.isMissing = isWorthWaitingFor(error)
-            return .copyMissing
+            return reason(for: error, reading: path, at: asked, answers: &answers)
         }
+    }
+
+    /// Why a shot stays when the copy of its file at `path` couldn't be read.
+    private static func reason(for error: any Error, reading path: String, at asked: Answers.Asked, answers: inout Answers) -> KeepReason {
+        if error is FolderStore.OnlineOnly { return .copyOnlineOnly }
+        ActivityLog.problem("import", "Couldn't read \(path) to compare it with the card: \(error)")
+        answers.note(error, from: asked)
+        answers.isMissing = isWorthWaitingFor(error)
+        return .copyMissing
     }
 
     private static func copiesStayHere(at asked: Answers.Asked, answers: inout Answers) async -> Bool {
@@ -300,13 +299,14 @@ nonisolated enum CardEraser {
         return a.isEqual(b)
     }
 
-    private static func size(of url: URL) -> Int64? {
-        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
-    }
-
     private static func shotName(of shot: [CardErase.File]) -> String {
         guard let path = shot.first?.path else { return "" }
         return (path as NSString).deletingPathExtension
+    }
+
+    /// The same for a shot's files on `card`.
+    private static func shotName(of shot: [URL], on card: URL) -> String {
+        shot.first.map { ($0.path(within: card) as NSString).deletingPathExtension } ?? ""
     }
 
     struct Deletion: Sendable {
@@ -346,14 +346,14 @@ nonisolated enum CardEraser {
             let paths = Set(shot.map { $0.path(within: card) })
             guard paths.allSatisfy({ onCard[$0]?.isSubset(of: paths) == true }) else {
                 if cardHasGone() { return result }
-                let name = shot.first.map { ($0.path(within: card) as NSString).deletingPathExtension } ?? ""
+                let name = shotName(of: shot, on: card)
                 ActivityLog.problem("import", "Has a file on the card that wasn't confirmed, so it stays: \(name)")
                 result.kept.append(KeptShot(shot: name, reason: .noCopy))
                 continue
             }
             guard shot.allSatisfy(isUnchanged) else {
                 if cardHasGone() { return result }
-                let name = shot.first.map { ($0.path(within: card) as NSString).deletingPathExtension } ?? ""
+                let name = shotName(of: shot, on: card)
                 ActivityLog.problem("import", "Changed on the card since it was confirmed, so it stays: \(name)")
                 result.kept.append(KeptShot(shot: name, reason: .changedOnCard))
                 continue

@@ -31,8 +31,6 @@ struct ImportPlan: Identifiable {
     let rejectedShots: Int
     let rejected: [[CardFile]]
     var rejectedFiles: [CardFile] { Array(rejected.joined()) }
-    /// Every file of the Selected shots, including those skipped as already on the NAS.
-    let selectedFiles: [CardFile]
     /// Files of the shots in Already on NAS.
     let nasFiles: [CardFile]
     /// Every shot on the card, as the files Erase Card would delete. Each file is either copied
@@ -168,7 +166,6 @@ struct ImportPlan: Identifiable {
             rejectsKeptEarlier = 0
         }
         self.rejected = rejected.map(\.files)
-        selectedFiles = selected.flatMap(\.files)
         let onNAS = session.allShots(in: .onNAS)
         nasFiles = onNAS.flatMap(\.files)
         cardShots = (selected + rejected + onNAS).map(\.files)

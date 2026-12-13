@@ -107,6 +107,14 @@ struct CopyAheadTests {
         #expect(file.resolvingSymlinksInPath().path(within: folder) == "DCIM/DSCF0001.RAF")
     }
 
+    @Test(arguments: [URL(filePath: "/Volumes/CARD", directoryHint: .isDirectory), URL(filePath: "/Volumes/CARD", directoryHint: .notDirectory)])
+    func aFileOnACardWhoseNameStartsWithAnothersIsNotInThatOne(card: URL) {
+        #expect(URL(filePath: "/Volumes/CARD/DCIM/DSCF0001.RAF").path(within: card) == "DCIM/DSCF0001.RAF")
+        #expect(URL(filePath: "/Volumes/CARD", directoryHint: .isDirectory).path(within: card) == "")
+        // Its name alone, as for any file that isn't in the folder.
+        #expect(URL(filePath: "/Volumes/CARD2/DCIM/DSCF0001.RAF").path(within: card) == "DSCF0001.RAF")
+    }
+
     /// Import takes thousands in a row on the main actor, so writing the whole manifest for each freezes the app.
     @Test func takingCopiesDoesNotRewriteTheManifestForEach() throws {
         let (card, root, first) = try makeCard()

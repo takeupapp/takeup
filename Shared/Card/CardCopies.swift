@@ -20,14 +20,14 @@ nonisolated struct KeptCopies: Identifiable, Equatable, Sendable {
     /// Nil unless `folder` is marked as kept and holds any.
     init?(in folder: URL) {
         guard let mark = CardCopies.mark(in: folder) else { return nil }
-        let sizes = CardCopies.files(in: folder).compactMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }
+        let sizes = CardCopies.files(in: folder).compactMap(\.fileSize)
         guard !sizes.isEmpty else { return nil }
         id = folder.lastPathComponent
         self.folder = folder
         cardName = mark.card
         date = mark.date
         files = sizes.count
-        bytes = sizes.reduce(0) { $0 + Int64($1) }
+        bytes = sizes.reduce(0, +)
     }
 }
 
@@ -57,16 +57,23 @@ nonisolated final class CardCopies: Sendable {
     let card: URL
     let key: String
     let folder: URL
-    var isEmpty: Bool { entries.withLock(\.isEmpty) }
-    private let entries: Mutex<[String: Entry]>
-    /// Those of `entries` whose file on the card isn't the one that was copied, as cameras can number from
-    /// 1 again. They may be all that's left of the earlier ones, so they stay until replaced.
-    private let outdated = Mutex<Set<String>>([])
-    /// Whether the manifest on disk is behind `entries`.
-    private let hasChanged = Mutex(false)
-    private let lastSaved = Mutex<ContinuousClock.Instant?>(nil)
-    /// An earlier import of the card failed or was cut off, and its copies haven't all been taken since.
-    private let isKeptFromEarlier: Mutex<Bool>
+    var isEmpty: Bool { state.withLock(\.entries.isEmpty) }
+
+    private struct State {
+        var entries: [String: Entry]
+        /// Those of `entries` whose file on the card isn't the one that was copied, as cameras can number from
+        /// 1 again. They may be all that's left of the earlier ones, so they stay until replaced.
+        var outdated: Set<String> = []
+        /// Whether the manifest on disk is behind `entries`.
+        var hasChanged = false
+        var lastSaved: ContinuousClock.Instant?
+        /// An earlier import of the card failed or was cut off, and its copies haven't all been taken since.
+        var isKeptFromEarlier: Bool
+
+        func has(_ path: String, size: Int64) -> Bool { !outdated.contains(path) && entries[path]?.size == size }
+    }
+
+    private let state: Mutex<State>
     /// The manifest lists the whole card. One copied but not listed when Takeup quits is copied again.
     private static let saveInterval: Duration = .seconds(5)
 
@@ -74,13 +81,14 @@ nonisolated final class CardCopies: Sendable {
         self.card = card
         self.key = key
         folder = root.appending(path: Self.folderName(card: card, key: key), directoryHint: .isDirectory)
-        isKeptFromEarlier = Mutex(Self.isKept(folder))
+        let isKept = Self.isKept(folder)
         let manifest = folder.appending(path: Self.manifestName)
         // Set aside, as the next save would replace it.
         if manifest.fileExists, JSONFile.read([String: Entry].self, from: manifest) == nil {
             try? FileManager.default.moveItem(at: manifest, to: folder.appending(path: ".unreadable-\(UUID().uuidString)"))
         }
-        entries = Mutex(Dictionary(uniqueKeysWithValues: Self.listed(in: folder).values.map { ($0.path, $0.entry) }))
+        let entries = Dictionary(uniqueKeysWithValues: Self.listed(in: folder).values.map { ($0.path, $0.entry) })
+        state = Mutex(State(entries: entries, isKeptFromEarlier: isKept))
     }
 
     /// What the manifest in `folder` lists, by where each copy is. One may have been about to be
@@ -89,7 +97,7 @@ nonisolated final class CardCopies: Sendable {
         var listed: [URL: (path: String, entry: Entry)] = [:]
         for (path, entry) in manifest(in: folder) {
             let url = folder.appending(path: path)
-            guard (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) == entry.size else { continue }
+            guard url.fileSize == entry.size else { continue }
             listed[url] = (path, entry)
         }
         return listed
@@ -128,8 +136,7 @@ nonisolated final class CardCopies: Sendable {
     }
 
     static func folderName(card: URL, key: String) -> String {
-        let digest = SHA256.hash(data: Data(key.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
-        return "\(CardScanner.name(of: card)) \(digest)"
+        "\(CardScanner.name(of: card)) \(FileTransfer.hex(SHA256.hash(data: Data(key.utf8)).prefix(6)))"
     }
 
     static func mark(in folder: URL) -> Mark? {
@@ -151,7 +158,7 @@ nonisolated final class CardCopies: Sendable {
     /// Once its import has failed.
     func keepUntilRemoved() {
         if Self.holdsFiles(folder) {
-            isKeptFromEarlier.withLock { $0 = true }
+            state.withLock { $0.isKeptFromEarlier = true }
             try? markKept()
         } else {
             try? FileManager.default.removeItem(at: folder)
@@ -169,23 +176,20 @@ nonisolated final class CardCopies: Sendable {
     /// Looks for files on the card that aren't those that were copied, which `has(_:)` and `available()`
     /// then leave out.
     func compareWithCard() {
-        let found = entries.withLock { $0 }.filter { path, entry in
-            var file = card.appending(path: path)
-            file.removeAllCachedResourceValues()
-            let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let found = state.withLock(\.entries).filter { path, entry in
+            let values = try? card.appending(path: path).freshValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
             return values?.fileSize.map(Int64.init) != entry.size || values?.contentModificationDate != entry.modified
         }
-        outdated.withLock { $0 = Set(found.keys) }
+        state.withLock { $0.outdated = Set(found.keys) }
     }
 
     func has(_ file: CardFile) -> Bool {
         let path = relativePath(of: file)
-        return !outdated.withLock { $0.contains(path) } && entries.withLock { $0[path]?.size == file.size }
+        return state.withLock { $0.has(path, size: file.size) }
     }
 
     func available() -> [URL: URL] {
-        let outdated = outdated.withLock { $0 }
-        let paths = entries.withLock { $0.keys.filter { !outdated.contains($0) } }
+        let paths = state.withLock { state in state.entries.keys.filter { !state.outdated.contains($0) } }
         return Dictionary(uniqueKeysWithValues: paths.map { (card.appending(path: $0), folder.appending(path: $0)) })
     }
 
@@ -194,8 +198,10 @@ nonisolated final class CardCopies: Sendable {
     @discardableResult
     func renew(_ file: CardFile) -> Bool {
         let path = relativePath(of: file)
-        entries.withLock { $0[path]?.used = .now }
-        return has(file)
+        return state.withLock { state in
+            state.entries[path]?.used = .now
+            return state.has(path, size: file.size)
+        }
     }
 
     /// Lists `copy`, a verified copy of `file` elsewhere on this volume, and links to it from here: it's
@@ -208,7 +214,7 @@ nonisolated final class CardCopies: Sendable {
               let stamp = FileStamp(of: copy)
         else { throw CocoaError(.fileNoSuchFile) }
         let place = folder.appending(path: path)
-        let listed = entries.withLock { $0[path] }
+        let listed = state.withLock { $0.entries[path] }
         if FileStamp(of: place) == stamp, let listed, listed.hash == hash, listed.modified == modified {
             renew(file)
             return
@@ -227,7 +233,7 @@ nonisolated final class CardCopies: Sendable {
                 }
             }
             try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if place.fileExists, listed?.hash != hash, isKeptFromEarlier.withLock({ $0 }) { try setAside(place, at: path) }
+            if place.fileExists, listed?.hash != hash, state.withLock(\.isKeptFromEarlier) { try setAside(place, at: path) }
             let link = folder.appending(path: ".\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: link) }
             try FileManager.default.linkItem(at: copy, to: link)
@@ -235,8 +241,11 @@ nonisolated final class CardCopies: Sendable {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
         }
-        change { $0[path] = Entry(size: stamp.size, modified: modified, hash: hash, used: .now) }
-        outdated.withLock { _ = $0.remove(path) }
+        state.withLock { state in
+            state.entries[path] = Entry(size: stamp.size, modified: modified, hash: hash, used: .now)
+            state.hasChanged = true
+            state.outdated.remove(path)
+        }
     }
 
     /// It may be the only copy of an earlier file, as cameras can number from 1 again.
@@ -249,13 +258,15 @@ nonisolated final class CardCopies: Sendable {
     /// Whether `copy` can be removed: the file it names is listed here under its own name.
     func holds(_ copy: URL, as file: CardFile) -> Bool {
         let path = relativePath(of: file)
-        guard entries.withLock({ $0[path] }) != nil, let stamp = FileStamp(of: copy) else { return false }
+        guard state.withLock({ $0.entries[path] }) != nil, let stamp = FileStamp(of: copy) else { return false }
         return FileStamp(of: folder.appending(path: path)) == stamp
     }
 
     private func change(_ body: (inout [String: Entry]) -> Void) {
-        entries.withLock { body(&$0) }
-        hasChanged.withLock { $0 = true }
+        state.withLock { state in
+            body(&state.entries)
+            state.hasChanged = true
+        }
     }
 
     /// Links to the copy from `destination` if the card's file still has the size and modification date
@@ -264,7 +275,7 @@ nonisolated final class CardCopies: Sendable {
     func take(_ file: CardFile, to destination: URL) -> String? {
         guard file.url.path(percentEncoded: false).hasPrefix(card.path(percentEncoded: false)) else { return nil }
         let path = relativePath(of: file)
-        guard let entry = entries.withLock({ $0[path] }), entry.size == file.size else { return nil }
+        guard let entry = state.withLock({ $0.entries[path] }), entry.size == file.size else { return nil }
         guard (try? Self.modificationDate(of: file.url)) == entry.modified else { return nil }
         do {
             try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -292,9 +303,9 @@ nonisolated final class CardCopies: Sendable {
             // What has gone isn't counted even if this fails.
             try? save()
             // The rest was only copied ahead.
-            if !isKeptFromEarlier.withLock({ $0 }) { try? FileManager.default.removeItem(at: folder.appending(path: Self.markName)) }
+            if !state.withLock(\.isKeptFromEarlier) { try? FileManager.default.removeItem(at: folder.appending(path: Self.markName)) }
         }
-        return entries.withLock(\.count)
+        return state.withLock(\.entries.count)
     }
 
     /// Whether there's any copy in `folder`, listed or not, or it can't all be seen. Hidden files are
@@ -311,34 +322,33 @@ nonisolated final class CardCopies: Sendable {
         return !isWhole
     }
 
-    /// Read fresh each time: a `URL` keeps the values it has read, so the same one would miss a change.
     static func modificationDate(of url: URL) throws -> Date? {
-        var url = url
-        url.removeAllCachedResourceValues()
-        return try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        try url.freshValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
 
     /// Even if nothing has changed, as which were used may have.
     func save() throws {
-        lastSaved.withLock { $0 = .now }
-        hasChanged.withLock { $0 = false }
-        let snapshot = entries.withLock { $0 }
+        let snapshot = state.withLock { state in
+            state.lastSaved = .now
+            state.hasChanged = false
+            return state.entries
+        }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try JSONFile.write(snapshot, to: folder.appending(path: Self.manifestName))
         } catch {
-            hasChanged.withLock { $0 = true }
+            state.withLock { $0.hasChanged = true }
             throw error
         }
     }
 
     func saveIfChanged() throws {
-        if hasChanged.withLock(\.self) { try save() }
+        if state.withLock(\.hasChanged) { try save() }
     }
 
     /// Now and then while copying; call `save()` after the last.
     func saveIfDue() {
-        let isDue = lastSaved.withLock { last in last.map { $0.duration(to: .now) >= Self.saveInterval } ?? true }
+        let isDue = state.withLock { $0.lastSaved.map { $0.duration(to: .now) >= Self.saveInterval } ?? true }
         if isDue { try? save() }
     }
 

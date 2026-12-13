@@ -185,13 +185,7 @@ extension Importer {
                 if isSetAside { setAside += 1 }
             }
             if let first = unread.first, staged.isEmpty, setAsideFiles.isEmpty, !isAnySafeAlready { throw first }
-            if !unread.files.isEmpty {
-                record.unread = unread.files.map { $0.url.path(within: card) }
-                let missed = Set(plan.transfers.filter { unread.files.contains($0.file) }.map(\.shot))
-                // An edit or a clip's extras alone aren't the shot.
-                let whole = record.entries.filter { !CardScanner.isSideFile(($0.originalName as NSString).pathExtension.lowercased()) }
-                record.shots -= missed.subtracting(whole.map(\.shot)).count
-            }
+            record.noteUnread(unread.files, of: plan, on: card)
             record.rejectedShots = setAside
             if setAside == 0 { record.rejectFolder = nil }
             record.requestPhotos(of: plan)
@@ -236,12 +230,7 @@ extension Importer {
             ))
         }
         if let first = unread.first, record.entries.isEmpty { throw first }
-        if !unread.files.isEmpty {
-            record.unread = unread.files.map { $0.url.path(within: card) }
-            let missed = Set(plan.transfers.filter { unread.files.contains($0.file) }.map(\.shot))
-            let whole = record.entries.filter { !CardScanner.isSideFile(($0.originalName as NSString).pathExtension.lowercased()) }
-            record.shots -= missed.subtracting(whole.map(\.shot)).count
-        }
+        record.noteUnread(unread.files, of: plan, on: card)
         record.requestPhotos(of: plan)
         try record.save()
         try await record.settle()
@@ -395,5 +384,17 @@ extension Importer {
     @concurrent
     static func copyFile(_ source: URL, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws -> String {
         try FileTransfer.copyVerified(source, to: destination, keepsDate: true, progress: progress)
+    }
+}
+
+private extension ImportRecord {
+    /// Lists the card's `files` that couldn't be read, and counts only the shots it has more of than
+    /// an edit or a clip's extras.
+    mutating func noteUnread(_ files: Set<CardFile>, of plan: ImportPlan, on card: URL) {
+        guard !files.isEmpty else { return }
+        unread = files.map { $0.url.path(within: card) }
+        let missed = Set(plan.transfers.filter { files.contains($0.file) }.map(\.shot))
+        let whole = entries.filter { !$0.isSideFile }
+        shots -= missed.subtracting(whole.map(\.shot)).count
     }
 }

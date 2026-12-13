@@ -14,7 +14,7 @@ extension Importer {
         jobs = saved.records.reversed()
         unreadableImports = saved.unreadable
         for job in pendingJobs {
-            Self.note("Unfinished import from \(job.cardName) (\(job.id)) found at launch: \(job.entries.filter { $0.state == .staged }.count) files to upload")
+            Self.note("Unfinished import from \(job.cardName) (\(job.id)) found at launch: \(job.stagedCount) files to upload")
         }
         recordDestinations()
         removeAbandonedStaging(known: saved.known)
@@ -132,8 +132,8 @@ extension Importer {
     /// Gives up on an unfinished import, deleting the copies of it on this device. What has arrived stays
     /// where it is, and its card is left as it is.
     func remove(_ id: ImportRecord.ID) {
-        guard let job = jobs.first(where: { $0.id == id }), canRemove(job) else { return }
-        Self.note("Removed the unfinished import from \(job.cardName) (\(id)), with the copies here of \(job.entries.filter { $0.state == .staged }.count) files that hadn't been sent")
+        guard let job = self.job(id), canRemove(job) else { return }
+        Self.note("Removed the unfinished import from \(job.cardName) (\(id)), with the copies here of \(job.stagedCount) files that hadn't been sent")
         job.discard()
         jobs.removeAll { $0.id == id }
         unsaved.remove(id)
@@ -172,7 +172,7 @@ extension Importer {
             for id in pending.map(\.id) {
                 if isRetired { return }
                 // Read afresh, as it may have been sent elsewhere while another was uploading.
-                guard let job = jobs.first(where: { $0.id == id }), job.hasStaged || job.waitsForPhotos else { continue }
+                guard let job = self.job(id), job.hasStaged || job.waitsForPhotos else { continue }
                 if let held = held[job.id], held.until > .now {
                     problems.append(held.problem)
                     continue
@@ -183,7 +183,7 @@ extension Importer {
                     if job.hasStaged {
                         try await target.store.connectInBackground()
                         guard isHeaded(id, to: job.destination) else { continue }
-                        Self.note("Uploading \(job.entries.filter { $0.state == .staged }.count) files from \(job.cardName) (\(job.id)) to \(target.key)")
+                        Self.note("Uploading \(job.stagedCount) files from \(job.cardName) (\(job.id)) to \(target.key)")
                         set(.uploading(job.id))
                         if target.store is PhotosStore {
                             try await addToLibrary(job.id, at: target)
@@ -254,7 +254,7 @@ extension Importer {
 
     /// Stops when the import is sent elsewhere, once the file in hand has finished or failed.
     private func send(_ id: ImportRecord.ID, to target: NAS.Target) async throws {
-        guard let job = jobs.first(where: { $0.id == id }) else { return }
+        guard let job = self.job(id) else { return }
         if !job.isCardPresent { throw CardNeeded(cardName: job.cardName) }
         var isHeadedHere: Bool { isHeaded(id, to: job.destination) }
         let shots = Dictionary(grouping: job.entries.indices) { job.entries[$0].shot }
@@ -277,7 +277,7 @@ extension Importer {
             Self.problem("Going on without \(job.entries[index].originalName), which couldn't be uploaded: \(error)")
         }
         for (_, indices) in ordered.filter({ last.isDisjoint(with: $0.value) }) + ordered.filter({ !last.isDisjoint(with: $0.value) }) {
-            guard isHeadedHere, let current = jobs.first(where: { $0.id == id }) else { return }
+            guard isHeadedHere, let current = self.job(id) else { return }
             // What went elsewhere has no say in the names here. Sidecars go last, by their shot's name.
             let here = indices.filter { current.entries[$0].sentTo == nil }
             let indices = here.filter { !current.entries[$0].isSidecar } + here.filter { current.entries[$0].isSidecar }
@@ -298,7 +298,7 @@ extension Importer {
                 guard isHeadedHere else { return }
                 let entry = current.entries[index]
                 var plannedName = plannedName
-                if entry.isSidecar, let latest = jobs.first(where: { $0.id == id })?.entries {
+                if entry.isSidecar, let latest = self.job(id)?.entries {
                     let shot = indices.map { latest[$0] }.filter { !$0.isSidecar }
                     // Held until its shot is there, as the name that gets may yet change.
                     if shot.contains(where: { $0.state == .staged }) { continue }
@@ -330,13 +330,8 @@ extension Importer {
                 do {
                     try update(id) { record in
                         record.entries[index].nasName = name
-                        record.entries[index].state = .uploaded
                         record.entries[index].checkedWhole = true
-                        if record.destination != job.destination {
-                            // The rest was sent elsewhere meanwhile.
-                            record.entries[index].folder = entry.folder
-                            record.entries[index].sentTo = record.earlierDestinations?.lastIndex { $0 == job.destination }
-                        }
+                        record.markUploaded(index, at: job.destination, in: entry.folder)
                     }
                 } catch {
                     // The file arrived, so this says nothing of the destination. It's saved again later,
@@ -366,12 +361,12 @@ extension Importer {
     /// can't read the library back. A shot that fails is tried again later; the rest go on. Stops when
     /// the import is sent elsewhere, once the shot in hand is added or has failed.
     private func addToLibrary(_ id: ImportRecord.ID, at target: NAS.Target) async throws {
-        guard let job = jobs.first(where: { $0.id == id }) else { return }
+        guard let job = self.job(id) else { return }
         if !job.isCardPresent { throw CardNeeded(cardName: job.cardName) }
         let shots = Dictionary(grouping: job.entries.indices) { job.entries[$0].shot }
         var failed: [(names: [String], error: any Error)] = []
         for (shot, indices) in shots.sorted(by: { $0.key < $1.key }) {
-            guard isHeaded(id, to: job.destination), let current = jobs.first(where: { $0.id == id }) else { return }
+            guard isHeaded(id, to: job.destination), let current = self.job(id) else { return }
             let staged = indices.filter { current.entries[$0].state == .staged && current.entries[$0].sentTo == nil }
             guard !staged.isEmpty else { continue }
             let name = (shot as NSString).lastPathComponent
@@ -398,14 +393,7 @@ extension Importer {
             Self.note("Added to Photos: \(name) (\(files.map(\.name).joined(separator: " + ")))")
             do {
                 try update(id) { record in
-                    for index in staged {
-                        record.entries[index].state = .uploaded
-                        if record.destination != job.destination {
-                            // The rest was sent elsewhere meanwhile.
-                            record.entries[index].folder = current.entries[index].folder
-                            record.entries[index].sentTo = record.earlierDestinations?.lastIndex { $0 == job.destination }
-                        }
-                    }
+                    for index in staged { record.markUploaded(index, at: job.destination, in: current.entries[index].folder) }
                     var photos = record.photos ?? PhotosRequest(waiting: [], includesRaw: true)
                     photos.settle(shot, added: added)
                     record.photos = photos
@@ -426,9 +414,9 @@ extension Importer {
     /// the copies here or the card. One that can't be added is given up on, so the import can finish:
     /// it's on the destination either way.
     private func addShotsToPhotos(of id: ImportRecord.ID) async {
-        guard let job = jobs.first(where: { $0.id == id }), let request = job.photos, job.isCardPresent else { return }
+        guard let job = self.job(id), let request = job.photos, job.isCardPresent else { return }
         for shot in request.waiting {
-            guard let current = jobs.first(where: { $0.id == id }), let files = current.photosFiles(of: shot) else { continue }
+            guard let current = self.job(id), let files = current.photosFiles(of: shot) else { continue }
             let name = (shot as NSString).lastPathComponent
             guard let asset = PhotosAsset(files: files, includesRaw: request.includesRaw) else {
                 Self.problem("Not added to Photos, as nothing imported of it is a photo or video: \(name)")

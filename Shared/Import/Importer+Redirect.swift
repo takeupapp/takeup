@@ -22,7 +22,7 @@ extension Importer {
     /// as it is.
     func redirect(_ id: ImportRecord.ID, to new: Destination) async throws {
         if let place = new.folder, new.kind == .folder, let refusal = await Self.refusal(for: place, cards: cards) { throw refusal }
-        guard place == SampleShots.place, let index = jobs.firstIndex(where: { $0.id == id }),
+        guard place == SampleShots.place, let index = jobIndex(id),
               alternative(for: jobs[index]) == new, target(nil).destination == new, let old = jobs[index].destination
         else { throw CannotRedirect() }
         var record = jobs[index]
@@ -32,7 +32,7 @@ extension Importer {
         jobs[index] = record
         unsaved.remove(id)
         troubled[id] = nil
-        Self.note("Import from \(record.cardName) (\(id)): \(record.entries.filter { $0.state == .staged }.count) files now go to \(target(new).key) instead of \(target(old).key), where \(record.entries.filter { $0.sentTo != nil }.count) have gone\(record.notErased == .sentElsewhere ? "; its card won't be erased" : "")")
+        Self.note("Import from \(record.cardName) (\(id)): \(record.stagedCount) files now go to \(target(new).key) instead of \(target(old).key), where \(record.entries.filter { $0.sentTo != nil }.count) have gone\(record.notErased == .sentElsewhere ? "; its card won't be erased" : "")")
         retryAll()
     }
 

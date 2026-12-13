@@ -24,7 +24,7 @@ extension Importer {
         saveUnsaved()
         couldNotSaveChoice = !unsaved.isEmpty
         guard unsaved.isEmpty else {
-            step = .failed("Takeup couldn't save your choice for \(cardName), so it won't be erased.\(untouched) Check that this \(Device.name) has free space.")
+            step = .failed(choiceNotSaved)
             return
         }
         switch action {
@@ -47,7 +47,7 @@ extension Importer {
                 try update(id) { $0.pendingErase = erase }
             } catch {
                 // It's held in memory even so, where it would still be acted on.
-                if let index = jobs.firstIndex(where: { $0.id == id }) { jobs[index].pendingErase = nil }
+                if let index = jobIndex(id) { jobs[index].pendingErase = nil }
                 couldNotSaveChoice = true
                 Self.problem("Couldn't save the choice to erase \(cardName) once it's uploaded, so it was left as it is: \(error)")
                 step = .failed("\(cardName) won't be erased, as Takeup couldn't save that choice: \(error.localizedDescription).\(untouched)")
@@ -87,7 +87,7 @@ extension Importer {
                 deletion = try await delete(&verdict, of: erase, for: job, copies, gone: choice.gone)
             } catch {
                 Self.problem("Couldn't save that \(cardName) was about to be erased, so nothing was deleted from it: \(error)")
-                step = .failed("Takeup couldn't save your choice for \(cardName), so it won't be erased.\(untouched) Check that this \(Device.name) has free space.")
+                step = .failed(choiceNotSaved)
                 return
             }
             if deletion.interrupted {
@@ -112,14 +112,14 @@ extension Importer {
         // From here on, no import whose rejects this may rely on can be removed.
         deleting[job.id] = (erase.card, gone)
         defer { deleting[job.id] = nil }
-        let startedBefore = jobs.first { $0.id == job.id }?.eraseStarted
+        let startedBefore = self.job(job.id)?.eraseStarted
         if !verdict.erasable.isEmpty {
             do {
                 try update(job.id) { $0.eraseStarted = true }
                 try await job.settle()
                 if erase.mode == .afterUpload, eraseSetting() == .never { throw CancellationError() }
             } catch {
-                if let index = jobs.firstIndex(where: { $0.id == job.id }) {
+                if let index = jobIndex(job.id) {
                     jobs[index].eraseStarted = startedBefore
                     unsaved.insert(job.id)
                 }
@@ -132,6 +132,10 @@ extension Importer {
         let deletion = await deleteFiles(verdict, erase.card, erase.volume, gone)
         if deletion.deleted == 0 { try? update(job.id) { $0.eraseStarted = startedBefore } }
         return deletion
+    }
+
+    private var choiceNotSaved: String {
+        "Takeup couldn't save your choice for \(cardName), so it won't be erased.\(untouched) Check that this \(Device.name) has free space."
     }
 
     /// Nothing is said of a card an earlier try may have erased part of.
@@ -335,7 +339,7 @@ extension Importer {
 
     /// Leaves `job`'s card as it is after all. Nothing has been deleted from it yet.
     func stopErasing(_ job: ImportRecord) {
-        guard let job = jobs.first(where: { $0.id == job.id }), job.erasesWhenUploaded, deleting[job.id] == nil else { return }
+        guard let job = self.job(job.id), job.erasesWhenUploaded, deleting[job.id] == nil else { return }
         skipErasing(job, because: .cancelled)
     }
 
@@ -427,7 +431,9 @@ extension Importer {
         }
         // `nasCopies` were found at the destination in use.
         choice = CardChoice(card: card, volume: volume, shots: shots, filesToConfirm: needing, destination: current, basis: basis, offeredAgain: true)
-        eraseMode = mode
+        readsCard = job.readsCard != nil
+        // Nothing is ever only on this device, so nothing can be erased before it's uploaded.
+        eraseMode = readsCard && mode == .now ? .afterUpload : mode
         cardName = name
         shotsOnCard = shots.count
         importedShots = job.shots
@@ -617,7 +623,7 @@ extension Importer {
         } else if !report.failed.isEmpty {
             tell("\(job.cardName) was only partly erased", "\(report.failed.count) \(report.failed.count == 1 ? "file" : "files") couldn't be deleted from it.", spoken: removable)
         } else {
-            let outcome = Self.outcome(of: report, on: job.cardName, startedBefore: jobs.first { $0.id == job.id }?.eraseStarted == true)
+            let outcome = Self.outcome(of: report, on: job.cardName, startedBefore: self.job(job.id)?.eraseStarted == true)
             tell(outcome.title, isEjected ? "\(outcome.detail) It's ejected." : outcome.detail, onlyWhenAway: report.kept.isEmpty, spoken: removable)
         }
     }

@@ -97,6 +97,28 @@ struct CardReadingTests {
         #expect(left == [3])
     }
 
+    /// Erase Now needs a copy here, which an import read from its card never has.
+    @Test func aCardReadFromIsOnlyOfferedErasingOnceUploadedWhenAskedAgain() async throws {
+        let first = importer()
+        first.start(await plan(free: 3_000_000_000), eraseMode: .never)
+        try await until("the card is read") { first.step == .choosing }
+
+        let again = Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: { .now }) { _, _ in }
+        again.startWorking()
+        try #require(again.jobs.first?.readsCard != nil)
+        let session = CardSession(library: NASIndex(), rejects: rejects)
+        await session.open(card)
+        again.offerCardChoice(for: card, shots: session.items.map(\.files), nasCopies: [:])
+        try #require(again.step == .choosing)
+        #expect(again.readsCard)
+        #expect(again.eraseMode == .afterUpload)
+        again.finish(.eraseWhenUploaded)
+        #expect(again.step == .idle)
+        #expect(again.waitsToErase)
+        #expect(left == [1, 2, 3])
+        await again.retire()
+    }
+
     @Test func leavingTheCardInDoesNotEjectItAndUploadingWaitsWhileItIsOut() async throws {
         try connectNAS()
         let importer = importer()

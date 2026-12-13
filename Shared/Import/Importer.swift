@@ -112,7 +112,7 @@ final class Importer {
     /// Where the import uploading now is headed.
     var uploadingTo: Destination? {
         guard case .uploading(let id) = activity else { return nil }
-        return target(jobs.first { $0.id == id }?.destination).destination
+        return target(job(id)?.destination).destination
     }
     /// The destination in use, which imports headed elsewhere can be sent to instead.
     private(set) var destinationInUse: Destination
@@ -351,7 +351,10 @@ final class Importer {
     }
 
     /// The import that has just been copied, while its card is still being decided on.
-    var currentJob: ImportRecord? { jobs.first { $0.id == currentJobID } }
+    var currentJob: ImportRecord? { currentJobID.flatMap(job) }
+
+    func job(_ id: ImportRecord.ID) -> ImportRecord? { jobs.first { $0.id == id } }
+    func jobIndex(_ id: ImportRecord.ID) -> Int? { jobs.firstIndex { $0.id == id } }
 
     /// Copies being made of staged files, into a folder the user picked.
     struct Export: Equatable {
@@ -491,11 +494,11 @@ final class Importer {
     }
 
     func isHeaded(_ id: ImportRecord.ID, to destination: Destination?) -> Bool {
-        jobs.first { $0.id == id }?.destination == destination
+        job(id)?.destination == destination
     }
 
     func update(_ id: ImportRecord.ID, _ change: (inout ImportRecord) -> Void) throws {
-        guard place == SampleShots.place, let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        guard place == SampleShots.place, let index = jobIndex(id) else { return }
         change(&jobs[index])
         unsaved.insert(id)
         try jobs[index].save()

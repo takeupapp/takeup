@@ -9,7 +9,7 @@ nonisolated enum RejectedBin {
 
     /// A new import's folder, e.g. `2026-11-19 14.05 TESTCARD`.
     static func newFolderName(card: URL) -> String {
-        let stamp = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits)", timeZone: .current, calendar: .current))
+        let stamp = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits)", timeZone: .current, calendar: .filing))
         let name = CardScanner.name(of: card)
         // Another import in the same minute has its own, as each is emptied in its own time.
         var folder = "\(stamp) \(name)"
@@ -56,9 +56,7 @@ nonisolated enum RejectedBin {
 
     /// When the bin empties `folder`.
     static func expiry(of folder: URL) -> Date? {
-        var folder = folder
-        folder.removeAllCachedResourceValues()
-        guard let created = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate else { return nil }
+        guard let created = try? folder.freshValues(forKeys: [.creationDateKey]).creationDate else { return nil }
         let reliedOn = try? folder.appending(path: reliedOnName).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         return Calendar.current.date(byAdding: .day, value: keepDays, to: max(created, reliedOn ?? created))
     }
@@ -86,7 +84,7 @@ nonisolated enum RejectedBin {
     static func holdsCopy(of file: CardFile, from card: URL, in bins: [URL]) -> Bool {
         let path = file.url.path(within: card)
         return bins.contains { bin in
-            (try? bin.appending(path: path).resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) == file.size
+            bin.appending(path: path).fileSize == file.size
         }
     }
 

@@ -67,9 +67,7 @@ nonisolated struct CardErase: Codable, Sendable {
 
     /// Identifies the volume `card` is on, or is a folder of. Some cards have none on the iPad.
     static func volumeID(of card: URL) -> String? {
-        var card = card
-        card.removeAllCachedResourceValues()
-        return try? card.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+        try? card.freshValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
     }
 
     var fileCount: Int { shots.reduce(0) { $0 + $1.count } }
