@@ -118,6 +118,7 @@ extension CardSession {
             closeBurstView()
         } else if fullScreenPresented, !fullScreenIsClosing {
             fullScreenIsClosing = true
+            fullScreenPhase = .closing
             lookAhead?.cancel()
             let last = focusedID
             keepToWhatIsShown()
@@ -140,6 +141,7 @@ extension CardSession {
                     try? await Task.sleep(for: Self.closingTime)
                     if fullScreenIsClosing, !fullScreenPresented {
                         withAnimation(.easeOut(duration: 0.2)) { fullScreenID = nil }
+                        fullScreenPhase = .closed
                     }
                 }
             }
@@ -166,11 +168,14 @@ extension CardSession {
         focusedID = start
         fullScreenID = start
         fullScreenIsClosing = false
+        fullScreenPhase = .opening
         prefetchNeighbors()
         Task {
             try? await Task.sleep(for: .milliseconds(16))
             guard fullScreenID != nil else { return }
             withAnimation(.snappy(duration: 0.32)) { fullScreenPresented = true }
+            try? await Task.sleep(for: .milliseconds(400))
+            if fullScreenPhase == .opening, fullScreenPresented { fullScreenPhase = .open }
         }
     }
 
@@ -180,6 +185,7 @@ extension CardSession {
         lookAhead?.cancel()
         fullScreenID = nil
         fullScreenPresented = false
+        fullScreenPhase = .closed
         fullScreenClosesInPlace = false
         openBurst = nil
         burstReturn = nil

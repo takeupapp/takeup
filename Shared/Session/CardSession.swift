@@ -167,6 +167,10 @@ final class CardSession {
     var viewedID: MediaItem.ID? { fullScreenIsClosing ? nil : fullScreenID }
     /// False while the full-screen image is growing out of, or shrinking back into, its tile.
     var fullScreenPresented = false
+    /// Where full screen is between the grid and a shot at full size. `open` only once the photo
+    /// has landed, which is when a clip's player and controls can come in without slowing its way there.
+    enum FullScreenPhase { case closed, opening, open, closing }
+    var fullScreenPhase = FullScreenPhase.closed
     /// How the full-screen image shrinks back into its tile: without a bounce, which would carry
     /// it past the tile it's settling into. The tile shows again once the spring has all but
     /// settled, a little after its nominal duration.
