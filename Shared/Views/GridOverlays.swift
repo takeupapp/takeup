@@ -7,34 +7,87 @@ struct PastImportBanner: View {
     let destination: Destination
     let close: () -> Void
 
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.title2)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Past import from \(past.cardName), \(past.started.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Text("View only. Shots can't be rejected or kept, but rejects can be uploaded to \(destination.phrase).")
-                    .font(.detail)
-                    .opacity(0.85)
-            }
-            Spacer()
-            if let days = past.daysLeft {
-                Text(days == 0 ? "Rejects deleted today" : "Rejects kept \(days) more \(days == 1 ? "day" : "days")")
-                    .font(.callout.weight(days <= 7 ? .semibold : .medium))
-            }
-            Button("Done", action: close)
-                .buttonStyle(.bordered)
-                .keyboardShortcut(.cancelAction)
-                .help("Back to the card in the reader (Esc)")
+        Group {
+            #if os(iOS)
+            if sizeClass == .compact { stacked } else { inLine }
+            #else
+            inLine
+            #endif
         }
         .foregroundStyle(.marigoldBadgeText)
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
         .background(.marigoldBadge)
         .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var inLine: some View {
+        HStack(spacing: 12) {
+            icon
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Past import from \(past.cardName), \(when)")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                detail
+            }
+            Spacer()
+            daysLeft
+            doneButton
+        }
+    }
+
+    /// For a phone's width, where one line left each part a sliver to wrap in.
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                icon
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Past Import")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("\(past.cardName) · \(past.started.formatted(.dateTime.month().day().hour().minute()))")
+                        .font(.subheadline)
+                }
+                Spacer(minLength: 0)
+                doneButton
+            }
+            detail
+            daysLeft
+        }
+    }
+
+    private var when: String { past.started.formatted(date: .abbreviated, time: .shortened) }
+
+    private var icon: some View {
+        Image(systemName: "clock.arrow.circlepath")
+            .font(.title2)
+            .accessibilityHidden(true)
+    }
+
+    private var detail: some View {
+        Text("View only. Shots can't be rejected or kept, but rejects can be uploaded to \(destination.phrase).")
+            .font(.detail)
+            .opacity(0.85)
+    }
+
+    @ViewBuilder
+    private var daysLeft: some View {
+        if let days = past.daysLeft {
+            Text(days == 0 ? "Rejects deleted today" : "Rejects kept \(days) more \(days == 1 ? "day" : "days")")
+                .font(.callout.weight(days <= 7 ? .semibold : .medium))
+        }
+    }
+
+    private var doneButton: some View {
+        Button("Done", action: close)
+            .buttonStyle(.bordered)
+            .keyboardShortcut(.cancelAction)
+            .help("Back to the card in the reader (Esc)")
     }
 }
 
