@@ -154,7 +154,7 @@ struct CardGridView: View {
             // arrow keys, and to the shot last viewed when full screen closes.
             .onChange(of: session.focusedID) { speakFocusedShot() }
             .onChange(of: session.sortingChanges) { speakFocusedShot() }
-            .onChange(of: session.fullScreenID) { _, id in if id == nil { speakFocusedShot() } }
+            .background { FullScreenChange(session: session) { if $0 == nil { speakFocusedShot() } } }
         }
         .overlay {
             if let loading = session.loading {
@@ -189,8 +189,7 @@ struct CardGridView: View {
                              stack: stack)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.tiles[item.id] = $0 }
                         .id(item.id)
-                        // The full-screen image stands in for the tile while it is open.
-                        .opacity(session.fullScreenID == item.id ? 0 : 1)
+                        .modifier(HiddenUnderFullScreen(session: session, id: item.id))
                         .modifier(TilePress(item: item, bucket: bucket, session: session))
                         .modifier(ShotActions(item: item, bucket: bucket, session: session, isHighlighted: isHighlighted))
                         .accessibilityFocused($spokenShot, equals: item.id)
@@ -424,5 +423,16 @@ struct RowsView<Tile: View>: View {
                 .id(key)
             }
         }
+    }
+}
+
+/// The full-screen image stands in for the tile while it's open. Read here rather than where the
+/// tiles are made, so opening or closing a shot redraws this alone and not every tile.
+private struct HiddenUnderFullScreen: ViewModifier {
+    let session: CardSession
+    let id: MediaItem.ID
+
+    func body(content: Content) -> some View {
+        content.opacity(session.fullScreenID == id ? 0 : 1)
     }
 }

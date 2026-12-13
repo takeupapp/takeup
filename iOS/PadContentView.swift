@@ -42,11 +42,9 @@ struct PadContentView: View {
         ZStack {
             if Device.isPhone { phoneTabs } else { padLayout }
             // Over the whole window, Imports panel or tab bar included, as on the Mac.
-            if let item = session.item(session.fullScreenID) {
-                FullScreenView(session: session, item: item, bucket: session.bucket(of: item), alreadyOnNAS: session.filesOnNAS(item), topInset: statusBarHeight)
-                    .ignoresSafeArea()
-                    .zIndex(1)
-            }
+            FullScreenHost(session: session, topInset: statusBarHeight)
+                .ignoresSafeArea()
+                .zIndex(1)
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { statusBarHeight = $0 }
         .overlay { MarqueeView(session: session) }
@@ -66,7 +64,7 @@ struct PadContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in hasKeyboard = Keyboard.isAttached }
         // Asking for the keyboard at launch can come before the window can take it; ask again on use.
         .onChange(of: session.focusedID) { if !keyboardFocus { keyboardFocus = true } }
-        .onChange(of: session.fullScreenID) { if !keyboardFocus { keyboardFocus = true } }
+        .background { FullScreenChange(session: session) { _ in if !keyboardFocus { keyboardFocus = true } } }
         // With a keyboard attached, the Mac's keys work too.
         .onKeyPress(keys: CardSession.navigationKeys, phases: .all) { press in
             handle(press)

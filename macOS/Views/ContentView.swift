@@ -27,10 +27,8 @@ struct ContentView: View {
                                setUp: { model.setupPutOff = false })
                 }
             }
-            if let item = session.item(session.fullScreenID) {
-                FullScreenView(session: session, item: item, bucket: session.bucket(of: item), alreadyOnNAS: session.filesOnNAS(item))
-                    .zIndex(1)
-            }
+            FullScreenHost(session: session)
+                .zIndex(1)
         }
         .coordinateSpace(.named(LayoutTracker.space))
         .clipped()

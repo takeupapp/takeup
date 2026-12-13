@@ -1,5 +1,32 @@
 import SwiftUI
 
+/// Full screen over the window, while a shot is open in it. Its own view, so opening and closing
+/// redraw this alone rather than the window and every tile in its grid, which, done as the photo
+/// landed in its tile, stalled the end of its shrink.
+struct FullScreenHost: View {
+    let session: CardSession
+    var topInset: CGFloat = 0
+
+    var body: some View {
+        if let item = session.item(session.fullScreenID) {
+            FullScreenView(session: session, item: item, bucket: session.bucket(of: item), alreadyOnNAS: session.filesOnNAS(item), topInset: topInset)
+        }
+    }
+}
+
+/// Calls `action` with the shot full screen opens on, or nil as it closes. Its own view for the
+/// same reason as `FullScreenHost`: watching the value where it's needed redrew all of that view.
+struct FullScreenChange: View {
+    let session: CardSession
+    let action: (MediaItem.ID?) -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: session.fullScreenID) { _, id in action(id) }
+            .accessibilityHidden(true)
+    }
+}
+
 struct FullScreenView: View {
     let session: CardSession
     let item: MediaItem
@@ -130,6 +157,13 @@ struct FullScreenView: View {
                                     .padding(presented ? -3 : 0)
                                     // Full screen's dark tomato, as on its Reject button.
                                     .environment(\.colorScheme, .dark)
+                                    .opacity(presented ? 1 : 0)
+                                // Fades in on the way back so the tile it lands on looks the same.
+                                if !isBurstView {
+                                    RejectMark(showsGlyph: route == nil || session.isPicking)
+                                        .clipShape(RoundedRectangle(cornerRadius: Device.isPhone ? 0 : 7))
+                                        .opacity(presented ? 0 : 1)
+                                }
                             }
                         }
                         .animation(.easeOut(duration: 0.2), value: shownBucket)
