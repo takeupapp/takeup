@@ -141,7 +141,7 @@ nonisolated enum TestExamples: Int, CaseIterable {
     static func remove(from importer: Importer) async -> Bool {
         var isDone = true
         for example in allCases {
-            if let job = importer.jobs.first(where: { $0.id == example.id }) {
+            if let job = importer.job(example.id) {
                 if importer.canRemove(job) { importer.remove(job.id) } else if importer.canForget(job) { importer.forget(job) } else {
                     isDone = false
                     continue

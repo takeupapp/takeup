@@ -62,7 +62,7 @@ final class TestPhotos {
     nonisolated private static func count() async -> (Int, Int64) {
         let shots = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?.filter { !$0.lastPathComponent.hasPrefix(".") } ?? []
         let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey])?.allObjects as? [URL] ?? []
-        let bytes = files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        let bytes = files.reduce(Int64(0)) { $0 + ($1.fileSize ?? 0) }
         return (shots.count, bytes)
     }
 }

@@ -151,27 +151,38 @@ nonisolated final class SampleCache: Sendable {
         let fingerprint: String
     }
 
-    private let entries: Mutex<[String: [String: Entry]]>
-    private let hasChanged = Mutex(false)
+    private struct State {
+        var entries: [String: [String: Entry]]
+        var hasChanged = false
+    }
+
+    private let state: Mutex<State>
+    /// Held from taking what to write until it's written, so an older save never lands on a newer one.
+    private let saving = Mutex(())
     private let url: URL
 
     init(url: URL = AppPaths.support.appending(path: "nas-samples.json")) {
         self.url = url
-        entries = Mutex(JSONFile.read([String: [String: Entry]].self, from: url) ?? [:])
+        state = Mutex(State(entries: JSONFile.read([String: [String: Entry]].self, from: url) ?? [:]))
     }
 
-    func get(_ path: String, at destination: String) -> Entry? { entries.withLock { $0[destination]?[path] } }
+    func get(_ path: String, at destination: String) -> Entry? { state.withLock { $0.entries[destination]?[path] } }
     func set(_ path: String, at destination: String, _ entry: Entry) {
-        entries.withLock { $0[destination, default: [:]][path] = entry }
-        hasChanged.withLock { $0 = true }
+        state.withLock { state in
+            state.entries[destination, default: [:]][path] = entry
+            state.hasChanged = true
+        }
     }
 
     func save() {
-        guard hasChanged.withLock({ changed in
-            defer { changed = false }
-            return changed
-        }) else { return }
-        let snapshot = entries.withLock { $0 }
-        do { try JSONFile.write(snapshot, to: url) } catch { hasChanged.withLock { $0 = true } }
+        saving.withLock { _ in
+            let changed = state.withLock { state -> [String: [String: Entry]]? in
+                guard state.hasChanged else { return nil }
+                state.hasChanged = false
+                return state.entries
+            }
+            guard let changed else { return }
+            do { try JSONFile.write(changed, to: url) } catch { state.withLock { $0.hasChanged = true } }
+        }
     }
 }

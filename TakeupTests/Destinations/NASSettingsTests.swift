@@ -37,7 +37,12 @@ struct NASSettingsTests {
         settings.homeNetwork = "Home"
         #expect(settings.addresses(on: .named("Home")) == ["nas.local", "nas"])
         #expect(settings.addresses(on: .named("Café")) == ["nas", "nas.local"])
+        // Off Wi-Fi, a Mac is taken to be wired in at home and an iPad to be out on mobile data.
+        #if os(macOS)
+        #expect(settings.addresses(on: .none) == ["nas.local", "nas"])
+        #else
         #expect(settings.addresses(on: .none) == ["nas", "nas.local"])
+        #endif
         #expect(settings.addresses(on: .unknown) == ["nas.local", "nas"])
         settings.homeNetwork = ""
         #expect(settings.addresses(on: .named("Café")) == ["nas.local", "nas"])

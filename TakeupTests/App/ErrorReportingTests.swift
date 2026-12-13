@@ -17,6 +17,13 @@ struct ErrorReportingTests {
         #expect(message.template == "Couldn't sign in to ‹…› as ‹…› after ‹…› tries")
     }
 
+    /// A build of the source under another identifier is someone else's app.
+    @Test func reportsOnlyComeFromTheOwnersBuild() {
+        #expect(ErrorReporting.isOwnBuild("com.keeganjones.Takeup"))
+        #expect(!ErrorReporting.isOwnBuild("com.example.Takeup"))
+        #expect(!ErrorReporting.isOwnBuild(nil))
+    }
+
     @Test func errorsAreReportedByTypeAndCode() {
         let underlying = NSError(domain: NSPOSIXErrorDomain, code: 60, userInfo: [NSFilePathErrorKey: "/Volumes/Photos/Camera"])
         let error = NSError(domain: NSCocoaErrorDomain, code: 512, userInfo: [NSUnderlyingErrorKey: underlying, NSFilePathErrorKey: "/Volumes/Photos/Camera"])

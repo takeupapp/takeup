@@ -97,11 +97,21 @@ nonisolated struct NASSettings: Codable, Equatable, Sendable {
     func addresses(on network: WiFi.Network) -> [String] {
         let away = switch network {
         case .named(let name): !homeNetwork.isEmpty && name != homeNetwork
-        case .none: !homeNetwork.isEmpty
+        case .none: !homeNetwork.isEmpty && !Self.isHomeOffWiFi
         case .unknown: false
         }
         return (away ? [awayAddress, homeAddress] : [homeAddress, awayAddress]).filter { !$0.isEmpty }
     }
+
+    /// A Mac off Wi-Fi is most likely on a cable at home, where an iPad is on mobile data.
+    #if os(macOS)
+    static let isHomeOffWiFi = true
+    #else
+    static let isHomeOffWiFi = false
+    #endif
+
+    /// The NAS itself, by its home address where it has one.
+    var server: String { homeAddress.isEmpty ? awayAddress : homeAddress }
 
     /// The share to mount, e.g. `smb://anna@DiskStation.local/Photos`.
     func shareURL(address: String, testMode: Bool) -> String {

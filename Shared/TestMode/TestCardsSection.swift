@@ -63,7 +63,7 @@ struct TestCardsSection: View {
         #if os(macOS)
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in run(refresh) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in run(refresh) }
-        .confirmationDialog("Erase everything on “\(erasing?.card.name ?? "")”?", isPresented: Binding(get: { erasing != nil }, set: { if !$0 { erasing = nil } }), presenting: erasing) { erasing in
+        .confirmationDialog("Erase everything on “\(erasing?.card.name ?? "")”?", isPresented: Binding(isSet: $erasing), presenting: erasing) { erasing in
             Button("Erase and Fill", role: .destructive) { run { await cards.format(erasing.card, with: contents) } }
             Button("Cancel", role: .cancel) {}
         } message: { erasing in

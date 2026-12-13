@@ -93,7 +93,7 @@ final class DestinationProbe: ConnectionCheck.Probe {
         do {
             shares = try await SMBShares.list(host: address, user: settings.user, password: password)
         } catch is SMBNAS.SignInFailed {
-            throw ConnectionCheck.Failure("\(address) didn't accept the user name and password. Check them, and that \(settings.user) may use SMB (file sharing) on the NAS.")
+            throw ConnectionCheck.Failure(Self.signInRefused(at: address, user: settings.user))
         } catch is UploadProblem.NotConnected {
             throw ConnectionCheck.Failure("\(address) stopped answering. Try again.")
         } catch {
@@ -134,6 +134,10 @@ final class DestinationProbe: ConnectionCheck.Probe {
     }
     #endif
 
+    static func signInRefused(at address: String, user: String) -> String {
+        "\(address) didn't accept the user name and password. Check them, and that \(user) may use SMB (file sharing) on the NAS."
+    }
+
     static func noShare(named share: String, offered: [String], user: String) -> ConnectionCheck.Failure {
         let missing = "There's no share named “\(share)” on the NAS."
         let names = offered.isEmpty ? "none to \(user)" : offered.formatted(.list(type: .and))
@@ -149,7 +153,7 @@ final class DestinationProbe: ConnectionCheck.Probe {
             throw ConnectionCheck.Failure("Couldn't open \(place): \(error.localizedDescription)")
         }
         guard let item else {
-            throw ConnectionCheck.Failure("There's no folder “\(folder)” in \(share). Choose another, or make it on the NAS.")
+            throw ConnectionCheck.Failure(MissingImportFolder.message(folder: folder, share: share))
         }
         guard item.isDirectory else { throw ConnectionCheck.Failure("“\(folder)” in \(share) is a file, not a folder.") }
     }

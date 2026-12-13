@@ -82,7 +82,7 @@ nonisolated extension Destination {
         guard other.phrase == phrase else { return phrase }
         switch kind {
         case .smb:
-            let address = smb.homeAddress.isEmpty ? smb.awayAddress : smb.homeAddress
+            let address = smb.server
             return address.isEmpty ? phrase : "\(phrase) at \(address)"
         case .folder:
             return place.isEmpty || place == phrase ? phrase : "\(phrase) (\(place))"

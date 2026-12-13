@@ -32,6 +32,8 @@ final class NASSync {
     @ObservationIgnored private let defaults: UserDefaults
     /// The last problem logged, so one that lasts isn't logged at every refresh.
     @ObservationIgnored private var loggedProblem: String?
+    /// Counts each time what's shared is read or written here, so what was read before then is known to be old.
+    @ObservationIgnored private var exchanges = 0
 
     init(destinations: Destinations, store: (any SharedNASStore)? = SharedNASStores.current, defaults: UserDefaults = Sandbox.defaults) {
         self.destinations = destinations
@@ -69,15 +71,30 @@ final class NASSync {
     /// until cancelled.
     func watch(every interval: Duration = .seconds(30)) async {
         while !Task.isCancelled {
-            refresh()
+            if let store {
+                let before = exchanges
+                let found = await Self.read(store)
+                if exchanges == before { refresh(with: found) }
+            }
             try? await Task.sleep(for: interval)
         }
+    }
+
+    /// Off the main actor, as the Keychain is asked in another process.
+    @concurrent
+    private static func read(_ store: any SharedNASStore) async -> Result<SharedNAS?, any Error> {
+        Result { try store.read() }
     }
 
     /// Takes in what changed elsewhere and shares what changed here. `edited` when the destination
     /// has just been changed here.
     func refresh(edited: Bool = false) {
-        guard read() else { return }
+        guard let store else { return }
+        refresh(edited: edited, with: Result { try store.read() })
+    }
+
+    private func refresh(edited: Bool = false, with found: Result<SharedNAS?, any Error>) {
+        guard take(found) else { return }
         // For a device with a NAS that isn't in use now, too. One set up since starts sharing afresh.
         if isOn, let shared, shared.nas == nil, shared.id != seen, seen != nil || !edited, Destination(smb: current.smb).isConfigured {
             isOn = false
@@ -100,10 +117,10 @@ final class NASSync {
     }
 
     /// False when nothing can be told of it.
-    private func read() -> Bool {
-        guard let store else { return false }
+    private func take(_ found: Result<SharedNAS?, any Error>) -> Bool {
+        exchanges += 1
         do {
-            let found = try store.read()
+            let found = try found.get()
             if found != shared { shared = found }
             if !isAvailable { isAvailable = true }
             loggedProblem = nil
@@ -138,6 +155,7 @@ final class NASSync {
     private func write(_ new: SharedNAS) -> Bool {
         do {
             try store?.write(new)
+            exchanges += 1
             shared = new
             seen = new.id
             return true

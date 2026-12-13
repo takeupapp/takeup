@@ -50,6 +50,10 @@ final class VolumeWatcher {
         })
     }
 
+    isolated deinit {
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+    }
+
     /// Where a card, or a folder on one or on any other drive, is now.
     func whereabouts(of source: URL) -> VolumeRenames.Whereabouts {
         renames.whereabouts(of: source, mounted: Volume.current().map(\.url))
@@ -95,15 +99,10 @@ nonisolated struct Volume {
 
     /// Asked of the system's own table, without waiting on any server; see `SMBMount.current()`.
     static func current() -> [Volume] {
-        var table: UnsafeMutablePointer<statfs>?
-        let count = getmntinfo_r_np(&table, MNT_NOWAIT)
-        defer { free(table) }
-        guard let table, count > 0 else { return [] }
-        return UnsafeBufferPointer(start: table, count: Int(count)).map { mount in
-            let path = withUnsafeBytes(of: mount.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-            return Volume(url: URL(filePath: path, directoryHint: .isDirectory),
-                          isLocal: mount.f_flags & UInt32(MNT_LOCAL) != 0,
-                          isHidden: mount.f_flags & UInt32(MNT_DONTBROWSE) != 0)
+        FileSystem.mounted().map { system in
+            Volume(url: URL(filePath: system.mountPoint, directoryHint: .isDirectory),
+                   isLocal: system.flags & UInt32(MNT_LOCAL) != 0,
+                   isHidden: system.flags & UInt32(MNT_DONTBROWSE) != 0)
         }
     }
 }

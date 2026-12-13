@@ -86,8 +86,7 @@ nonisolated struct Destination: Codable, Equatable, Sendable {
         switch kind {
         case .smb:
             let settings = smb.trimmed
-            let host = settings.homeAddress.isEmpty ? settings.awayAddress : settings.homeAddress
-            return "smb://\(host)/\(settings.share(testMode: testMode))/\(settings.importFolder)".lowercased()
+            return "smb://\(settings.server)/\(settings.share(testMode: testMode))/\(settings.importFolder)".lowercased()
         case .folder:
             return folder?.key ?? "folder://"
         case .photos:

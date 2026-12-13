@@ -95,7 +95,12 @@ nonisolated extension NASStore {
 nonisolated struct MissingImportFolder: NeedsUser {
     let folder: String
     let share: String
-    var errorDescription: String? { "There's no folder “\(folder)” in \(share). Choose another in Settings, or make it on the NAS." }
+    var errorDescription: String? { Self.message(folder: folder, share: share, chooseIn: "Settings") }
+
+    /// `place` is where another is chosen, unless that's where this is read.
+    static func message(folder: String, share: String, chooseIn place: String? = nil) -> String {
+        "There's no folder “\(folder)” in \(share). Choose another\(place.map { " in \($0)" } ?? ""), or make it on the NAS."
+    }
 
     /// Nil unless the share lists other things but not the folder. One that's slow, reconnecting or not
     /// yet ready on the NAS fails to list, lists nothing, or lists the folder still. `names` lists a
@@ -147,36 +152,6 @@ nonisolated struct MountedNAS: NASStore {
     var probed: String? { root.path(percentEncoded: false) }
 
     func connectForReading() async {}
-
-    #if os(macOS)
-    /// Mounts `smb://…` the way Finder does, asking for the password if the Keychain hasn't got it.
-    /// With the password `user` shares between devices, macOS only asks if the NAS refuses that.
-    static func mount(_ shareURL: String, user: String = "", sharedPassword: String? = nil) async throws {
-        ActivityLog.note("import", "Mounting \(shareURL)")
-        if let sharedPassword, !user.isEmpty {
-            switch await QuietMount.mount(shareURL, user: user, password: sharedPassword) {
-            case .mounted:
-                ActivityLog.note("import", "Mounted \(shareURL) with the shared password")
-                return
-            case .refused:
-                ActivityLog.note("import", "\(shareURL) refused the shared password; leaving it to macOS")
-            case .failed(let status):
-                ActivityLog.problem("import", "Couldn't mount \(shareURL) with the shared password: error \(public: status)")
-                throw UploadProblem.NotConnected()
-            }
-        }
-        let script = Process()
-        script.executableURL = URL(filePath: "/usr/bin/osascript")
-        script.arguments = ["-e", "mount volume \"\(shareURL)\""]
-        try script.run()
-        await Task.detached { script.waitUntilExit() }.value
-        if script.terminationStatus == 0 {
-            ActivityLog.note("import", "Mounted \(shareURL)")
-        } else {
-            ActivityLog.problem("import", "Couldn't mount \(shareURL), or it was cancelled: status \(public: script.terminationStatus)")
-        }
-    }
-    #endif
 
     func item(at path: String) async throws -> NASItem? {
         let url = url(of: path)

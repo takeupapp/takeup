@@ -261,10 +261,9 @@ nonisolated struct FolderStore: NASStore {
 
     /// What the folder's volume has room for; nil while it isn't there.
     var room: Room? {
-        guard var root = try? open() else { return nil }
-        root.removeAllCachedResourceValues()
+        guard let root = try? open() else { return nil }
         let keys: Set<URLResourceKey> = [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey, .volumeMaximumFileSizeKey]
-        guard let values = try? root.resourceValues(forKeys: keys), let free = values.volumeAvailableCapacity else { return nil }
+        guard let values = try? root.freshValues(forKeys: keys), let free = values.volumeAvailableCapacity else { return nil }
         // Important usage counts what the system would clear to make room, and is 0 for other drives.
         let limit = values.volumeMaximumFileSize.map(Int64.init).flatMap { $0 < 1 << 40 ? $0 : nil }
         return Room(free: max(Int64(free), values.volumeAvailableCapacityForImportantUsage ?? 0), largestFile: limit)

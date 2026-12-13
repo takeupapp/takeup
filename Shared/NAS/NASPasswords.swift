@@ -33,8 +33,7 @@ nonisolated struct NASPasswords: Sendable {
 
     static func account(_ settings: NASSettings) -> String {
         let settings = settings.trimmed
-        let server = settings.homeAddress.isEmpty ? settings.awayAddress : settings.homeAddress
-        return "\(shared):\(settings.user)@\(server.lowercased())"
+        return "\(shared):\(settings.user)@\(settings.server.lowercased())"
     }
 
     func own(_ settings: NASSettings) -> String? { read(Self.account(settings)) }

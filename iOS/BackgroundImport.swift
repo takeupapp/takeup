@@ -9,8 +9,11 @@ import Foundation
 final class BackgroundImport {
     static let shared = BackgroundImport()
 
-    private static let identifier = "com.keeganjones.Takeup.import"
+    /// As `BGTaskSchedulerPermittedIdentifiers` in Info.plist names it.
+    private static let identifier = "\(Bundle.main.bundleIdentifier ?? "Takeup").import"
     private var registered = false
+    /// Asked for and not yet started by the system, which a second request would only be refused for.
+    private var submitted = false
     private var running: BGContinuedProcessingTask?
     private var progress = BackgroundProgress()
     private weak var importer: Importer?
@@ -18,12 +21,13 @@ final class BackgroundImport {
     /// Asks iPadOS to keep `importer` running in the background until its uploads are done.
     func begin(_ importer: Importer, title: String) {
         self.importer = importer
-        guard running == nil else { return }
+        guard running == nil, !submitted else { return }
         register()
         let request = BGContinuedProcessingTaskRequest(identifier: Self.identifier, title: title, subtitle: "Starting")
         request.strategy = .queue
         do {
             try BGTaskScheduler.shared.submit(request)
+            submitted = true
         } catch {
             // Not fatal: the import runs while the app is open, and carries on next time if not.
             ActivityLog.note("import", "iPadOS won't keep the import running in the background: \(localized: error)")
@@ -44,6 +48,7 @@ final class BackgroundImport {
 
     private func run(_ task: BGContinuedProcessingTask) {
         running = task
+        submitted = false
         progress = BackgroundProgress()
         ActivityLog.note("import", "iPadOS is keeping the import running in the background")
         task.progress.totalUnitCount = 1000

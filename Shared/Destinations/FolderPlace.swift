@@ -174,9 +174,7 @@ nonisolated struct FolderPlace: Codable, Equatable, Sendable {
 
     /// The volume's own ID, or for one on a server, where it was mounted from.
     static func volumeID(of url: URL) -> String? {
-        var url = url
-        url.removeAllCachedResourceValues()
-        guard let values = try? url.resourceValues(forKeys: [.volumeUUIDStringKey, .volumeIsLocalKey]) else { return nil }
+        guard let values = try? url.freshValues(forKeys: [.volumeUUIDStringKey, .volumeIsLocalKey]) else { return nil }
         if values.volumeIsLocal == false, let source = FileSystem(at: url)?.source {
             // `//anna@nas.local/Photos`: the same place whoever signs in.
             return source.lowercased().replacing(/^\/\/[^\/@]*@/, with: "//")
@@ -281,18 +279,37 @@ nonisolated struct Drive: Equatable, Sendable {
 nonisolated struct FileSystem {
     let type: String
     let source: String
+    /// e.g. `/Volumes/EOS_DIGITAL`.
+    let mountPoint: String
+    /// `MNT_LOCAL` and the like.
+    let flags: UInt32
 
     init?(at url: URL) {
         var info = statfs()
         guard statfs(url.path(percentEncoded: false), &info) == 0 else { return nil }
+        self.init(info)
+    }
+
+    private init(_ info: statfs) {
         func text<T>(_ field: T) -> String {
             withUnsafeBytes(of: field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         }
         type = text(info.f_fstypename)
         source = text(info.f_mntfromname)
+        mountPoint = text(info.f_mntonname)
+        flags = info.f_flags
     }
 
     #if os(macOS)
+    /// Every volume mounted, asked of the system's own table, without waiting on any server.
+    static func mounted() -> [FileSystem] {
+        var table: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo_r_np(&table, MNT_NOWAIT)
+        defer { free(table) }
+        guard let table, count > 0 else { return [] }
+        return UnsafeBufferPointer(start: table, count: Int(count)).map(FileSystem.init)
+    }
+
     /// Every kind of disk image says it's attached this way, as does a RAM disk.
     var isDiskImage: Bool {
         guard let session = DASessionCreate(nil), let disk = DADiskCreateFromBSDName(nil, session, source),

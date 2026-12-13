@@ -26,13 +26,6 @@ nonisolated struct LogMessage: ExpressibleByStringInterpolation, Sendable, Custo
         template = stringInterpolation.template
     }
 
-    /// Text built elsewhere, all of it private.
-    init(private text: String) {
-        full = text
-        redacted = Self.placeholder
-        template = Self.placeholder
-    }
-
     struct Interpolation: StringInterpolationProtocol {
         fileprivate var full = ""
         fileprivate var redacted = ""

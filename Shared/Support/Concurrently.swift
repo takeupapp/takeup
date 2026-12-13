@@ -29,7 +29,7 @@ nonisolated enum Concurrently {
     }
 }
 
-extension Concurrently {
+nonisolated extension Concurrently {
     /// `task`'s value, or nil if it takes longer than `limit`. The task carries on either way:
     /// a file call stuck on an unresponsive network share can't be cancelled.
     static func value<T: Sendable>(of task: Task<T, Never>, within limit: Duration) async -> T? {

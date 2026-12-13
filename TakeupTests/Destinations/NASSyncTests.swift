@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import Takeup
 
@@ -17,6 +18,28 @@ private nonisolated final class FakeCloud: SharedNASStore, @unchecked Sendable {
         if let problem { throw problem }
         item = shared
         writes += 1
+    }
+}
+
+/// One whose answer to a read off the main thread comes late, as what was there when it was asked.
+private nonisolated final class SlowCloud: SharedNASStore {
+    private let item = Mutex<SharedNAS?>(nil)
+    private let waiting = Mutex(0)
+    private let answer = DispatchSemaphore(value: 0)
+
+    var isAsked: Bool { waiting.withLock { $0 > 0 } }
+    func letAnswer() { answer.signal() }
+
+    func read() throws -> SharedNAS? {
+        let found = item.withLock { $0 }
+        guard !Thread.isMainThread else { return found }
+        waiting.withLock { $0 += 1 }
+        answer.wait()
+        return found
+    }
+
+    func write(_ shared: SharedNAS) throws {
+        item.withLock { $0 = shared }
     }
 }
 
@@ -652,6 +675,32 @@ struct NASSyncTests {
         #expect(flow.draft == Destination())
         #expect(flow.password.isEmpty)
         #expect(flow.path == [.kind])
+    }
+
+    // MARK: Watching
+
+    @Test func watchingTakesInWhatChangedElsewhere() async throws {
+        let (first, second) = try pair()
+        try first.change { $0.name = "Attic" }
+        let watching = Task { await second.sync.watch(every: .milliseconds(10)) }
+        defer { watching.cancel() }
+        for _ in 0..<500 where second.nas.name != "Attic" { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(second.nas.name == "Attic")
+    }
+
+    /// The watch reads off the main actor, and what it was told before a change here is older than the change.
+    @Test func whatWasReadBeforeAChangeHereIsntTakenAfterIt() async throws {
+        let slow = SlowCloud()
+        let device = try TestDevice(nas(), cloud: cloud, password: "secret")
+        let sync = NASSync(destinations: device.destinations, store: slow, defaults: device.defaults)
+        let watching = Task { await sync.watch(every: .seconds(60)) }
+        defer { watching.cancel() }
+        for _ in 0..<500 where !slow.isAsked { try await Task.sleep(for: .milliseconds(10)) }
+        sync.refresh()
+        let shared = try #require(sync.shared)
+        slow.letAnswer()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(sync.shared == shared)
     }
 
     // MARK: What can't be shared

@@ -56,11 +56,8 @@ final class SharedNASReview: Identifiable {
     }
 
     static func changes(from old: Destination, to new: Destination) -> [Change] {
-        func server(_ destination: Destination) -> String {
-            destination.smb.homeAddress.isEmpty ? destination.smb.awayAddress : destination.smb.homeAddress
-        }
         return [
-            Change(kind: .server, old: server(old), new: server(new)),
+            Change(kind: .server, old: old.smb.server, new: new.smb.server),
             Change(kind: .folder, old: old.shareable.place, new: new.place),
             Change(kind: .user, old: old.smb.user, new: new.smb.user),
             Change(kind: .layout, old: old.layout.title, new: new.layout.title),

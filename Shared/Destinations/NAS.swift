@@ -22,8 +22,6 @@ nonisolated enum NAS {
     static var destination: Destination { live.current.destination }
     static var settings: NASSettings { destination.smb }
 
-    /// The share in use: Test Mode's own, or the real one.
-    static var share: String { settings.share(testMode: Sandbox.isTestMode) }
     /// Where imported shots go, relative to the share.
     static var importFolder: String { destination.importFolder }
 
@@ -131,13 +129,6 @@ nonisolated enum NAS {
         )
     }
     #endif
-
-    /// e.g. `Camera/2026/11`.
-    static func importFolder(for date: Date, calendar: Calendar = .filing) -> String {
-        destination.importFolder(for: date, calendar: calendar)
-    }
-
-    static var isConnected: Bool { store.isConnected }
 
     /// How long an upload may go without moving any data, or one SMB request take, before it's
     /// given up on and retried. Each 4 MB chunk normally takes well under a second; during a

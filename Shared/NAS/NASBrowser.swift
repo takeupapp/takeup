@@ -94,7 +94,9 @@ final class NASBrowser {
         for server in servers where server.host == nil && resolving[server.name] == nil {
             guard case .service(let name, let type, let domain, let interface) = found[server.name] else { continue }
             resolving[name] = Task { [weak self] in
-                let host = try? await BonjourResolver.host(name: name, type: type, domain: domain, interfaceIndex: UInt32(interface?.index ?? 0))
+                let host = await Self.firstAnswer {
+                    try? await BonjourResolver.host(name: name, type: type, domain: domain, interfaceIndex: UInt32(interface?.index ?? 0))
+                }
                 guard let self, !Task.isCancelled else { return }
                 resolving[name] = nil
                 if let host, let index = servers.firstIndex(where: { $0.name == name }) {
@@ -104,6 +106,17 @@ final class NASBrowser {
                 }
             }
         }
+    }
+
+    /// Asks again when there's no answer, as nothing else would until the servers found change,
+    /// and a NAS that's waking up can miss the first time.
+    nonisolated static func firstAnswer(tries: Int = 4, pause: Duration = .seconds(2), from ask: () async -> String?) async -> String? {
+        for attempt in 0..<tries {
+            if attempt > 0 { try? await Task.sleep(for: pause * attempt) }
+            guard !Task.isCancelled else { return nil }
+            if let answer = await ask() { return answer }
+        }
+        return nil
     }
 
     private static func isPolicyDenied(_ error: NWError) -> Bool {

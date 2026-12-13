@@ -297,9 +297,7 @@ nonisolated struct SpareCard: Identifiable, Equatable, Sendable {
     init(_ url: URL, rules: Rules = Rules()) throws {
         let keys: Set<URLResourceKey> = [.volumeIsRemovableKey, .volumeIsLocalKey, .volumeIsReadOnlyKey, .volumeIsRootFileSystemKey,
                                          .volumeNameKey, .volumeUUIDStringKey, .volumeTotalCapacityKey, .isVolumeKey]
-        var url = url
-        url.removeAllCachedResourceValues()
-        let values = try url.resourceValues(forKeys: keys)
+        let values = try url.freshValues(forKeys: keys)
         // A disk image isn't one, as it may be kept for something else.
         guard let name = values.volumeName, name.hasPrefix(rules.prefix), values.isVolume == true, values.volumeIsRemovable == true,
               values.volumeIsLocal == true, values.volumeIsRootFileSystem != true, let size = values.volumeTotalCapacity,

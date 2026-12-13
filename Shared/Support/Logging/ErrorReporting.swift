@@ -11,6 +11,8 @@ nonisolated enum ErrorReporting {
     static let key = "sendsErrorReports"
     /// Public by design: it only lets an app send events to the project.
     private static let dsn = "https://192bf3d85ef415872ed77011505593c0@o4512557397180416.ingest.us.sentry.io/4512557409042432"
+    /// A build under any other identifier is someone else's, whose problems aren't ours to see.
+    static let ownBundleID = "com.keeganjones.Takeup"
     /// Problems that send themselves to Sentry by another way.
     private static let unreportedCategories: Set<String> = ["metrickit"]
     /// So a problem repeated in a loop can't use up the month's quota. Each kind is sent once a run.
@@ -31,7 +33,7 @@ nonisolated enum ErrorReporting {
         #if DEBUG
         return
         #else
-        guard isEnabled, !ProcessInfo.isRunningTests else { return }
+        guard isEnabled, !ProcessInfo.isRunningTests, isOwnBuild(Bundle.main.bundleIdentifier) else { return }
         SentrySDK.start { options in
             options.dsn = dsn
             options.environment = environment
@@ -77,6 +79,8 @@ nonisolated enum ErrorReporting {
         }
         #endif
     }
+
+    static func isOwnBuild(_ bundleID: String?) -> Bool { bundleID == ownBundleID }
 
     /// Turning it off stops new reports at once. One already on its way may still finish sending.
     static func setEnabled(_ on: Bool) {
