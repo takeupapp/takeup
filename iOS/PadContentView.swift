@@ -161,13 +161,6 @@ struct PadContentView: View {
                     workspace
                         .toolbar { phoneToolbar }
                         .navigationTitle(session.source == nil ? "" : session.title(of: session.tab))
-                        .navigationSubtitle(phoneSubtitle)
-                        .toolbarTitleMenu {
-                            if session.source != nil {
-                                TabChoices(session: session)
-                                SortMenu()
-                            }
-                        }
                         .navigationBarTitleDisplayMode(.inline)
                         // As in Photos, Select's bar takes the tab bar's place.
                         .toolbar(session.isPicking ? .hidden : .automatic, for: .tabBar)
@@ -228,6 +221,9 @@ struct PadContentView: View {
         ToolbarItem(placement: .topBarLeading) {
             cardMenu(named: false, offersUndo: true)
         }
+        ToolbarItem(placement: .title) {
+            if session.source != nil { phoneTitleMenu }
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if session.source != nil, !session.isScanning {
                 if session.isPicking {
@@ -244,6 +240,36 @@ struct PadContentView: View {
                 }
             }
         }
+    }
+
+    /// The tabs and sorting, from a title tappable across its name, card and chevron, the bar's
+    /// full height; the system's title menu was too small a target.
+    private var phoneTitleMenu: some View {
+        Menu {
+            TabChoices(session: session)
+            SortMenu()
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(session.title(of: session.tab))
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(phoneSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Image(systemName: "chevron.down.circle.fill")
+                    .font(.title3)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("\(session.title(of: session.tab)), \(phoneSubtitle)")
+        .accessibilityHint("Shows tabs and sorting")
     }
 
     private func cardMenu(named: Bool, offersUndo: Bool = false) -> some View {

@@ -11,6 +11,7 @@ struct SettingsView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage(EraseMode.key) private var eraseMode = EraseMode.default
     @AppStorage(PhotosOption.key) private var addsToPhotos = false
+    @AppStorage(Sandbox.testModeKey) private var testMode = false
 
     private var destinations: Destinations { model.destinations }
     private var destination: Destination { destinations.current }
@@ -23,12 +24,17 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            BrandForm { rows }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    TestModeBanner()
-                        .padding(.horizontal, 20)
-                        .padding(.top, 8)
+            BrandForm {
+                // In the list rather than pinned over it, which the large title scrolled under.
+                if TestModeBanner.isShown(testMode: testMode) {
+                    Section {
+                        TestModeBanner()
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
                 }
+                rows
+            }
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(isTab ? .large : .inline)
                 .toolbar {

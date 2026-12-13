@@ -8,7 +8,7 @@ struct TestModeBanner: View {
 
     var body: some View {
         #if TEST_MODE
-        if let wording {
+        if let wording = Self.wording(testMode: testMode) {
             HStack(spacing: 10) {
                 Image(systemName: "testtube.2")
                     .font(.body.weight(.semibold))
@@ -31,8 +31,17 @@ struct TestModeBanner: View {
         #endif
     }
 
+    /// Whether the banner says anything, for a container that would otherwise leave room for it.
+    static func isShown(testMode: Bool) -> Bool {
+        #if TEST_MODE
+        wording(testMode: testMode) != nil
+        #else
+        false
+        #endif
+    }
+
     #if TEST_MODE
-    private var wording: (title: String, detail: String)? {
+    private static func wording(testMode: Bool) -> (title: String, detail: String)? {
         switch (Sandbox.isTestMode, testMode) {
         case (true, true): ("Test Mode is on", "Only \(Sandbox.cardPrefix)… cards open, and their imports are removed once checked.")
         case (true, false): ("Test Mode ends when Takeup next opens", "Until then, settings marked with the test tube apply.")
