@@ -213,12 +213,15 @@ struct SelectSweep: UIGestureRecognizerRepresentable {
         switch recognizer.state {
         case .began:
             let moved = recognizer.translation(in: nil)
-            let start = CGPoint(x: location.x - moved.x, y: location.y - moved.y)
-            guard let id = session.tile(at: start) ?? session.tile(at: location) else { return }
-            session.beginSweep(on: id)
             if let window = recognizer.view?.window {
                 coordinator.findScrollView(at: coordinator.finger, in: window)
             }
+            // Through the grid's scroll view, as the sweep goes on, rather than the window's
+            // space, which the iPhone's tiles inside a navigation stack don't share an origin with.
+            let start = CGPoint(x: coordinator.finger.x - moved.x, y: coordinator.finger.y - moved.y)
+            let startTile = coordinator.scrollView.flatMap { session.tile(atContent: $0.convert(start, from: nil)) }
+            guard let id = startTile ?? session.tile(at: location) else { return }
+            session.beginSweep(on: id)
             coordinator.startAutoscroll()
         case .changed:
             coordinator.sweepToFinger()

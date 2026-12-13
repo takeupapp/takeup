@@ -769,6 +769,16 @@ final class CardSession {
         tileFrames().first { $0.frame.contains(point) }?.id
     }
 
+    /// The shot whose tile is under `point`, in the grid's scrolling content (`LayoutTracker.content`).
+    func tile(atContent point: CGPoint) -> MediaItem.ID? {
+        guard let grid = layout.gridInContent else { return nil }
+        let local = CGPoint(x: point.x - grid.minX, y: point.y - grid.minY)
+        for row in rows.rows {
+            if let hit = zip(row.items, row.frames).first(where: { $0.1.contains(local) }) { return hit.0.id }
+        }
+        return nil
+    }
+
     /// The shot nearest `point` in the grid's scrolling content (`LayoutTracker.content`), which
     /// holds still while the grid scrolls: the row level with it, or the nearest, then the shot in
     /// that row nearest sideways. So the gaps between shots and the margins carry a sweep on

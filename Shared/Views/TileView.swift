@@ -45,7 +45,7 @@ struct TileView: View {
     /// Not on the iPhone, where it would cover much of a small tile.
     @ViewBuilder
     private var name: some View {
-        if hovering || isFocused, !Device.isPhone {
+        if hovering || showsFocus, !Device.isPhone {
             Text(item.stem)
                 .font(.caption2)
                 .foregroundStyle(.white)
@@ -56,7 +56,7 @@ struct TileView: View {
     /// "3 of 8", where the name shows.
     @ViewBuilder
     private var burstPlace: some View {
-        if let burst, hovering || isFocused {
+        if let burst, hovering || showsFocus {
             Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
                 .labelStyle(.titleAndIcon)
                 .font(.caption2.weight(.medium))
@@ -124,6 +124,17 @@ struct TileView: View {
         #endif
     }
 
+    /// The cursor's ring, where there's a cursor: on the Mac, or with a keyboard attached. By touch
+    /// alone it marks nothing a finger acts on, so only Select mode's picks show it.
+    private var showsFocus: Bool {
+        guard isFocused else { return false }
+        #if os(iOS)
+        return isPicking || Keyboard.isAttached
+        #else
+        return true
+        #endif
+    }
+
     /// The shot under the pointer is shown in its true colour even when rejected, so it can be
     /// judged against its neighbours. The cursor's stays shaded, so moving onto a reject still shows it.
     private var isLifted: Bool { hovering && !liftHeld }
@@ -162,7 +173,8 @@ struct TileView: View {
         ShotThumbnail(item: item)
             .overlay {
                 if bucket == .rejected, !isLifted {
-                    RejectMark()
+                    // Where its reject button shows, filled, the shade is enough.
+                    RejectMark(showsGlyph: !(showsButtons && route != nil && !isPicking))
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -231,7 +243,7 @@ struct TileView: View {
                 if let burst { BurstLine(band: burst) }
             }
             .overlay {
-                if isFocused {
+                if showsFocus {
                     // Inside the iPhone's tiles, which leave no room between them for a ring.
                     RoundedRectangle(cornerRadius: Device.isPhone ? 0 : cornerRadius + 4)
                         .strokeBorder(bucket.highlight, lineWidth: 3)
@@ -272,6 +284,8 @@ extension Color {
 /// What lies over a rejected shot: a dark shade with a large ✕, a shape as well as a colour so
 /// it doesn't depend on telling colours apart. As on the website.
 struct RejectMark: View {
+    var showsGlyph = true
+
     var body: some View {
         GeometryReader { geometry in
             // The website's glyph: 34% of a landscape tile's width, of which the ✕ fills ten
@@ -285,6 +299,7 @@ struct RejectMark: View {
                 path.addLine(to: CGPoint(x: centre.x - arm / 2, y: centre.y + arm / 2))
             }
             .stroke(Color.rejectGlyph, style: StrokeStyle(lineWidth: max(arm * 0.32, 2), lineCap: .round))
+            .opacity(showsGlyph ? 1 : 0)
         }
         .background(Color.rejectShade.opacity(0.72))
         .allowsHitTesting(false)

@@ -19,6 +19,12 @@ struct CardGridView: View {
     @State private var position = ScrollPosition()
     /// Whether the line above the grid is scrolled out of sight.
     @State private var isCaptionHidden = false
+
+    /// The iPhone leaves out what the title above already says, keeping the line only for a past
+    /// import's note or a tab to refresh.
+    private var showsCaption: Bool {
+        !Device.isPhone || session.past != nil || session.changedInTab > 0
+    }
     @AccessibilityFocusState private var spokenShot: MediaItem.ID?
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     #if os(iOS)
@@ -62,17 +68,21 @@ struct CardGridView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(session.hint(of: session.tab))
-                                .font(.detail)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                            Spacer(minLength: 12)
-                            if session.changedInTab > 0, !isCaptionHidden { RefreshTab(session: session) }
+                        if showsCaption {
+                            HStack(alignment: .firstTextBaseline) {
+                                if !Device.isPhone || session.past != nil {
+                                    Text(session.hint(of: session.tab))
+                                        .font(.detail)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                Spacer(minLength: 12)
+                                if session.changedInTab > 0, !isCaptionHidden { RefreshTab(session: session) }
+                            }
+                            // As tall as with the button, so it coming and going moves no row.
+                            .frame(minHeight: 32)
+                            .padding(.horizontal, Self.captionInset)
                         }
-                        // As tall as with the button, so it coming and going moves no row.
-                        .frame(minHeight: 32)
-                        .padding(.horizontal, Self.captionInset)
                         #if os(iOS)
                         if session.past == nil, session.tab != .onNAS, !session.isPicking, !session.displayOrder.isEmpty, verticalSizeClass != .compact {
                             TipView(GridTip(offersPhotos: session.offersPhotos))

@@ -10,10 +10,12 @@ struct FullScreenView: View {
 
     /// Room at the top for the close button, and at the bottom for the filmstrip, the buttons
     /// under it and the line of keys under those.
+    /// The top clears the buttons there, up to 44 points under a 12-point margin, by more than a
+    /// reject's outline reaches past the photo.
     #if os(iOS)
-    private static let insets = EdgeInsets(top: 56, leading: 12, bottom: Filmstrip.height + 104, trailing: 12)
+    private static let insets = EdgeInsets(top: 62, leading: 12, bottom: Filmstrip.height + 104, trailing: 12)
     #else
-    private static let insets = EdgeInsets(top: 48, leading: 12, bottom: Filmstrip.height + 92, trailing: 12)
+    private static let insets = EdgeInsets(top: 54, leading: 12, bottom: Filmstrip.height + 92, trailing: 12)
     #endif
     /// The iPad's toolbar sits right behind the close button, so it's hidden entirely there.
     #if os(iOS)
@@ -124,8 +126,10 @@ struct FullScreenView: View {
                             // fairly; the outline marks them instead.
                             if shownBucket == .rejected {
                                 RoundedRectangle(cornerRadius: presented ? 3 : 7)
-                                    .stroke(.red, lineWidth: 3)
-                                    .padding(presented ? -6 : 0)
+                                    .strokeBorder(Color.tomato, lineWidth: 3)
+                                    .padding(presented ? -3 : 0)
+                                    // Full screen's dark tomato, as on its Reject button.
+                                    .environment(\.colorScheme, .dark)
                             }
                         }
                         .animation(.easeOut(duration: 0.2), value: shownBucket)
@@ -397,7 +401,8 @@ struct FullScreenView: View {
     /// Fitted under the status bar, which full screen leaves showing.
     private func fittedFrame(in size: CGSize, below top: CGFloat, aspect: Double) -> CGRect {
         var insets = Self.insets
-        insets.top += top
+        // On its side, the HUD's own padding puts its buttons 10 points lower.
+        insets.top += top + (isShort ? 10 : 0)
         insets.bottom = isShort ? Filmstrip.height + 22 : max(insets.bottom, bottomHeight + 8)
         let available = CGRect(origin: .zero, size: size).inset(by: insets)
         let aspect = CGFloat(aspect)
@@ -589,8 +594,8 @@ struct FullScreenView: View {
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.red.opacity(0.25)))
-                    .foregroundStyle(.red)
+                    .background(Capsule().fill(Color.tomato.opacity(0.25)))
+                    .foregroundStyle(Color.tomato)
             }
         }
         // Capitals can be spelled out.
@@ -893,7 +898,7 @@ private struct FilmstripThumb: View {
             .clipShape(RoundedRectangle(cornerRadius: 3))
             .overlay {
                 if rejected {
-                    RoundedRectangle(cornerRadius: 3).strokeBorder(.red, lineWidth: 1.5)
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(Color.tomato, lineWidth: 1.5)
                 }
             }
             .contentShape(Rectangle())
