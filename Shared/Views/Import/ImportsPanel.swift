@@ -504,7 +504,8 @@ extension View {
         case .hovered: 0.1
         case .open: 0.18
         }
-        let fill = Color.primary.opacity(opacity)
+        // On the iPhone's Imports tab, white as Settings' rows are.
+        let fill = Device.isPhone && emphasis == .normal ? Color.surface : Color.primary.opacity(opacity)
         // The Mac's sidebar lists cut each text to one line otherwise.
         return lineLimit(nil)
             .padding(.horizontal, 12)
@@ -518,7 +519,7 @@ extension View {
     /// Lets a tile's own background show, with a little room between tiles.
     func panelRow() -> some View {
         #if os(iOS)
-        listRowInsets(EdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10))
+        listRowInsets(EdgeInsets(top: 3, leading: Device.isPhone ? 16 : 10, bottom: 3, trailing: Device.isPhone ? 16 : 10))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         #else

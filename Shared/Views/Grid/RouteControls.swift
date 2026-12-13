@@ -65,7 +65,9 @@ struct TileRejectButton: View {
     #endif
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            action()
+        } label: {
             Image(systemName: "xmark")
                 .font(.system(size: Self.size * 0.42, weight: .bold))
                 .foregroundStyle(.white)

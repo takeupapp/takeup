@@ -117,22 +117,15 @@ final class CardSession {
             scrollRequest += 1
         }
     }
-    /// From the sort menu's setting. Bursts are shown only in capture-date order, the only one
-    /// that keeps their frames side by side.
-    var showsBursts = true {
-        didSet { if showsBursts != oldValue { sortingRevision += 1 } }
-    }
-    /// From the sort menu's setting: a burst shows as one stacked tile, until it's spread out.
+    /// From the sort menu's setting: a burst shows as one stacked tile.
     var stacksBursts = true {
         didSet { if stacksBursts != oldValue { sortingRevision += 1 } }
-    }
-    /// Bursts spread out in the grid while the rest are stacked, by their first frames.
-    private(set) var spreadBursts: Set<MediaItem.ID> = [] {
-        didSet { if spreadBursts != oldValue { sortingRevision += 1 } }
     }
     /// The burst open in the burst view, by its first frame, where its frames are judged against
     /// each other in full screen.
     private(set) var openBurst: MediaItem.ID?
+    /// The stack the burst view went into, which closing it goes back to.
+    var openStack: Stack? { openBurst == nil ? nil : burstReturn.flatMap { stack(of: $0.tile) } }
     /// Bumped by Z, which zooms the burst view in or back out.
     private(set) var burstZoomToggles = 0
     /// Where full screen was when it opened the burst view, to go back to, and which way the user
@@ -170,7 +163,9 @@ final class CardSession {
     /// False while the full-screen image is growing out of, or shrinking back into, its tile.
     private(set) var fullScreenPresented = false
     /// How the full-screen image shrinks back into its tile: without a bounce, which would carry
-    /// it past the tile it's settling into.
+    /// it past the tile it's settling into. The tile shows again once the spring has all but
+    /// settled, a little after its nominal duration.
+    static let closingTime = Duration.milliseconds(380)
     static let closing = Animation.smooth(duration: 0.3)
     /// Bumped whenever shots are rejected or selected, which moves the cursor VoiceOver follows.
     private(set) var sortingChanges = 0
@@ -184,7 +179,10 @@ final class CardSession {
     var gridWidth: CGFloat = 900
 
     static let rowHeight: CGFloat = 250
-    static let spacing: CGFloat = 20
+    /// The iPhone's tiles are square, about this wide, so three fit across in portrait.
+    static let squareSide: CGFloat = 120
+    /// The iPhone's grid is edge to edge with hairline gaps, as in Photos, where room is short.
+    static let spacing: CGFloat = Device.isPhone ? 2 : 20
     @ObservationIgnored let layout = LayoutTracker()
     @ObservationIgnored private var prefetch: Task<Void, Never>?
     @ObservationIgnored private var lookAhead: Task<Void, Never>?
@@ -265,7 +263,7 @@ final class CardSession {
         tab = .all
         loading = nil
         refreshUndoState()
-        if let first = displayOrder.first { highlightOnly(first.id) }
+        if let first = displayOrder.first { placeCursor(on: first.id) }
         let shown = displayOrder + allShots(in: .onNAS)
         prefetch?.cancel()
         prefetch = Task { await Thumbnails.shared.prefetch(shown) }
@@ -357,7 +355,7 @@ final class CardSession {
         items = shots
         tab = .all
         loading = nil
-        if let first = displayOrder.first { highlightOnly(first.id) }
+        if let first = displayOrder.first { placeCursor(on: first.id) }
         let shown = displayOrder
         prefetch = Task { await Thumbnails.shared.prefetch(shown) }
     }
@@ -553,7 +551,7 @@ final class CardSession {
     /// Every shot in the sort menu's order, those of them the tab shows, and the grid's tiles for
     /// those: a stacked burst's first frame there stands for all of them.
     private var ordered: (all: [MediaItem], shown: [MediaItem], tiles: [MediaItem]) {
-        _ = (items, nasCopies, past, tab, tabMembers, shotOrder, showsBursts, stacksBursts, spreadBursts)
+        _ = (items, nasCopies, past, tab, tabMembers, shotOrder, stacksBursts)
         if let orderCache, orderCache.revision == sortingRevision { return (orderCache.all, orderCache.shown, orderCache.tiles) }
         let all = shotOrder.sorted(items)
         let shown = all.filter(isInTab)
@@ -574,7 +572,7 @@ final class CardSession {
         let index = burstIndex
         var frames: [MediaItem.ID: [MediaItem]] = [:]
         for shot in shown {
-            if let burst = index.place(of: shot.id)?.id, !spreadBursts.contains(burst) { frames[burst, default: []].append(shot) }
+            if let burst = index.place(of: shot.id)?.id { frames[burst, default: []].append(shot) }
         }
         return frames.filter { $0.value.count > 1 }
     }
@@ -626,7 +624,9 @@ final class CardSession {
         let shown = displayOrder
         let width = gridWidth
         if let rowsCache, rowsCache.revision == sortingRevision, rowsCache.width == width { return rowsCache.rows }
-        let rows = JustifiedLayout(items: shown, width: width, rowHeight: Self.rowHeight, spacing: Self.spacing)
+        let rows = Device.isPhone
+            ? JustifiedLayout(squares: shown, width: width, side: Self.squareSide, spacing: Self.spacing)
+            : JustifiedLayout(items: shown, width: width, rowHeight: Self.rowHeight, spacing: Self.spacing)
         rowsCache = (sortingRevision, width, rows)
         return rows
     }
@@ -649,6 +649,17 @@ final class CardSession {
         highlighted = [id]
         focusedID = id
         anchorID = id
+    }
+
+    /// Starts the keys' cursor on a shot as a card opens, showing it only when there are keys to
+    /// move it: on a touch screen alone, a ring on the first shot reads as picking it out.
+    private func placeCursor(on id: MediaItem.ID) {
+        if Keyboard.isAttached {
+            highlightOnly(id)
+        } else {
+            focusedID = id
+            anchorID = id
+        }
     }
 
     /// Takes what the grid no longer shows out of what's picked out, and moves the cursor on from
@@ -770,6 +781,16 @@ final class CardSession {
         tileFrames().first { $0.frame.contains(point) }?.id
     }
 
+    /// The shot whose tile is under `point`, in the grid's scrolling content (`LayoutTracker.content`).
+    func tile(atContent point: CGPoint) -> MediaItem.ID? {
+        guard let grid = layout.gridInContent else { return nil }
+        let local = CGPoint(x: point.x - grid.minX, y: point.y - grid.minY)
+        for row in rows.rows {
+            if let hit = zip(row.items, row.frames).first(where: { $0.1.contains(local) }) { return hit.0.id }
+        }
+        return nil
+    }
+
     /// The shot nearest `point` in the grid's scrolling content (`LayoutTracker.content`), which
     /// holds still while the grid scrolls: the row level with it, or the nearest, then the shot in
     /// that row nearest sideways. So the gaps between shots and the margins carry a sweep on
@@ -809,7 +830,10 @@ final class CardSession {
             if past.bin != nil, !rejects.isEmpty { requestRecovery(rejects) }
             return
         }
+        let rejecting = wouldReject(targets)
         toggleRejected(targets.map(\.id), movingOn: true)
+        // As full screen's Reject; keeping a reject again stays to see it land.
+        if rejecting { advanceAfterDeciding() }
     }
 
     /// Rejects the shots, or keeps them again as they were, as X does: a stacked burst all its
@@ -827,8 +851,8 @@ final class CardSession {
         return picked.isEmpty ? item(viewedID ?? focusedID).map { [$0] } ?? [] : picked
     }
 
-    /// ⇧X: rejects, never keeps, and moves on to the next shot, in full screen too, where X stays
-    /// so the verdict can be seen to land. As Lightroom's ⇧X does.
+    /// ⇧X: rejects, never keeps, and moves on to the next shot, in full screen too, whether or not
+    /// auto-advance is on. As Lightroom's ⇧X does.
     func rejectAndMoveOn() {
         guard past == nil else { return }
         let targets = targets.filter { bucket(of: $0) != .onNAS }
@@ -839,8 +863,8 @@ final class CardSession {
             mark(frames, rejected: true, from: targets.map(\.id))
         }
         if viewedID != nil {
-            stepFullScreen(stepDirection, animated: true)
-        } else if !changes, targets.count == 1, let next = shot(from: targets[0].id, step: stepDirection) {
+            stepFullScreen(onwardStep(from: fullScreenID, in: fullScreenOrder), animated: true)
+        } else if !changes, targets.count == 1, let next = shot(from: targets[0].id, step: onwardStep(from: targets[0].id, in: displayOrder.map(\.id))) {
             moveCursor(to: next)
         }
     }
@@ -862,8 +886,11 @@ final class CardSession {
         let changing = ids.compactMap(item).filter { bucket(of: $0) != .onNAS && bucket(of: $0) != target }
         guard !changing.isEmpty else { return }
         rejects.set(changing, rejected: rejected)
+        #if os(iOS)
+        if rejected { GridTip.culled() }
+        #endif
         let tiles = tiles ?? ids
-        if movingOn, viewedID == nil, tiles.count == 1, let next = shot(from: tiles[0], step: stepDirection) {
+        if movingOn, viewedID == nil, tiles.count == 1, let next = shot(from: tiles[0], step: onwardStep(from: tiles[0], in: displayOrder.map(\.id))) {
             moveCursor(to: next)
         }
         announceMove(of: changing, to: target)
@@ -909,8 +936,9 @@ final class CardSession {
         return index
     }
 
-    /// Whether the grid shows bursts, and offers what's done to them.
-    var showingBursts: Bool { showsBursts && shotOrder.key == .captureDate && past == nil }
+    /// Whether the grid shows bursts, and offers what's done to them. Only in capture-date
+    /// order, the only one that keeps a burst's frames side by side.
+    var showingBursts: Bool { shotOrder.key == .captureDate && past == nil }
 
     /// A shot's place in its burst, while bursts are shown.
     func burst(of id: MediaItem.ID?) -> BurstIndex.Place? {
@@ -971,9 +999,9 @@ final class CardSession {
 
     @discardableResult
     func highlightBurst(of ids: [MediaItem.ID]) -> Bool {
-        // Its frames can only be picked out once they're in the grid.
-        for id in ids { if let stack = stack(of: id) { spreadBursts.insert(stack.id) } }
-        let frames = burstFrames(of: ids).map(\.id)
+        // A stacked burst is picked out as its tile, which stands for every frame.
+        let tiles = Set(displayOrder.map(\.id))
+        let frames = burstFrames(of: ids).map(\.id).filter(tiles.contains)
         guard !frames.isEmpty else { return false }
         #if os(iOS)
         // Picking out shots on the iPad happens in Select mode.
@@ -987,7 +1015,7 @@ final class CardSession {
 
     // MARK: Stacks
 
-    /// Whether bursts are stacked in the grid, each one tile until it's spread out.
+    /// Whether bursts are stacked in the grid, each one tile.
     var stackingBursts: Bool { showingBursts && stacksBursts }
 
     /// A burst stacked in the grid, as its tile shows it.
@@ -1053,18 +1081,6 @@ final class CardSession {
         return Set(ids.map { tileOf[$0] ?? $0 })
     }
 
-    /// Spreads a stacked burst out in the grid, or stacks it again.
-    func toggleSpread(_ id: MediaItem.ID) {
-        guard let burst = burst(of: id)?.id else { return }
-        let tile = stack(of: id) != nil ? id : nil
-        if spreadBursts.contains(burst) { spreadBursts.remove(burst) } else { spreadBursts.insert(burst) }
-        // The cursor goes with the burst, to its first frame or back to its tile.
-        if let first = tile ?? displayOrder.first(where: { self.burst(of: $0.id)?.id == burst })?.id {
-            highlightOnly(first)
-            scrollRequest += 1
-        }
-    }
-
     // MARK: Burst view
 
     /// Goes into a stack from full screen, or from the grid by way of full screen, to step
@@ -1118,7 +1134,7 @@ final class CardSession {
         let order = viewedID == nil ? displayOrder.map(\.id) : fullScreenOrder
         let indices = frames.compactMap(order.firstIndex(of:))
         guard let first = indices.min(), let last = indices.max() else { return }
-        let next = stepDirection < 0 ? first - 1 : last + 1
+        let next = onwardStep(from: order[first], in: order) < 0 ? first - 1 : last + 1
         guard order.indices.contains(next) else { return }
         if viewedID != nil {
             showInFullScreen(order[next])
@@ -1283,16 +1299,52 @@ final class CardSession {
         send(frames: shots.map(\.id), to: shots.allSatisfy { route(of: $0) == .destinationAndPhotos } ? .destination : .destinationAndPhotos)
     }
 
-    /// P: as the Photos button, for what X acts on.
+    /// P: as the Photos button, for what X acts on. In full screen, adding a shot to Photos decides
+    /// it, so auto-advance moves on; taking it off doesn't.
     func togglePhotos() {
-        togglePhotos(targets.map(\.id))
+        let ids = targets.map(\.id)
+        let adding = offersPhotos && !ids.compactMap(item).allSatisfy { route(of: $0) == .destinationAndPhotos || route(of: $0) == nil }
+        togglePhotos(ids)
+        if adding { advanceAfterDeciding() }
     }
 
-    /// Swiping up in full screen: keeps the shot on screen, to Photos as well if asked, and moves on.
-    func keepAndMoveOn(to route: Route) {
+    static let autoAdvanceKey = "autoAdvances"
+    /// Whether deciding on a shot in full screen moves on to the next, as Lightroom's Auto Advance.
+    /// On to start with, since culling quickly is the point; off to look at each shot for longer.
+    private(set) var autoAdvances = Sandbox.defaults.object(forKey: CardSession.autoAdvanceKey) as? Bool ?? true
+
+    func setAutoAdvances(_ on: Bool, saving: Bool = true) {
+        autoAdvances = on
+        if saving { Sandbox.defaults.set(on, forKey: Self.autoAdvanceKey) }
+        Announcer.say(on ? "Auto-advance on" : "Auto-advance off", .important)
+    }
+
+    /// Full screen's Keep: keeps the shot on screen again as it was, if it's a reject.
+    func keepInFullScreen() {
         guard past == nil, let shot = item(viewedID) else { return }
-        send([shot.id], to: route)
-        stepFullScreen(stepDirection, animated: true)
+        if !wouldReject([shot]) { toggleRejected([shot.id]) }
+        advanceAfterDeciding()
+    }
+
+    /// Full screen's Reject: rejects the shot on screen, never keeps it.
+    func rejectInFullScreen() {
+        guard past == nil, let shot = item(viewedID) else { return }
+        if wouldReject([shot]) { toggleRejected([shot.id]) }
+        advanceAfterDeciding()
+    }
+
+    /// Moves on from the shot just decided in full screen, if auto-advance is on.
+    private func advanceAfterDeciding() {
+        guard viewedID != nil, autoAdvances else { return }
+        stepFullScreen(onwardStep(from: fullScreenID, in: fullScreenOrder), animated: true)
+    }
+
+    /// Which way culling moves on from `id`: the way the user was going, except from the first
+    /// shot, where going back has nowhere to go and they've most likely turned to work forward.
+    /// The last shot stays put going forward, as the end of the card.
+    private func onwardStep(from id: MediaItem.ID?, in order: [MediaItem.ID]) -> Int {
+        if stepDirection < 0, order.count > 1, id != nil, order.first == id { stepDirection = 1 }
+        return stepDirection
     }
 
     // MARK: Undo
@@ -1411,7 +1463,8 @@ final class CardSession {
 
     /// Jumps full screen to a shot, e.g. one clicked in the filmstrip.
     func showInFullScreen(_ id: MediaItem.ID, animated: Bool = true) {
-        guard fullScreenID != nil, fullScreenOrder.contains(id) else { return }
+        // Not while closing: the filmstrip can still land a tap or a scroll then.
+        guard viewedID != nil, fullScreenOrder.contains(id) else { return }
         lastStepAnimated = animated
         fullScreenID = id
         focusedID = id
@@ -1457,21 +1510,35 @@ final class CardSession {
             if !fullScreenClosesInPlace, highlighted.count <= 1, let focusedID {
                 highlightOnly(focusedID)
             }
-            let onScreen = focusedID.flatMap { layout.tiles[$0] }.map { layout.viewport.intersects($0) } ?? false
+            // Where the grid scrolls to the tile, even one only under a bar, the image waits to
+            // shrink into it until it's where it will stay.
+            let onScreen = focusedID.flatMap { layout.tiles[$0] }.map { layout.isClear($0, margin: 10) } ?? false
             scrollRequest += 1
             let close = { [self] in
                 withAnimation(Self.closing) {
                     fullScreenPresented = false
-                } completion: { [self] in
-                    if !fullScreenPresented { fullScreenID = nil }
+                }
+                // Timed rather than in the animation's completion, which on the iPhone's square
+                // grid didn't arrive until the window closed. Whatever changed meanwhile, unless
+                // full screen opened again: left in place, unseen, it took every touch.
+                Task { [self] in
+                    try? await Task.sleep(for: Self.closingTime)
+                    if fullScreenIsClosing, !fullScreenPresented {
+                        withAnimation(.easeOut(duration: 0.2)) { fullScreenID = nil }
+                    }
                 }
             }
             if onScreen {
                 close()
             } else {
-                // Let the scroll land so the shot has a tile on screen to shrink into.
+                // Let the scroll land so the shot has a tile on screen to shrink into. It isn't
+                // animated, so that's usually the next frame or two; the photo hangs till then.
+                let shot = focusedID
                 Task {
-                    try? await Task.sleep(for: .milliseconds(60))
+                    for _ in 0..<8 {
+                        try? await Task.sleep(for: .milliseconds(8))
+                        if let tile = shot.flatMap({ layout.tiles[$0] }), layout.isClear(tile, margin: 0) { break }
+                    }
                     close()
                 }
             }

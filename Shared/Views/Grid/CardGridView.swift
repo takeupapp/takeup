@@ -4,6 +4,9 @@
 
 import OSLog
 import SwiftUI
+#if os(iOS)
+import TipKit
+#endif
 
 /// The open tab's shots in one grid, which culling never reorders: a reject is marked where it is.
 struct CardGridView: View {
@@ -11,15 +14,27 @@ struct CardGridView: View {
 
     fileprivate static let rejectedHint = "Kept \(RejectedBin.keepDays) days in the \(Device.name)'s Rejected bin"
     /// How far the grid's rows sit from its sides and bottom.
-    nonisolated static let inset: CGFloat = 26
+    nonisolated static let inset: CGFloat = Device.isPhone ? 0 : 26
+    /// How far the line above the grid sits from the sides, where the grid itself runs to them.
+    private static let captionInset: CGFloat = Device.isPhone ? 16 : 0
 
     /// Read by the tiles through the session; here so turning it on or off in Settings redraws them.
     @AppStorage(PhotosOption.key) private var addsToPhotos = false
     @State private var position = ScrollPosition()
     /// Whether the line above the grid is scrolled out of sight.
     @State private var isCaptionHidden = false
+
+    /// The iPhone leaves out what the title above already says, keeping the line only for a past
+    /// import's note or a tab to refresh.
+    private var showsCaption: Bool {
+        !Device.isPhone || session.past != nil || session.changedInTab > 0
+    }
     @AccessibilityFocusState private var spokenShot: MediaItem.ID?
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+    #if os(iOS)
+    /// An iPhone on its side, where the tip would leave no room for the shots.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
 
     /// Room kept around a focused shot's row for its focus ring.
     private static let ringMargin: CGFloat = 10
@@ -57,21 +72,34 @@ struct CardGridView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(session.hint(of: session.tab))
-                                .font(.detail)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                            Spacer(minLength: 12)
-                            if session.changedInTab > 0, !isCaptionHidden { RefreshTab(session: session) }
+                        if showsCaption {
+                            HStack(alignment: .firstTextBaseline) {
+                                if !Device.isPhone || session.past != nil {
+                                    Text(session.hint(of: session.tab))
+                                        .font(.detail)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                Spacer(minLength: 12)
+                                if session.changedInTab > 0, !isCaptionHidden { RefreshTab(session: session) }
+                            }
+                            // As tall as with the button, so it coming and going moves no row.
+                            .frame(minHeight: 32)
+                            .padding(.horizontal, Self.captionInset)
                         }
-                        // As tall as with the button, so it coming and going moves no row.
-                        .frame(minHeight: 32)
+                        #if os(iOS)
+                        if session.past == nil, session.tab != .onNAS, !session.isPicking, !session.displayOrder.isEmpty, verticalSizeClass != .compact {
+                            TipView(GridTip(offersPhotos: session.offersPhotos))
+                                .tipBackground(Color.surface)
+                                .padding(.horizontal, Self.captionInset)
+                        }
+                        #endif
                         grid
                     }
                     .padding(.horizontal, Self.inset)
                     .padding(.top, 12)
-                    .padding(.bottom, Self.inset)
+                    // The iPhone's grid runs to the sides, but not right up to the bars below it.
+                    .padding(.bottom, Device.isPhone ? 12 : Self.inset)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     #if os(iOS)
@@ -130,7 +158,7 @@ struct CardGridView: View {
             // arrow keys, and to the shot last viewed when full screen closes.
             .onChange(of: session.focusedID) { speakFocusedShot() }
             .onChange(of: session.sortingChanges) { speakFocusedShot() }
-            .onChange(of: session.fullScreenID) { _, id in if id == nil { speakFocusedShot() } }
+            .background { FullScreenChange(session: session) { if $0 == nil { speakFocusedShot() } } }
         }
         .overlay {
             if let loading = session.loading {
@@ -149,6 +177,7 @@ struct CardGridView: View {
                     .frame(maxWidth: .infinity, minHeight: 60)
                     .padding(.horizontal, 12)
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5])).foregroundStyle(.quaternary))
+                    .padding(.horizontal, Self.captionInset)
             } else {
                 let offersPhotos = session.offersPhotos
                 let isPicking = session.isPicking
@@ -157,16 +186,15 @@ struct CardGridView: View {
                     let isHighlighted = highlighted.contains(item.id)
                     let bucket = session.bucket(of: item)
                     let stack = session.stack(of: item.id)
-                    let stacking = session.stackingBursts
                     TileView(item: stack?.cover ?? item, bucket: stack.map { $0.kept == 0 ? .rejected : .selected } ?? bucket, isFocused: isHighlighted,
                              alreadyOnNAS: bucket == .onNAS || stack != nil ? [] : session.filesOnNAS(item), note: session.past?.notes[item.id], isPast: session.past != nil,
                              route: session.tileRoute(of: item), offersPhotos: offersPhotos, act: { session.act($0, on: item.id) },
                              burst: stack == nil ? session.burstBand(of: item.id) : nil, isPicking: isPicking,
-                             stack: stack, toggleSpread: stacking ? { session.toggleSpread(item.id) } : nil)
+                             stack: stack)
+                        .equatable()
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.tiles[item.id] = $0 }
                         .id(item.id)
-                        // The full-screen image stands in for the tile while it is open.
-                        .opacity(session.fullScreenID == item.id ? 0 : 1)
+                        .modifier(HiddenUnderFullScreen(session: session, id: item.id))
                         .modifier(TilePress(item: item, bucket: bucket, session: session))
                         .modifier(ShotActions(item: item, bucket: bucket, session: session, isHighlighted: isHighlighted))
                         .accessibilityFocused($spokenShot, equals: item.id)
@@ -261,8 +289,7 @@ extension CardSession {
     func hint(of tab: Tab) -> String {
         guard let past else {
             switch tab {
-            case .all: return "\(routeHint) · Rejects are \(CardGridView.rejectedHint.lowercasedFirst)"
-            case .selected: return routeHint
+            case .all, .selected: return routeHint
             case .photos: return "Added to Photos once \(count(of: .photos) == 1 ? "it's" : "they're") \(destination.located)\(PhotosOption.includesRaw() ? ", with RAW files" : "")"
             case .rejected: return CardGridView.rejectedHint
             case .onNAS: return nasSummary
@@ -280,7 +307,7 @@ extension CardSession {
             ? "\(past.hiddenShots) not shown, as \(past.hiddenShots == 1 ? "it isn't" : "they aren't") \(past.located) right now"
             : "Connect \(destination.phrase) to see \(past.hiddenShots == 1 ? "it" : "them")"
         #else
-        return "\(past.located.capitalizedFirst) · \(past.hiddenShots) not shown, as this iPad's copies are gone"
+        return "\(past.located.capitalizedFirst) · \(past.hiddenShots) not shown, as this \(Device.name)'s copies are gone"
         #endif
     }
 
@@ -401,5 +428,18 @@ struct RowsView<Tile: View>: View {
                 .id(key)
             }
         }
+    }
+}
+
+/// The full-screen image stands in for the tile while it's open. Read here rather than where the
+/// tiles are made, so opening or closing a shot redraws this alone and not every tile.
+private struct HiddenUnderFullScreen: ViewModifier {
+    let session: CardSession
+    let id: MediaItem.ID
+
+    func body(content: Content) -> some View {
+        let hidden = session.fullScreenID == id
+        // At once, under the photo fading off it; fading in too, the two would thin out together.
+        content.opacity(hidden ? 0 : 1).animation(nil, value: hidden)
     }
 }

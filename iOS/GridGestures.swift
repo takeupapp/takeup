@@ -35,7 +35,37 @@ struct TilePress: ViewModifier {
                         session.highlightOnly(item.id)
                     }
                 }
+            } preview: {
+                ShotPreview(item: session.stack(of: item.id)?.cover ?? item)
             }
+    }
+}
+
+/// The whole shot, uncropped, over a touched-and-held tile's menu, as Photos shows one.
+private struct ShotPreview: View {
+    let item: MediaItem
+
+    @State private var image: CGImage?
+
+    init(item: MediaItem) {
+        self.item = item
+        _image = State(initialValue: Thumbnails.shared.cached(for: item, maxPixelSize: Thumbnails.gridSize))
+    }
+
+    var body: some View {
+        let width: CGFloat = Device.isPhone ? 340 : 480
+        Group {
+            if let image {
+                Image(decorative: image, scale: 1).resizable()
+            } else {
+                Color.black
+            }
+        }
+        .frame(width: width, height: width / CGFloat(max(item.aspectRatio, 0.1)))
+        .task(id: item.id) {
+            guard image == nil else { return }
+            image = await Thumbnails.shared.image(for: item, maxPixelSize: Thumbnails.gridSize)
+        }
     }
 }
 
@@ -187,12 +217,15 @@ struct SelectSweep: UIGestureRecognizerRepresentable {
         switch recognizer.state {
         case .began:
             let moved = recognizer.translation(in: nil)
-            let start = CGPoint(x: location.x - moved.x, y: location.y - moved.y)
-            guard let id = session.tile(at: start) ?? session.tile(at: location) else { return }
-            session.beginSweep(on: id)
             if let window = recognizer.view?.window {
                 coordinator.findScrollView(at: coordinator.finger, in: window)
             }
+            // Through the grid's scroll view, as the sweep goes on, rather than the window's
+            // space, which the iPhone's tiles inside a navigation stack don't share an origin with.
+            let start = CGPoint(x: coordinator.finger.x - moved.x, y: coordinator.finger.y - moved.y)
+            let startTile = coordinator.scrollView.flatMap { session.tile(atContent: $0.convert(start, from: nil)) }
+            guard let id = startTile ?? session.tile(at: location) else { return }
+            session.beginSweep(on: id)
             coordinator.startAutoscroll()
         case .changed:
             coordinator.sweepToFinger()

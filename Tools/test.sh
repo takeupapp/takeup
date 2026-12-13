@@ -7,7 +7,7 @@
 # /tmp/takeup-tests and the simulator.
 #
 #   Tools/test.sh                              # the Mac's tests, then the iPad's
-#   Tools/test.sh mac                          # or ipad
+#   Tools/test.sh mac                          # or ipad, or iphone
 #   Tools/test.sh mac TakeupTests/ImportTests  # only these (Swift Testing needs the test's "()")
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,7 +18,7 @@ if [[ -z ${TAKEUP_TEST_LOCKED:-} ]]; then
 fi
 
 platform=all
-case ${1:-} in mac|ipad|all) platform=$1; shift ;; esac
+case ${1:-} in mac|ipad|iphone|all) platform=$1; shift ;; esac
 xcodegen generate -q
 name=$(basename "$PWD")-$(print -rn -- "$PWD" | md5 -q | cut -c1-6)
 derived=/tmp/takeup-dd-$name
@@ -59,6 +59,8 @@ run() {
 }
 
 only=("${@#*/}")
-[[ $platform == ipad ]] || run mac Takeup TakeupTests 'platform=macOS,arch=arm64' "${only[@]}"
-[[ $platform == mac ]] || run ipad TakeupPadTests TakeupPadTests 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' "${only[@]}"
+[[ $platform == ipad || $platform == iphone ]] || run mac Takeup TakeupTests 'platform=macOS,arch=arm64' "${only[@]}"
+[[ $platform == mac || $platform == iphone ]] || run ipad TakeupPadTests TakeupPadTests 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' "${only[@]}"
+# The iPad's build serves the iPhone too, so it's only run when asked for.
+[[ $platform == iphone ]] && run iphone TakeupPadTests TakeupPadTests 'platform=iOS Simulator,name=iPhone 17' "${only[@]}"
 exit $failed

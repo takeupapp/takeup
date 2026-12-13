@@ -77,22 +77,8 @@ struct OnboardingPage<Content: View>: View {
         }
         #endif
         .safeAreaInset(edge: .bottom) {
-            Button(action: onContinue) {
-                HStack {
-                    if isWorking { ProgressView().controlSize(.small) }
-                    Text(action)
-                }
-                // Not `.secondary`, which is a faint white on the Mac's button.
-                .foregroundStyle(canContinue && !isWorking ? Color.onAccent : Color.secondary)
-                .frame(maxWidth: 360)
-                .padding(.vertical, 4)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
-            .disabled(!canContinue || isWorking)
-            .padding()
-            .frame(maxWidth: .infinity)
+            PageActions(title: action, isEnabled: canContinue, isWorking: isWorking, action: onContinue)
+                .padding()
             #if os(iOS)
             .background(Color.paper)
             #else

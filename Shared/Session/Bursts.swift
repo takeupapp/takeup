@@ -24,8 +24,6 @@ nonisolated enum Bursts {
     /// Two frames are as quickly culled one at a time.
     static let minimumFrames = 3
 
-    /// The sort menu's Show Bursts, kept per device.
-    static let shownKey = "showsBursts"
     /// The sort menu's Stack Bursts, kept per device.
     static let stackedKey = "stacksBursts"
 

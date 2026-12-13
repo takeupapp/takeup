@@ -19,38 +19,121 @@ struct CullControls: View {
     let reject: () -> Void
     let photos: () -> Void
     var burstAction: () -> Void = {}
+    /// Each button's icon above a short title, where a row of full titles wouldn't fit.
+    var isCompact = false
 
     enum BurstAction: Equatable {
         /// Keeps only these frames, rejecting the rest of their bursts.
         case keepOnly(count: Int)
-        /// Goes into a stack's frames.
-        case open(frames: Int)
+        /// Goes into a stack's frames, saying how many are kept when it's some but not all.
+        case open(frames: Int, kept: Int)
     }
 
     var body: some View {
         HStack(spacing: 8) {
-            CullButton(rejects ? "Reject" : "Keep", isOn: !rejects, tint: .tomato,
+            CullButton(rejects ? "Reject" : "Keep", isOn: !rejects, tint: .tomato, isCompact: isCompact,
                        help: rejects ? "Reject: don't import it (X)" : "Keep it again (X)", action: reject) {
                 Image(systemName: rejects ? "xmark" : "arrow.uturn.backward")
             }
             if let isForPhotos {
-                CullButton("Photos", isOn: isForPhotos, tint: .white,
+                CullButton("Photos", isOn: isForPhotos, tint: .white, isCompact: isCompact,
                            help: isForPhotos ? "Don't add to Photos (P)" : "Add to Photos as well (P)", action: photos) {
                     PhotosGlyph(isOn: isForPhotos)
                 }
             }
-            switch burst {
-            case .keepOnly(let count):
-                CullButton(count > 1 ? "Keep Only These" : "Keep Only This", isOn: false, tint: .white,
-                           help: "Keep \(count > 1 ? "these" : "this") and reject the rest of the burst (B)", action: burstAction) {
-                    Image(systemName: "checkmark.rectangle.stack")
+            if let burst { BurstButton(action: burst, isCompact: isCompact, perform: burstAction) }
+        }
+        .font(.callout.weight(.semibold))
+        .lineLimit(1)
+    }
+}
+
+/// A burst's action, after the marks: keep only the frames picked out, or go into a stack.
+struct BurstButton: View {
+    let action: CullControls.BurstAction
+    var isCompact = false
+    let perform: () -> Void
+
+    var body: some View {
+        switch action {
+        case .keepOnly(let count):
+            CullButton(isCompact ? "Keep Only" : count > 1 ? "Keep Only These" : "Keep Only This", isOn: false, tint: .white, isCompact: isCompact,
+                       help: "Keep \(count > 1 ? "these" : "this") and reject the rest of the burst (B)", action: perform) {
+                Image(systemName: "checkmark.rectangle.stack")
+            }
+        case .open(let frames, let kept):
+            // As the stack's badge in the grid says it.
+            CullButton(kept == 0 || kept == frames ? "\(frames) Frames" : "\(kept) of \(frames) Kept", isOn: false, tint: .white, isCompact: isCompact, help: "See the burst's frames (Return)", action: perform) {
+                Image(systemName: "square.stack")
+            }
+        }
+    }
+}
+
+/// Full screen's verdicts, always all there with the shot's own filled, so each stays where the
+/// thumb learnt it: Reject, Keep, and Photos as well where it's offered.
+struct DecisionButtons: View {
+    let route: CardSession.Route
+    let offersPhotos: Bool
+    /// Shares out the width between them, along the bottom of an iPhone.
+    var fills = false
+    let reject: () -> Void
+    let keep: () -> Void
+    let photos: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            CullButton("Reject", isOn: route == .nowhere, tint: .tomato, fills: fills, help: "Reject: don't import it (X)", action: reject) {
+                Image(systemName: "xmark")
+            }
+            CullButton("Keep", isOn: route != .nowhere, tint: .white, fills: fills, help: "Keep it (X keeps a reject again)", action: keep) {
+                Image(systemName: "checkmark")
+            }
+            if offersPhotos {
+                let isOn = route == .destinationAndPhotos
+                CullButton("Photos", isOn: isOn, tint: .white, fills: fills,
+                           help: isOn ? "Don't add to Photos (P)" : "Keep it and add it to Photos as well (P)", action: photos) {
+                    PhotosGlyph(isOn: isOn)
                 }
-            case .open(let frames):
-                CullButton("\(frames) Frames", isOn: false, tint: .white, help: "See the burst's frames (Return)", action: burstAction) {
-                    Image(systemName: "square.stack")
+            }
+        }
+        .font(.callout.weight(.semibold))
+        .lineLimit(1)
+    }
+}
+
+/// A past import's verdict in full screen, where nothing can be decided: what became of the shot,
+/// filled as its button would be, and uploading a reject after all. The same capsules as
+/// `DecisionButtons`, so the row is the same height from shot to shot.
+struct PastVerdict: View {
+    enum Outcome {
+        case imported
+        case rejected
+        case viewOnly(where: String)
+    }
+
+    let outcome: Outcome
+    /// Offered for a reject that can still be uploaded.
+    let upload: (title: String, help: String, action: () -> Void)?
+    var fills = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                switch outcome {
+                case .imported:
+                    CullCapsule("Imported", isOn: true, tint: .white, fills: fills) { Image(systemName: "checkmark") }
+                case .rejected:
+                    CullCapsule("Rejected", isOn: true, tint: .tomato, fills: fills) { Image(systemName: "xmark") }
+                case .viewOnly(let place):
+                    CullCapsule("\(place) · View Only", isOn: false, tint: .white, fills: fills) { Image(systemName: "eye") }
                 }
-            case nil:
-                EmptyView()
+            }
+            .accessibilityElement(children: .combine)
+            if let upload {
+                CullButton(upload.title, isOn: false, tint: .white, fills: fills, help: upload.help, action: upload.action) {
+                    Image(systemName: "arrow.up.circle")
+                }
             }
         }
         .font(.callout.weight(.semibold))
@@ -63,16 +146,51 @@ private struct CullButton<Icon: View>: View {
     let title: String
     let isOn: Bool
     let tint: Color
+    let isCompact: Bool
+    let fills: Bool
     let help: String
     let action: () -> Void
     @ViewBuilder let icon: Icon
 
-    init(_ title: String, isOn: Bool, tint: Color, help: String, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) {
+    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, fills: Bool = false, help: String,
+         action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) {
         self.title = title
         self.isOn = isOn
         self.tint = tint
+        self.isCompact = isCompact
+        self.fills = fills
         self.help = help
         self.action = action
+        self.icon = icon()
+    }
+
+    var body: some View {
+        Button(action: action) {
+            CullCapsule(title, isOn: isOn, tint: tint, isCompact: isCompact, fills: fills) { icon }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .animation(.easeOut(duration: 0.15), value: isOn)
+    }
+}
+
+/// The capsule every full-screen control is drawn in, button or not, so they share a height.
+private struct CullCapsule<Icon: View>: View {
+    let title: String
+    let isOn: Bool
+    let tint: Color
+    let isCompact: Bool
+    let fills: Bool
+    @ViewBuilder let icon: Icon
+
+    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, fills: Bool = false, @ViewBuilder icon: () -> Icon) {
+        self.title = title
+        self.isOn = isOn
+        self.tint = tint
+        self.isCompact = isCompact
+        self.fills = fills
         self.icon = icon()
     }
 
@@ -85,21 +203,25 @@ private struct CullButton<Icon: View>: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                icon
-                Text(title)
+        Group {
+            if isCompact {
+                VStack(spacing: 3) {
+                    icon.frame(height: 20)
+                    Text(title).font(.caption2.weight(.semibold))
+                }
+                .frame(minWidth: 58, minHeight: 50)
+                .padding(.horizontal, 5)
+            } else {
+                HStack(spacing: 6) {
+                    icon
+                    Text(title)
+                }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: fills ? .infinity : nil, minHeight: fills ? 50 : height)
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: height)
-            .foregroundStyle(isOn ? (tint == .white ? Color.rejectShade : .white) : .white.opacity(0.9))
-            .background(isOn ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .animation(.easeOut(duration: 0.15), value: isOn)
+        .foregroundStyle(isOn ? (tint == .white ? Color.rejectShade : .white) : .white.opacity(0.9))
+        .background(isOn ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
     }
 }
 

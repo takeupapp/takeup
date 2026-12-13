@@ -142,9 +142,6 @@ struct BurstSessionTests {
         #expect(session.burst(of: ids[1]) == nil)
         #expect(!session.perform("b", command: false))
 
-        session.shotOrder = ShotOrder(key: .captureDate, ascending: true)
-        session.showsBursts = false
-        #expect(session.burst(of: ids[1]) == nil)
     }
 
     @Test func bKeepsTheShotRejectsTheRestOfItsBurstAndMovesOn() async throws {
@@ -164,8 +161,8 @@ struct BurstSessionTests {
         session.moveFocus(.left)
         #expect(session.perform("b", command: false))
         #expect(rejected(session) == [ids[0], ids[1], ids[3]])
-        // Nothing is before the burst, so the cursor stays on the keeper.
-        #expect(session.focusedID == ids[2])
+        // Nothing is before the burst, so it turns around to the shot after it.
+        #expect(session.focusedID == ids[4])
 
         session.highlightOnly(ids[7])
         session.moveFocus(.left)
@@ -249,7 +246,8 @@ struct BurstSessionTests {
         #expect(session.perform("X", command: false, shift: true))
         #expect(rejected(session) == [ids[0]])
         #expect(session.fullScreenID == ids[1])
-        // Plain X still stays, so the verdict can be seen to land.
+        // Plain X stays with auto-advance off.
+        session.setAutoAdvances(false, saving: false)
         _ = session.perform("x", command: false)
         #expect(session.fullScreenID == ids[1])
         // ⇧X never keeps a reject.
@@ -288,6 +286,17 @@ struct BurstSessionTests {
         #expect(session.burstBand(of: ids[3]) == BurstBand(position: 4, count: 4, joinsLeading: true, joinsTrailing: false))
         #expect(session.burstBand(of: ids[4]) == nil)
         #expect(session.burstBand(of: ids[5])?.joinsLeading == false)
+    }
+
+    @Test func theLineCarriesOnAcrossARowBreak() async throws {
+        let (session, ids) = try await makeBurstCard()
+        // Narrow enough that the burst wraps, whether rows are justified or the iPhone's three squares.
+        session.gridWidth = 1
+        #expect(ids[1...3].contains { session.rows.position(of: $0)?.column == 0 })
+        #expect(session.burstBand(of: ids[0]) == BurstBand(position: 1, count: 4, joinsLeading: false, joinsTrailing: true))
+        #expect(session.burstBand(of: ids[1]) == BurstBand(position: 2, count: 4, joinsLeading: true, joinsTrailing: true))
+        #expect(session.burstBand(of: ids[2]) == BurstBand(position: 3, count: 4, joinsLeading: true, joinsTrailing: true))
+        #expect(session.burstBand(of: ids[3]) == BurstBand(position: 4, count: 4, joinsLeading: true, joinsTrailing: false))
     }
 }
 
@@ -339,13 +348,12 @@ struct BurstStackTests {
         #expect(session.stack(of: ids[1]) == nil)
     }
 
-    @Test func spreadingAStackShowsItsFramesAndStackingItAgainDoesnt() async throws {
+    @Test func selectingAStackedBurstPicksOutItsTileWithoutSpreadingIt() async throws {
         let (session, ids) = try await stackedCard()
-        session.toggleSpread(ids[0])
-        #expect(session.displayOrder.map(\.id) == Array(ids[0...5]))
-        #expect(session.focusedID == ids[0])
-        session.toggleSpread(ids[2])
+        session.highlightOnly(ids[0])
+        #expect(session.highlightBurst())
         #expect(session.displayOrder.map(\.id) == [ids[0], ids[4], ids[5]])
+        #expect(session.highlighted == [ids[0]])
     }
 
     @Test func xOnAStackRejectsTheBurstAndKeepsWhatItHadKeptAgain() async throws {
@@ -428,11 +436,11 @@ struct BurstStackTests {
         #expect(session.perform("X", command: false, shift: true))
         #expect(rejected(session) == [ids[0]])
         #expect(session.fullScreenID == ids[1])
-        session.keepAndMoveOn(to: .destination)
+        session.keepInFullScreen()
         #expect(session.fullScreenID == ids[2])
+        session.setAutoAdvances(false, saving: false)
         #expect(session.perform("x", command: false))
         #expect(rejected(session) == [ids[0], ids[2]])
-        // X stays, so the verdict can be seen to land.
         #expect(session.fullScreenID == ids[2])
         session.undo()
         #expect(rejected(session) == [ids[0]])
@@ -586,6 +594,7 @@ struct BurstPhotosTests {
         let frames = try ids[0...3].map { try #require(session.item($0)) }
         #expect(frames.map(session.isForPhotos) == [false, true, false, false])
         // Photos on a reject keeps it.
+        session.setAutoAdvances(false, saving: false)
         session.showInFullScreen(ids[2])
         #expect(session.perform("x", command: false))
         #expect(session.perform("p", command: false))
