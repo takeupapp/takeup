@@ -412,7 +412,7 @@ extension ImporterEraseTests {
     }
 
     private func importer(_ copyAhead: CopyAhead) -> Importer {
-        Importer(seesCards: true, eraseSetting: { .never }, copyAhead: copyAhead) { _, _ in }
+        Importer(eraseSetting: { .never }, copyAhead: copyAhead) { _, _ in }
     }
 
     /// Nothing is read from the card then, so nothing else made the import wait.

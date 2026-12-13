@@ -21,7 +21,7 @@ xcodegen generate
 open Takeup.xcodeproj
 ```
 
-- **Takeup** is the Mac app, and **TakeupPad** the iPad app.
+- **Takeup** is the Mac app, and **TakeupPad** the iPad and iPhone app.
 - To run it on a device, set `DEVELOPMENT_TEAM` in `project.yml` to your own team, and change the
   bundle IDs (`com.keeganjones.…`) to your own. Sharing the NAS through iCloud Keychain needs a paid
   developer account; the rest works without one.
@@ -51,7 +51,7 @@ Takeup copies and erases real files, so there are ways to work on it without tou
 | `Shared/Destinations/`, `Shared/NAS/`, `Shared/Photos/` | Where shots go: a folder, a NAS (its settings, passwords and sharing between devices) or the Photos library |
 | `Shared/TestMode/` | Test Mode, and the made-up cards and faults it tries imports with. Not in Release builds |
 | `Shared/Views/`, `Shared/Support/` | The views, and the log, sandbox and helpers |
-| `macOS/`, `iOS/` | What differs: card access, SMB (Finder's mounts on Mac, [AMSMB2](https://github.com/amosavian/AMSMB2) on iPad), background work and a few views |
+| `macOS/`, `iOS/` | What differs: card access, SMB (Finder's mounts on Mac, [AMSMB2](https://github.com/amosavian/AMSMB2) on iPad and iPhone), background work and a few views |
 | `TakeupTests/` | Unit tests for both apps, in folders named like `Shared/`'s |
 | `TakeupPadUITests/` | A driver for trying the iPad app in the simulator (`Tools/ipad-sandbox.sh`) |
 | `Sample Shots/` | The card that comes with the app |

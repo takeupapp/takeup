@@ -10,42 +10,60 @@ struct CardWorkspace<Placeholder: View>: View {
     @ViewBuilder let placeholder: Placeholder
 
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
-    @AppStorage(Bursts.shownKey) private var showsBursts = true
     @AppStorage(Bursts.stackedKey) private var stacksBursts = true
 
     var body: some View {
+        layout
+            .environment(\.destination, session.destination)
+            .onChange(of: order, initial: true) { session.shotOrder = order }
+            .onChange(of: stacksBursts, initial: true) { session.stacksBursts = stacksBursts }
+            // Photos's tab goes when Photos is turned off.
+            .onChange(of: session.tabs) { _, tabs in
+                if !tabs.contains(session.tab) { session.tab = .all }
+            }
+            .onChange(of: session.loading) { old, loading in
+                if let news = news(of: loading, after: old) { Announcer.say(news) }
+            }
+    }
+
+    /// On the Mac the banner sits above the grid. On iOS the grid runs on under the banner, the
+    /// navigation bar and the tab bar, which float over it in glass.
+    @ViewBuilder
+    private var layout: some View {
+        #if os(macOS)
         VStack(spacing: 0) {
-            if let past = session.past {
-                PastImportBanner(past: past, destination: session.library.destination) { Task { await session.closePast() } }
-            }
-            ZStack {
-                if session.source == nil {
-                    placeholder
-                        // Fills the window like the grid does, or what's below rises with it.
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    CardGridView(session: session)
-                    SelectionOverlay(session: session)
-                }
-                #if os(macOS)
-                // The drag-select rectangle is placed in `LayoutTracker.space`, which this stack
-                // shares an origin with on the Mac. The iPad's starts under the toolbar, so it
-                // draws the rectangle over the whole window.
-                MarqueeView(session: session)
-                #endif
-            }
-            .clipped()
+            banner
+            work.clipped()
         }
-        .environment(\.destination, session.destination)
-        .onChange(of: order, initial: true) { session.shotOrder = order }
-        .onChange(of: showsBursts, initial: true) { session.showsBursts = showsBursts }
-        .onChange(of: stacksBursts, initial: true) { session.stacksBursts = stacksBursts }
-        // Photos's tab goes when Photos is turned off.
-        .onChange(of: session.tabs) { _, tabs in
-            if !tabs.contains(session.tab) { session.tab = .all }
+        #else
+        work.safeAreaInset(edge: .top, spacing: 0) { banner }
+        #endif
+    }
+
+    @ViewBuilder
+    private var banner: some View {
+        // The iPhone's is above its tabs.
+        if let past = session.past, !Device.isPhone {
+            PastImportBanner(past: past, destination: session.library.destination) { Task { await session.closePast() } }
         }
-        .onChange(of: session.loading) { old, loading in
-            if let news = news(of: loading, after: old) { Announcer.say(news) }
+    }
+
+    private var work: some View {
+        ZStack {
+            if session.source == nil {
+                placeholder
+                    // Fills the window like the grid does, or what's below rises with it.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                CardGridView(session: session)
+                SelectionOverlay(session: session)
+            }
+            #if os(macOS)
+            // The drag-select rectangle is placed in `LayoutTracker.space`, which this stack
+            // shares an origin with on the Mac. The iPad's starts under the toolbar, so it
+            // draws the rectangle over the whole window.
+            MarqueeView(session: session)
+            #endif
         }
     }
 
@@ -73,10 +91,10 @@ struct TabPicker: View {
 
     var body: some View {
         #if os(macOS)
-        tabs.pickerStyle(.segmented).fixedSize()
+        TabChoices(session: session).pickerStyle(.segmented).fixedSize()
         #else
         ViewThatFits(in: .horizontal) {
-            tabs.pickerStyle(.segmented).fixedSize()
+            TabChoices(session: session).pickerStyle(.segmented).fixedSize()
             menu
         }
         #endif
@@ -87,7 +105,7 @@ struct TabPicker: View {
     /// the segmented control it stands in for, showing the tab it's on.
     private var menu: some View {
         Menu {
-            tabs.pickerStyle(.inline)
+            TabChoices(session: session).pickerStyle(.inline)
         } label: {
             HStack(spacing: 6) {
                 Text("\(session.title(of: session.tab)) \(session.count(of: session.tab))")
@@ -109,8 +127,13 @@ struct TabPicker: View {
         .accessibilityValue(session.spokenTitle(of: session.tab))
     }
     #endif
+}
 
-    private var tabs: some View {
+/// The tabs to pick from, each with its count: `TabPicker`'s, and the iPhone's title menu.
+struct TabChoices: View {
+    @Bindable var session: CardSession
+
+    var body: some View {
         Picker("Show", selection: $session.tab) {
             ForEach(session.tabs) { tab in
                 let count = session.count(of: tab)
@@ -127,10 +150,9 @@ struct TabPicker: View {
 }
 
 /// The grid's order, as in Finder: by capture date, name, type or size, either way round; and
-/// whether bursts are shown, which only capture date keeps together.
+/// whether bursts are stacked, which only capture date keeps together.
 struct SortMenu: View {
     @AppStorage(ShotOrder.storageKey) private var order = ShotOrder()
-    @AppStorage(Bursts.shownKey) private var showsBursts = true
     @AppStorage(Bursts.stackedKey) private var stacksBursts = true
 
     var body: some View {
@@ -145,11 +167,8 @@ struct SortMenu: View {
             }
             .pickerStyle(.inline)
             Section {
-                Toggle("Show Bursts", isOn: $showsBursts)
-                    .disabled(order.key != .captureDate)
-                    .help("Marks shots taken in quick succession. Only when sorted by capture date.")
                 Toggle("Stack Bursts", isOn: $stacksBursts)
-                    .disabled(order.key != .captureDate || !showsBursts)
+                    .disabled(order.key != .captureDate)
                     .help("Shows each burst as one stack, to open and choose keepers from.")
             }
         } label: {

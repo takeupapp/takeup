@@ -14,6 +14,7 @@ struct TakeupPadApp: App {
         ErrorReporting.start()
         ActivityLog.noteLaunch()
         Diagnostics.shared.start()
+        GridTip.configure()
         if !Sandbox.isOn { TipJar.shared.start() }
         let access = CardAccess()
         _access = State(initialValue: access)

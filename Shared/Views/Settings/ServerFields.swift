@@ -15,7 +15,7 @@ struct ServerFields: View {
 
     var body: some View {
         SettingsField("Server", text: $settings.homeAddress, prompt: "DiskStation.local")
-        SettingsField("User", text: $settings.user, prompt: Device.name == "iPad" ? "Required" : "Optional")
+        SettingsField("User", text: $settings.user, prompt: NASPasswords.areKept ? "Required" : "Optional")
         #if os(iOS)
         PasswordField(password: $password)
         #endif

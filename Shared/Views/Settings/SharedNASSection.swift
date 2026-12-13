@@ -38,7 +38,7 @@ struct SharedNASSection: View {
 
     private var footer: String {
         if sync.isOn {
-            return "This NAS and its password are shared with your other devices through iCloud Keychain."
+            return "Shared with your other devices through iCloud Keychain."
         }
         guard let nas = sync.shared?.nas else { return "Share this NAS and its password with your other devices through iCloud Keychain." }
         return "Your other devices use \(nas.summary). Turn this on to use it here too."

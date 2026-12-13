@@ -8,14 +8,14 @@ import Testing
 
 /// A card whose import ended before it was decided on, or partway through erasing it.
 extension ImporterEraseTests {
-    private func openedShots() async -> [[CardFile]] {
+    func openedShots() async -> [[CardFile]] {
         let session = CardSession(library: NASIndex(), rejects: rejects)
         await session.open(card)
         return session.items.map(\.files)
     }
 
     @Test func anImportWhoseEraseWasCutShortSaysItsCopiesMayBeTheOnlyOnes() async throws {
-        let importer = Importer(seesCards: true, deleteFiles: { verdict, card, volume, gone in
+        let importer = Importer(deleteFiles: { verdict, card, volume, gone in
             var first = verdict
             first.erasable = Array(verdict.erasable.prefix(1))
             var deletion = await CardEraser.delete(first, from: card, volume: volume, gone: gone)
@@ -103,21 +103,21 @@ extension ImporterEraseTests {
         await again.retire()
     }
 
-    /// A crash while deleting after an upload, with the card out at the next launch.
+    /// A crash while deleting after an upload.
     @Test func aCardCutShortAfterItsUploadIsNotSaidToBeWhole() async throws {
         let first = importer()
         try await copyCard(first, .afterUpload)
         first.finish(.eraseWhenUploaded)
         try flagged()
-        try FileManager.default.moveItem(at: card, to: card.deletingLastPathComponent().appending(path: "pulled"))
         try connectNAS()
-        var said: [String] = []
-        let second = Importer(seesCards: true, eraseSetting: { .afterUpload }) { said += [$0, $1] }
+        let second = importer()
         second.startWorking()
-        try await until("the card is given up on") { second.history.first?.card != nil }
-        #expect(second.history.first?.card == .partlyErased)
-        #expect(said.contains("SANDCARD was only partly erased"))
-        #expect(!said.contains { $0.contains("everything is still on it") || $0.contains("wasn't erased") })
+        let job = try #require(second.jobs.first)
+        #expect(job.card == nil && job.notErased == .interrupted && job.mayHaveErased)
+        second.offerCardChoice(for: card, shots: await openedShots(), nasCopies: [:])
+        try #require(second.step == .choosing)
+        second.finish(.leave)
+        #expect(second.jobs.first?.card == .partlyErased)
         await second.retire()
     }
 
@@ -145,17 +145,14 @@ extension ImporterEraseTests {
     }
 
     @Test func afterAnUploadNothingIsErasedUntilItIsSavedThatItWillBe() async throws {
-        let first = importer()
-        try await copyCard(first, .afterUpload)
-        first.finish(.eraseWhenUploaded)
+        let second = importer()
+        try await copyCard(second, .afterUpload)
+        second.finish(.eraseWhenUploaded)
         try connectNAS()
-        let second = importer(seesCards: false)
-        second.startWorking()
-        try await until("the upload finishes") { !second.history.isEmpty && second.activity == .idle }
         let folder = ImportRecord.folder.path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
-        second.cardsRestored()
+        second.startWorking()
         try await until("it says why it waits") { if case .stopped(.needsAttention) = second.activity { true } else { false } }
         #expect(left == [1, 2, 3])
         #expect(second.waitsToErase && second.history.first?.eraseStarted == nil)

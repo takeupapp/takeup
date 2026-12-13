@@ -23,6 +23,15 @@ final class LayoutTracker {
     /// coordinates.
     var windowOrigin: CGPoint = .zero
 
+    /// Whether a tile is clear of the bars over the grid, with `margin` to spare, so the grid has
+    /// no need to scroll to it.
+    func isClear(_ tile: CGRect, margin: CGFloat) -> Bool {
+        let insets = scroll.contentInsets
+        let clear = CGRect(x: viewport.minX, y: viewport.minY + insets.top,
+                           width: viewport.width, height: viewport.height - insets.top - insets.bottom)
+        return clear.insetBy(dx: 0, dy: margin).contains(tile)
+    }
+
     /// A point in the window, in `space`.
     func point(fromWindow point: CGPoint) -> CGPoint {
         CGPoint(x: point.x - windowOrigin.x, y: point.y - windowOrigin.y)

@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = "Your shots are safe on this Mac. Export again to copy the rest."
         } else if importer.waitsToErase {
             alert.messageText = "Quit before the card is erased?"
-            alert.informativeText = "Your shots are safe. Takeup carries on next time you open it, and erases the card then if it's still in the reader."
+            alert.informativeText = "Your shots are safe. Takeup carries on uploading next time you open it, and asks again whether to erase the card."
         } else {
             alert.messageText = "Quit before uploads finish?"
             alert.informativeText = "Your shots are safe on this Mac. Takeup carries on uploading them next time you open it."

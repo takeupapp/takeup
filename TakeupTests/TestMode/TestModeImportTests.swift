@@ -31,9 +31,9 @@ struct TestModeImportTests {
         }
     }
 
-    func importer(_ live: LiveDestination? = nil, _ ledgers: TestLedgers? = nil, keeps: Bool = false, seesCards: Bool = true) -> (Importer, TestCleaner) {
+    func importer(_ live: LiveDestination? = nil, _ ledgers: TestLedgers? = nil, keeps: Bool = false) -> (Importer, TestCleaner) {
         let live = live ?? self.live
-        let importer = Importer(seesCards: seesCards, target: { live.target(for: $0) }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }) { _, _ in }
+        let importer = Importer(target: { live.target(for: $0) }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }) { _, _ in }
         let cleaner = TestCleaner(ledgers: ledgers ?? bench.ledgers, target: { live.target(for: $0) }, keeps: { keeps })
         importer.testCleaner = cleaner
         return (importer, cleaner)
@@ -75,24 +75,6 @@ struct TestModeImportTests {
         importer.startWorking()
         try await copyCard(importer)
         importer.finish(.eraseWhenUploaded)
-        try await until("the card is erased") { card.left.isEmpty }
-        try await until("the test files are removed") { !cleaner.hasWork && !cleaner.isRemoving }
-        #expect(importer.jobs.first?.eraseReport?.erasedShots == 3)
-        #expect(try bench.contents() == before)
-        await importer.retire()
-    }
-
-    /// As on an iPad until it's known which cards are in.
-    @Test func `a card that's still to be erased is waited for`() async throws {
-        let (importer, cleaner) = importer(seesCards: false)
-        importer.startWorking()
-        try await copyCard(importer)
-        importer.finish(.eraseWhenUploaded)
-        try await until("everything is uploaded") { importer.pendingJobs.isEmpty }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(importer.waitsToErase)
-        #expect(testFiles.count == 3)
-        importer.cardsRestored()
         try await until("the card is erased") { card.left.isEmpty }
         try await until("the test files are removed") { !cleaner.hasWork && !cleaner.isRemoving }
         #expect(importer.jobs.first?.eraseReport?.erasedShots == 3)

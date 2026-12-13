@@ -29,7 +29,7 @@ extension ImporterEraseTests {
             comparing.set(true)
             await release.waitUntilSet()
         })
-        let importer = Importer(seesCards: true, target: { destination in
+        let importer = Importer(target: { destination in
             let destination = destination ?? NAS.destination
             return NAS.Target(destination: destination, key: destination.key(testMode: false), store: store)
         }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: { _, _ in })
@@ -52,7 +52,7 @@ extension ImporterEraseTests {
         defer { held.release() }
         let (plan, target) = try await planHeld(at: held)
         let said = Said()
-        let importer = Importer(seesCards: true, target: { _ in target }, eraseSetting: { .now }, notify: { title, _ in said.titles.append(title) })
+        let importer = Importer(target: { _ in target }, eraseSetting: { .now }, notify: { title, _ in said.titles.append(title) })
         importer.start(plan, eraseMode: .now)
         // Its record is saved after its last file is copied.
         try await until("everything is copied") { held.isHeld.isSet && !ImportRecord.all().isEmpty }
@@ -85,8 +85,10 @@ extension ImporterEraseTests {
         try connectNAS()
         let second = importer()
         second.startWorking()
-        try await until("the card is given up on") { second.history.first?.card != nil }
-        #expect(second.history.first?.notErased == .cardRemoved)
+        try await until("the upload finishes") { !second.history.isEmpty && second.activity == .idle }
+        second.offerCardChoice(for: card, shots: await openedShots(), nasCopies: [:])
+        #expect(second.step == .idle)
+        #expect(second.history.first?.notErased == .interrupted)
         #expect(left == [1, 2, 3])
     }
 }

@@ -16,9 +16,9 @@ extension ImporterEraseTests {
         try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path(percentEncoded: false))
     }
 
-    private func importer(copyFile: @escaping Importer.Copying = Importer.copyFile(_:to:progress:), setting: @escaping () -> EraseMode = { .now }) -> Importer {
+    private func reader(copyFile: @escaping Importer.Copying = Importer.copyFile(_:to:progress:), setting: @escaping () -> EraseMode = { .now }) -> Importer {
         let root = copies
-        return Importer(seesCards: true, retryDelay: .milliseconds(20), copyFile: copyFile, eraseSetting: setting,
+        return Importer(retryDelay: .milliseconds(20), copyFile: copyFile, eraseSetting: setting,
                         copyAhead: CopyAhead(root: { root }, floor: 0, isAllowed: { _ in true })) { _, _ in }
     }
 
@@ -31,7 +31,7 @@ extension ImporterEraseTests {
     }
 
     @Test(arguments: [1, 2, 3]) func aFileThatCannotBeReadIsLeftOutAndNeverErased(bad: Int) async throws {
-        let importer = importer()
+        let importer = reader()
         try allow(0, shot(bad))
         try await start(importer, .now, rejecting: [3])
         try #require(importer.step == .choosing)
@@ -55,7 +55,7 @@ extension ImporterEraseTests {
 
     @Test func itIsNotErasedOnceTheRestIsUploadedEither() async throws {
         try connectNAS()
-        let importer = importer(setting: { .afterUpload })
+        let importer = reader(setting: { .afterUpload })
         try allow(0, shot(2))
         try await start(importer, .afterUpload)
         try #require(importer.step == .choosing)
@@ -72,7 +72,7 @@ extension ImporterEraseTests {
         let raw = shot(2).deletingPathExtension().appendingPathExtension("RAF")
         try Bench.bytes(20).write(to: raw)
         try allow(0, raw)
-        let importer = importer()
+        let importer = reader()
         try await start(importer, .now)
         try #require(importer.step == .choosing)
         #expect(importer.jobs.first?.shots == 3)
@@ -86,7 +86,7 @@ extension ImporterEraseTests {
 
     @Test func aFileReadAtTheSecondTryIsImported() async throws {
         let tries = Mutex(0)
-        let importer = importer(copyFile: { source, destination, progress in
+        let importer = reader(copyFile: { source, destination, progress in
             if source.lastPathComponent == "DSCF0002.JPG", tries.withLock({ $0 += 1; return $0 }) == 1 {
                 progress(500_000)
                 throw FileTransfer.Unreadable(underlying: POSIXError(.EIO))
@@ -109,7 +109,7 @@ extension ImporterEraseTests {
 
     @Test func aCardOfWhichNothingCanBeReadFails() async throws {
         for n in 1...3 { try allow(0, shot(n)) }
-        let importer = importer()
+        let importer = reader()
         try await start(importer, .now, rejecting: [3])
         guard case .failed = importer.step else { Issue.record("Expected a failure, got \(importer.step)"); return }
         #expect(importer.jobs.isEmpty && ImportRecord.all().isEmpty)
@@ -122,7 +122,7 @@ extension ImporterEraseTests {
         for n in 4...9 { try Bench.bytes(UInt8(n)).write(to: shot(n)) }
         for n in 10...30 { try Bench.bytes(UInt8(n)).write(to: card.appending(path: "DCIM/100_FUJI/DSCF00\(n).JPG")) }
         let read = Mutex<[String]>([])
-        let importer = importer(copyFile: { source, destination, progress in
+        let importer = reader(copyFile: { source, destination, progress in
             let count = read.withLock { $0.append(source.lastPathComponent); return $0.count }
             guard count <= 2 else { throw FileTransfer.Unreadable(underlying: POSIXError(.EIO)) }
             return try await Importer.copyFile(source, to: destination, progress: progress)
@@ -144,7 +144,7 @@ extension ImporterEraseTests {
     @Test func aCardPulledOutWhileBeingReadFailsTheImportAndKeepsItsCopies() async throws {
         let card = card, away = card.deletingLastPathComponent().appending(path: "pulled out")
         let reads = Mutex(0)
-        let importer = importer(copyFile: { source, destination, progress in
+        let importer = reader(copyFile: { source, destination, progress in
             guard reads.withLock({ $0 += 1; return $0 }) == 3 else { return try await Importer.copyFile(source, to: destination, progress: progress) }
             try FileManager.default.moveItem(at: card, to: away)
             throw FileTransfer.Unreadable(underlying: POSIXError(.EIO))
@@ -162,7 +162,7 @@ extension ImporterEraseTests {
     /// The third file of three fails, for want of room say.
     private func failed() async throws -> Importer {
         try allow(0, shot(1))
-        let importer = importer(copyFile: Self.copyOrFail)
+        let importer = reader(copyFile: Self.copyOrFail)
         try await start(importer, .now)
         guard case .failed = importer.step else { throw POSIXError(.EINVAL) }
         try allow(0o644, shot(1))
@@ -178,7 +178,7 @@ extension ImporterEraseTests {
         // As after relaunching, months on.
         try CardCopies.age(kept.folder, days: 90)
         CopyAhead.removeStale(in: copies)
-        let again = self.importer()
+        let again = reader()
         again.startWorking()
         try await until("they're listed again") { again.keptCopies.map(\.files) == [2] }
         await again.retire()
@@ -222,7 +222,7 @@ extension ImporterEraseTests {
 
     /// Left or erased, the card isn't done with until the user has seen what's still only on it.
     @Test(arguments: [EraseMode.now, .never]) func importingAsksAboutACardThatCouldNotAllBeRead(mode: EraseMode) async throws {
-        let importer = importer()
+        let importer = reader()
         try allow(0, shot(2))
         let session = CardSession(library: NASIndex(), rejects: rejects)
         await session.open(card)
@@ -244,7 +244,7 @@ extension ImporterEraseTests {
         let files = session.items.flatMap(\.files)
         await copyAhead.start(card: card, key: CardSession.cardKey(for: card)) { files }
         try await until("the card is copied ahead") { copyAhead.state == .done }
-        let importer = Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: { .now }, copyAhead: copyAhead) { _, _ in }
+        let importer = Importer(retryDelay: .milliseconds(20), eraseSetting: { .now }, copyAhead: copyAhead) { _, _ in }
         let plan = ImportPlan(session: session)
         try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(60)], ofItemAtPath: shot(2).path(percentEncoded: false))
         try allow(0, shot(2))
@@ -263,7 +263,7 @@ extension ImporterEraseTests {
     /// The mark couldn't be made as the import began, or was removed with earlier copies since.
     @Test func whatAnImportCopiesIsMarkedAsKeptEvenIfThatFailedAtFirst() async throws {
         let copies = copies, card = card
-        let importer = importer(copyFile: { source, destination, progress in
+        let importer = reader(copyFile: { source, destination, progress in
             if source.lastPathComponent == "DSCF0002.JPG" {
                 let folder = copies.appending(path: CardCopies.folderName(card: card, key: await CardSession.cardKey(for: card)))
                 try FileManager.default.removeItem(at: folder.appending(path: ".kept.json"))

@@ -31,10 +31,8 @@ struct ContentView: View {
                                setUp: { model.setupPutOff = false })
                 }
             }
-            if let item = session.item(session.fullScreenID) {
-                FullScreenView(session: session, item: item, bucket: session.bucket(of: item), alreadyOnNAS: session.filesOnNAS(item))
-                    .zIndex(1)
-            }
+            FullScreenHost(session: session)
+                .zIndex(1)
         }
         .coordinateSpace(.named(LayoutTracker.space))
         .clipped()
@@ -142,8 +140,10 @@ struct ContentView: View {
                     CardReportButtons(card: card, copier: cardReport)
                 }
             } label: {
+                // The card's icon even for a past import: the menu is for changing cards, and the
+                // banner already says it's a past import.
                 if let name = session.shownName, session.past != nil || session.loading == .openingPast(card: name) {
-                    Label(name, systemImage: "clock.arrow.circlepath")
+                    Label(name, systemImage: "sdcard")
                         .labelStyle(.titleAndIcon)
                         .accessibilityLabel("Import from, \(name)")
                 } else {
@@ -206,8 +206,7 @@ private struct NoCardView: View {
                 Label("Insert a Camera Card", systemImage: "sdcard")
             }
         } description: {
-            Text((ejected == nil ? "Takeup opens it as soon as it's in. " : "You can remove it now. Takeup opens the next card as soon as it's in. ")
-                + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
+            Text(ejected == nil ? "Takeup opens it as soon as it's in." : "You can remove it. Takeup opens the next card as soon as it's in.")
         } actions: {
             if destination == nil {
                 Button("Choose Where Imports Go…", action: setUp)

@@ -15,11 +15,15 @@ extension Importer {
     func startWorking() {
         guard worker == nil, !isRetired else { return }
         let saved = ImportRecord.saved()
+        let choseHere = Set(jobs.map(\.id))
         jobs = saved.records.reversed()
         unreadableImports = saved.unreadable
         for job in pendingJobs {
             Self.note("Unfinished import from \(job.cardName) (\(job.id)) found at launch: \(job.stagedCount) files to upload")
         }
+        // An erase that waited on an upload isn't carried over a quit or a crash: the card is asked
+        // about again instead, once it's open.
+        for job in jobs where job.erasesWhenUploaded && !choseHere.contains(job.id) { skipErasing(job, because: .interrupted) }
         recordDestinations()
         removeAbandonedStaging(known: saved.known)
         removeOldStaging()

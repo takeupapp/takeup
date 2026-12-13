@@ -42,7 +42,7 @@ extension ImporterEraseTests {
     }
 
     private func importer(_ copyAhead: CopyAhead) -> Importer {
-        Importer(seesCards: true, retryDelay: .milliseconds(20), copyFile: Self.copyOrFail, eraseSetting: { .never }, copyAhead: copyAhead) { _, _ in }
+        Importer(retryDelay: .milliseconds(20), copyFile: Self.copyOrFail, eraseSetting: { .never }, copyAhead: copyAhead) { _, _ in }
     }
 
     private func failImport(_ session: CardSession, with importer: Importer) async throws {

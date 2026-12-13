@@ -86,7 +86,7 @@ struct PhotosImportTests {
 
         let nas = self.nas
         let added = Mutex<[[String]]>([])
-        let importer = Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: { .never }, notify: { _, _ in }, addToPhotos: { asset in
+        let importer = Importer(retryDelay: .milliseconds(20), eraseSetting: { .never }, notify: { _, _ in }, addToPhotos: { asset in
             // Each file is on the NAS before it's added.
             for resource in asset.resources {
                 let uploaded = FileManager.default.enumerator(at: nas, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
@@ -111,7 +111,7 @@ struct PhotosImportTests {
     @Test func refusedAccessGivesUpWithoutHoldingUpTheImport() async throws {
         defer { Sandbox.defaults.removeObject(forKey: PhotosOption.key) }
         let (plan, _) = await plan()
-        let importer = Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: { .never }, notify: { _, _ in }, addToPhotos: { _ in
+        let importer = Importer(retryDelay: .milliseconds(20), eraseSetting: { .never }, notify: { _, _ in }, addToPhotos: { _ in
             throw PhotosLibrary.NotAllowed()
         })
         importer.start(plan, eraseMode: .never, asks: false)
@@ -130,7 +130,7 @@ struct PhotosImportTests {
         let (plan, _) = await plan(free: 3_000_000_000)
         #expect(plan.readsCard)
         let sources = Mutex<[URL]>([])
-        let importer = Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: { _, _ in }, addToPhotos: { asset in
+        let importer = Importer(retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: { _, _ in }, addToPhotos: { asset in
             sources.withLock { $0 += asset.resources.map(\.url) }
             let present = asset.resources.allSatisfy { $0.url.fileExists }
             #expect(present)

@@ -39,8 +39,19 @@ struct ImporterEraseTests {
 
     final class Said { var titles: [String] = [] }
 
-    func importer(_ said: Said = Said(), seesCards: Bool = true, setting: @escaping () -> EraseMode = { .afterUpload }) -> Importer {
-        Importer(seesCards: seesCards, retryDelay: .milliseconds(20), eraseSetting: setting) { title, _ in said.titles.append(title) }
+    func importer(_ said: Said = Said(), setting: @escaping () -> EraseMode = { .afterUpload }) -> Importer {
+        Importer(retryDelay: .milliseconds(20), eraseSetting: setting) { title, _ in said.titles.append(title) }
+    }
+
+    /// The app opened again with the card still in: it asks about the card once more, and is told to
+    /// erase it once uploaded.
+    func relaunched() async throws -> Importer {
+        let again = importer()
+        again.startWorking()
+        again.offerCardChoice(for: card, shots: await openedShots(), nasCopies: [:])
+        try #require(again.step == .choosing)
+        again.finish(.eraseWhenUploaded)
+        return again
     }
 
     /// Fails the import at a file that can't be read, as a full disk would, rather than going on without it.
@@ -102,7 +113,7 @@ struct ImporterEraseTests {
 
     /// Ejecting a card is only noted, as a test card is a folder.
     func importer(ejected: Ejected, ejects: Bool = true, said: Said = Said(), setting: @escaping () -> EraseMode = { .afterUpload }) -> Importer {
-        Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: setting, notify: { title, _ in said.titles.append(title) }, ejectsCard: { ejects }) { card in
+        Importer(retryDelay: .milliseconds(20), eraseSetting: setting, notify: { title, _ in said.titles.append(title) }, ejectsCard: { ejects }) { card in
             if ejected.fails { throw CocoaError(.fileWriteNoPermission) }
             ejected.cards.append(card)
             return true
@@ -240,7 +251,8 @@ struct ImporterEraseTests {
         #expect(left == [1, 2, 3])
     }
 
-    /// Quitting mid-upload included: the second importer is the app opened again.
+    /// Quitting mid-upload calls the erase off: the second importer is the app opened again, which
+    /// asks about the card once it's open.
     @Test func afterUploadErasesNothingUntilEverythingIsOnTheNAS() async throws {
         let first = importer()
         try await copyCard(first, .afterUpload)
@@ -252,10 +264,15 @@ struct ImporterEraseTests {
         let second = importer()
         second.startWorking()
         try await until("the upload finds no NAS") { if case .stopped = second.activity { true } else { false } }
-        #expect(second.erasesWhenUploaded(card))
+        #expect(!second.waitsToErase)
+        #expect(second.jobs.first?.card == nil && second.jobs.first?.notErased == .interrupted)
         #expect(left == [1, 2, 3])
 
         try connectNAS()
+        second.offerCardChoice(for: card, shots: await openedShots(), nasCopies: [:])
+        try #require(second.step == .choosing)
+        second.finish(.eraseWhenUploaded)
+        #expect(second.jobs.first?.notErased == nil)
         second.nudge()
         try await until("the card is erased") { second.history.first?.card != nil }
         let job = try #require(second.history.first)
@@ -316,42 +333,50 @@ struct ImporterEraseTests {
         try connectNAS()
         let second = importer()
         second.startWorking()
+        second.offerCardChoice(for: card, shots: await openedShots(), nasCopies: [:])
+        try #require(second.step == .choosing)
+        second.finish(.eraseWhenUploaded)
         try await until("the card is erased") { second.history.first?.card != nil }
         #expect(second.history.first?.eraseReport?.kept.map(\.reason) == [.changedOnCard])
         #expect(left == [1])
     }
 
-    @Test func aCardRemovedBeforeTheUploadIsNotErasedEvenIfItComesBack() async throws {
+    @Test func aCardRemovedBeforeTheUploadIsNotErasedUnlessChosenAgain() async throws {
         let said = Said()
         let importer = importer(said)
         try await copyCard(importer, .afterUpload)
         importer.finish(.eraseWhenUploaded)
         #expect(importer.cardRemoved(card))
-        #expect(importer.jobs.first?.card == .notErased)
+        #expect(importer.jobs.first?.card == nil)
         #expect(importer.jobs.first?.notErased == .cardRemoved)
         #expect(said.titles == ["SANDCARD wasn't erased"])
 
         try connectNAS()
-        let again = self.importer()
-        again.startWorking()
-        try await until("the upload finishes") { !again.history.isEmpty && again.activity == .idle }
-        #expect(again.history.first?.card == .notErased)
+        importer.startWorking()
+        try await until("the upload finishes") { !importer.history.isEmpty && importer.activity == .idle }
+        #expect(importer.history.first?.notErased == .cardRemoved)
         #expect(left == [1, 2, 3])
+
+        importer.offerCardChoice(for: card, shots: await openedShots(), nasCopies: [:])
+        try #require(importer.step == .choosing)
+        importer.finish(.eraseWhenUploaded)
+        try await until("the card is erased") { importer.history.first?.card == .erased }
+        #expect(importer.history.first?.notErased == nil)
+        #expect(left == [])
     }
 
     @Test func aCardGoneOnceUploadedIsSaidNotToBeErased() async throws {
-        let first = importer()
-        try await copyCard(first, .afterUpload)
-        first.finish(.eraseWhenUploaded)
+        let said = Said()
+        let importer = importer(said)
+        try await copyCard(importer, .afterUpload)
+        importer.finish(.eraseWhenUploaded)
         let away = card.deletingLastPathComponent().appending(path: "pulled")
         try FileManager.default.moveItem(at: card, to: away)
 
         try connectNAS()
-        let said = Said()
-        let second = importer(said)
-        second.startWorking()
-        try await until("the card is given up on") { second.history.first?.card != nil }
-        #expect(second.history.first?.notErased == .cardRemoved)
+        importer.startWorking()
+        try await until("the card is given up on") { importer.history.first?.notErased != nil }
+        #expect(importer.history.first?.notErased == .cardRemoved)
         #expect(said.titles.contains("SANDCARD wasn't erased"))
         #expect(try FileManager.default.contentsOfDirectory(atPath: away.appending(path: "DCIM/100_FUJI").path(percentEncoded: false)).count == 4)
     }
@@ -366,32 +391,16 @@ struct ImporterEraseTests {
         #expect(importer.jobs.first?.notErased == .cardRemoved)
     }
 
-    /// The iPad, at launch, until it's let back into the card.
-    @Test func aCardThatCannotBeSeenYetIsWaitedFor() async throws {
-        let first = importer()
-        try await copyCard(first, .afterUpload)
-        first.finish(.eraseWhenUploaded)
-        try connectNAS()
-        let second = importer(seesCards: false)
-        second.startWorking()
-        try await until("the upload finishes") { !second.history.isEmpty && second.activity == .idle }
-        second.checkWaitingCards()
-        #expect(second.waitsToErase)
-        #expect(left == [1, 2, 3])
-        second.cardsRestored()
-        try await until("the card is erased") { second.history.first?.card == .erased }
-        #expect(left == [])
-    }
-
     @Test func turningErasingOffCallsOffACardWaiting() async throws {
-        let first = importer()
-        try await copyCard(first, .afterUpload)
-        first.finish(.eraseWhenUploaded)
+        var mode = EraseMode.afterUpload
+        let importer = importer(setting: { mode })
+        try await copyCard(importer, .afterUpload)
+        importer.finish(.eraseWhenUploaded)
+        mode = .never
         try connectNAS()
-        let second = importer(setting: { .never })
-        second.startWorking()
-        try await until("erasing is called off") { second.history.first?.card != nil }
-        #expect(second.history.first?.notErased == .cancelled)
+        importer.startWorking()
+        try await until("erasing is called off") { importer.history.first?.card != nil }
+        #expect(importer.history.first?.notErased == .cancelled)
         #expect(left == [1, 2, 3])
     }
 
@@ -404,12 +413,11 @@ struct ImporterEraseTests {
         try Bench.bytes(9).write(to: new)
 
         try connectNAS()
-        let second = importer()
-        second.startWorking()
-        try await until("the card is erased") { second.history.first?.card != nil }
+        first.startWorking()
+        try await until("the card is erased") { first.history.first?.card != nil }
         #expect(left == [1])
         #expect(new.fileExists)
-        #expect(second.history.first?.eraseReport?.kept == [KeptShot(shot: "DCIM/100_FUJI/DSCF0001", reason: .changedOnCard)])
+        #expect(first.history.first?.eraseReport?.kept == [KeptShot(shot: "DCIM/100_FUJI/DSCF0001", reason: .changedOnCard)])
     }
 
     /// The NAS has a file that passes for the first shot by name, size and sample.
@@ -441,10 +449,9 @@ struct ImporterEraseTests {
         try FileManager.default.createDirectory(at: taken.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Bench.bytes(1, differingBetweenSamples: true).write(to: taken)
 
-        let second = importer()
-        second.startWorking()
-        try await until("the card is erased") { second.history.first?.card != nil }
-        let sent = try #require(second.history.first?.entries.first { $0.originalName == "DSCF0001.JPG" })
+        first.startWorking()
+        try await until("the card is erased") { first.history.first?.card != nil }
+        let sent = try #require(first.history.first?.entries.first { $0.originalName == "DSCF0001.JPG" })
         #expect(sent.nasName == "DSCF0001_1.JPG")
         #expect(try FileTransfer.hash(of: nas.appending(path: try #require(sent.nasPath))) == entry.hash)
         #expect(left == [])
@@ -469,8 +476,7 @@ struct ImporterEraseTests {
         try Bench.bytes(50).write(to: folder.appending(path: "DSCF0001.HIF"))
         try Bench.bytes(77).write(to: folder.appending(path: "DSCF0001.JPG"))
 
-        let second = importer()
-        second.startWorking()
+        let second = try await relaunched()
         try await until("the card is erased") { second.history.first?.card != nil }
         let path = try #require(second.history.first?.entries.first { $0.originalName == "DSCF0001.JPG" }?.nasPath)
         #expect(try FileTransfer.hash(of: nas.appending(path: path)) == other.hash)

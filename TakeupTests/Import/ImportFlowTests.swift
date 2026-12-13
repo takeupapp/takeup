@@ -53,8 +53,6 @@ extension ImporterEraseTests {
         let model = try await importing(mode)
         let importer = model.importer
         importer.startWorking()
-        // As at launch, before which the iPad can't see any card.
-        importer.cardsRestored()
         try await until("the upload finishes") { importer.history.count == 1 && importer.activity == .idle }
         try #require(importer.step == .choosing && !importer.hasWorkLeft)
         var asked: [String] = []

@@ -34,6 +34,7 @@ nonisolated struct TestStore: NASStore {
     func item(at path: String) async throws -> NASItem? { try await base.item(at: place(of: path)) }
     func contents(of folder: String) async throws -> [NASItem] { try await base.contents(of: place(of: folder)) }
     func fingerprint(of path: String) async throws -> String { try await base.fingerprint(of: place(of: path)) }
+    func isSame(_ there: String, as here: String) -> Bool { base.isSame(there, as: here) }
     func hash(of path: String) async throws -> String { try await base.hash(of: place(of: path)) }
     func fileURL(of path: String) -> URL? { (try? area.path(for: path)).flatMap(base.fileURL) }
 

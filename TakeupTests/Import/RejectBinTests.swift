@@ -49,7 +49,7 @@ extension ImporterEraseTests {
             try Bench.bytes(UInt8(n)).write(to: copy)
         }
         func folders() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: RejectedBin.root.path(percentEncoded: false)) }
-        let importer = Importer(seesCards: true, retryDelay: .milliseconds(20), copyFile: Self.copyOrFail, eraseSetting: { .afterUpload }) { _, _ in }
+        let importer = Importer(retryDelay: .milliseconds(20), copyFile: Self.copyOrFail, eraseSetting: { .afterUpload }) { _, _ in }
         let session = CardSession(library: NASIndex(), rejects: rejects)
         await session.open(card)
         rejects.set(session.items.filter { $0.stem != "DSCF0001" }, rejected: true)
@@ -135,7 +135,7 @@ extension ImporterEraseTests {
             while !release.isSet { usleep(5000) }
         })
         defer { release.set(true) }
-        let importer = Importer(seesCards: true, target: { destination in
+        let importer = Importer(target: { destination in
             let destination = destination ?? NAS.destination
             return NAS.Target(destination: destination, key: destination.key(testMode: false), store: store)
         }, eraseSetting: { .now }, notify: { _, _ in })
@@ -162,7 +162,7 @@ extension ImporterEraseTests {
         try connectNAS()
         let held = HeldDeletion(of: card)
         defer { held.release.set(true) }
-        let importer = Importer(seesCards: true, deleteFiles: held.delete, eraseSetting: { .now }, notify: { _, _ in })
+        let importer = Importer(deleteFiles: held.delete, eraseSetting: { .now }, notify: { _, _ in })
         importer.startWorking()
         try await copyCard(importer, .now)
         importer.finish(.leave)
@@ -201,7 +201,7 @@ extension ImporterEraseTests {
         }
         let held = HeldDeletion(of: card)
         defer { held.release.set(true) }
-        let importer = Importer(seesCards: true, deleteFiles: held.delete, eraseSetting: { .afterUpload }, notify: { _, _ in })
+        let importer = Importer(deleteFiles: held.delete, eraseSetting: { .afterUpload }, notify: { _, _ in })
         importer.startWorking()
         try await copyCard(importer, .afterUpload)
         importer.finish(.leave)
@@ -387,9 +387,8 @@ extension ImporterEraseTests {
         try bin.setResourceValues(values)
 
         try connectNAS()
-        let second = importer()
-        second.startWorking()
-        try await until("the card is erased") { second.history.first?.card != nil }
+        first.startWorking()
+        try await until("the card is erased") { first.history.first?.card != nil }
         #expect(left == [3])
     }
 }

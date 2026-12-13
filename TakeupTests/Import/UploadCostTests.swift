@@ -31,7 +31,7 @@ nonisolated private final class WatchedNAS: ForwardingNAS {
 
 extension ImporterEraseTests {
     private func importer(to store: WatchedNAS) -> Importer {
-        Importer(seesCards: true, target: { destination in
+        Importer(target: { destination in
             let destination = destination ?? NAS.destination
             return NAS.Target(destination: destination, key: destination.key(testMode: false), store: store)
         }, eraseSetting: { .never }, notify: { _, _ in })
@@ -112,7 +112,7 @@ extension ImporterEraseTests {
         let copy = record.stagingFolder.appending(path: "A.JPG")
         try FileManager.default.createDirectory(at: record.stagingFolder, withIntermediateDirectories: true)
         try Data([1]).write(to: copy)
-        try await until("erasing is called off") { importer.history.first?.card == .notErased }
+        try await until("erasing is called off") { importer.history.first?.pendingErase == nil }
         for _ in 0..<10 {
             importer.nudge()
             try await Task.sleep(for: .milliseconds(20))
@@ -125,7 +125,7 @@ extension ImporterEraseTests {
             importer.nudge()
             return !copy.fileExists
         }
-        #expect(ImportRecord.all().first?.card == .notErased)
+        #expect(ImportRecord.all().first?.notErased == .interrupted)
         await importer.retire()
     }
 }

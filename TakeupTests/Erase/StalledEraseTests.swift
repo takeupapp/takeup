@@ -277,7 +277,7 @@ extension ImporterEraseTests {
     func aShotTheDestinationNeverAnswersAboutIsLeftAfterThreeChecks(_ drop: (dropsAt: Int?, asked: Int), disconnects: Bool) async throws {
         try connectNAS()
         let store = PatchyNAS(MountedNAS(root: nas, importFolder: NAS.importFolder), name: "DSCF0001.JPG", dropsAt: drop.dropsAt, disconnects: disconnects)
-        let importer = Importer(seesCards: true, target: { destination in
+        let importer = Importer(target: { destination in
             let destination = destination ?? NAS.destination
             return NAS.Target(destination: destination, key: destination.key(testMode: false), store: store)
         }, eraseSetting: { .afterUpload }, notify: { _, _ in })

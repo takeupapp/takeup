@@ -157,10 +157,13 @@ nonisolated extension FolderPlace {
         switch storage {
         case .cloud:
             "Takeup copies into the folder \(service?.uploader ?? "its app") keeps on this \(Device.name), and checks that copy. Sending it on is up to \(service?.uploader ?? "that app"), and Takeup can't tell when that's done."
-        case .device where Device.name == "iPad":
-            "Takeup's copies stay on this iPad. If another app syncs this folder, Takeup can't tell when its copies have been sent."
+        #if os(iOS)
+        case .device:
+            "Takeup's copies stay on this \(Device.name). If another app syncs this folder, Takeup can't tell when its copies have been sent."
+        #else
         case .device:
             "This folder is on the Mac itself, so shots erased from a card would only be on this Mac."
+        #endif
         case .drive:
             "Takeup uploads whenever this drive is plugged in, and waits for it when it isn't."
         case .network: nil
@@ -196,7 +199,7 @@ nonisolated extension EraseMode {
 nonisolated extension Destination {
     /// What's true of Photos as the destination, said wherever it's chosen.
     static var photosNote: String {
-        "Each shot is added as one photo or video. Takeup can add to Photos but not see what's there, so it only knows the shots it added."
+        "Each shot is added as one photo or video. Takeup only knows the shots it added."
     }
 
     /// What erasing a card would leave, when the destination's copies are on this device.

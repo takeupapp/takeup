@@ -48,7 +48,10 @@ extension Importer {
             let erase = choice.erase(.afterUpload)
             guard let id = currentJobID else { return }
             do {
-                try update(id) { $0.pendingErase = erase }
+                try update(id) {
+                    $0.pendingErase = erase
+                    $0.notErased = nil
+                }
             } catch {
                 // It's held in memory even so, where it would still be acted on.
                 if let index = jobIndex(id) { jobs[index].pendingErase = nil }
@@ -178,6 +181,7 @@ extension Importer {
                 record.keptOnCard = report.kept.count
                 record.eraseReport = report
                 record.pendingErase = nil
+                record.notErased = nil
             }
         } catch {
             Self.problem("Couldn't save what erasing did (import \(id)): \(error)")
@@ -188,6 +192,7 @@ extension Importer {
         try? update(currentJobID ?? UUID()) { record in
             record.card = outcome
             record.keptOnCard = kept
+            record.notErased = nil
         }
     }
 
@@ -290,8 +295,8 @@ extension Importer {
 
     /// Stops asking what happens to `card` once it's been pulled out. Left unrecorded, so
     /// putting it back asks again. Whatever is being done with it won't go on to erase what's in
-    /// its place, and a card waiting to be erased once uploaded no longer will be. True if it was
-    /// waiting.
+    /// its place, and a card waiting to be erased once uploaded no longer will be, until it's back
+    /// and chosen again. True if it was waiting.
     @discardableResult
     func cardRemoved(_ card: URL) -> Bool {
         if let choice, choice.card.isSameCard(as: card) {
@@ -306,7 +311,7 @@ extension Importer {
     }
 
     /// `card` was closed, which on the iPad lets go of it, so a card waiting to be erased once
-    /// uploaded no longer will be. True if it was waiting.
+    /// uploaded no longer will be, until it's opened and chosen again. True if it was waiting.
     @discardableResult
     func cardClosed(_ card: URL) -> Bool {
         cancelErasing(card, because: .cardClosed)
@@ -323,22 +328,6 @@ extension Importer {
     /// Whether `card` is waiting to be erased once its import is uploaded.
     func erasesWhenUploaded(_ card: URL) -> Bool {
         jobs.contains { $0.erasesWhenUploaded && $0.pendingErase?.card.isSameCard(as: card) == true }
-    }
-
-    /// Gives up erasing any card waiting for its upload that isn't in the reader any more.
-    func checkWaitingCards() {
-        guard seesCards else { return }
-        for job in jobs where job.erasesWhenUploaded {
-            if let erase = job.pendingErase, !erase.isCardPresent { cancelErasing(erase.card, because: .cardRemoved) }
-        }
-    }
-
-    /// The card picked last time is open again if it's still there, so any other is gone.
-    func cardsRestored() {
-        guard !seesCards else { return }
-        seesCards = true
-        checkWaitingCards()
-        if waitsToErase { nudge() }
     }
 
     /// Leaves `job`'s card as it is after all. Nothing has been deleted from it yet.
@@ -359,7 +348,9 @@ extension Importer {
         return cancelled
     }
 
-    private func skipErasing(_ job: ImportRecord, because reason: ImportRecord.NotErased) {
+    /// Calls off erasing `job`'s card once it's uploaded. An erase that was cut short, rather than
+    /// called off by the user, leaves the card undecided, so `offerCardChoice` asks about it again.
+    func skipErasing(_ job: ImportRecord, because reason: ImportRecord.NotErased) {
         unansweredChecks.forget(job.id)
         stampsSinceCopied[job.id] = nil
         // Cut short earlier, as by a crash.
@@ -367,19 +358,24 @@ extension Importer {
         Self.note("\(job.cardName) won't be erased after its import (\(job.id)), and \(partly ? "some of it may have been already" : "nothing was deleted from it"): \(reason.rawValue)")
         do {
             try update(job.id) { record in
-                record.card = partly ? .partlyErased : .notErased
-                record.notErased = partly ? nil : reason
+                if reason.asksAgain {
+                    record.card = nil
+                    record.notErased = reason
+                } else {
+                    record.card = partly ? .partlyErased : .notErased
+                    record.notErased = partly ? nil : reason
+                }
                 record.pendingErase = nil
             }
         } catch {
             Self.problem("Couldn't save that \(job.cardName) won't be erased: \(error)")
         }
         switch reason {
-        case .cardRemoved where partly: tell("\(job.cardName) was only partly erased", "It was removed before Takeup could finish erasing it.")
-        case .cardClosed where partly: tell("\(job.cardName) was only partly erased", "It was closed before Takeup could finish erasing it.")
-        case .cardRemoved: tell("\(job.cardName) wasn't erased", "It was removed before Takeup could erase it, so everything is still on it.")
-        case .cardClosed: tell("\(job.cardName) wasn't erased", "It was closed before Takeup could erase it, so everything is still on it.")
-        case .cancelled, .sentElsewhere: break
+        case .cardRemoved where partly: tell("\(job.cardName) was only partly erased", "It was removed before Takeup could finish erasing it. Put it back in to choose again.")
+        case .cardClosed where partly: tell("\(job.cardName) was only partly erased", "It was closed before Takeup could finish erasing it. Open it to choose again.")
+        case .cardRemoved: tell("\(job.cardName) wasn't erased", "It was removed before Takeup could erase it, so everything is still on it. Put it back in to choose again.")
+        case .cardClosed: tell("\(job.cardName) wasn't erased", "It was closed before Takeup could erase it, so everything is still on it. Open it to choose again.")
+        case .interrupted, .cancelled, .sentElsewhere: break
         }
     }
 
@@ -395,7 +391,7 @@ extension Importer {
     }
 
     /// Asks again what happens to `card` when its last import was interrupted, as by quitting,
-    /// before that was decided. Erasing relies only on the import's record: a file is safe to
+    /// before that was decided, or before a card waiting for its upload was erased. Erasing relies only on the import's record: a file is safe to
     /// delete once its copy is in the import or the Rejected bin, or confirmed on the NAS, and
     /// each file the import copied is read again to make sure it's the same.
     /// `nasCopies` gives the NAS copy of card files believed to be there.
@@ -461,8 +457,7 @@ extension Importer {
     /// Uploaded imports whose cards can be erased now. A card being imported or decided on again
     /// waits; `done()` comes back to it.
     var cardsToErase: [ImportRecord] {
-        guard seesCards else { return [] }
-        return history.filter { job in
+        history.filter { job in
             guard job.erasesWhenUploaded, let card = job.pendingErase?.card else { return false }
             return step == .idle || choice?.card.isSameCard(as: card) != true
         }

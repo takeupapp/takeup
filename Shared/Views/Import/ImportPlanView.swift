@@ -15,20 +15,53 @@ struct ImportPlanView: View {
     #endif
 
     var body: some View {
+        #if os(iOS)
+        if Device.isPhone { phoneSheet } else { padSheet }
+        #else
         VStack(spacing: 0) {
-            #if os(iOS)
-            // With large text, the summary can be taller than the screen.
-            ScrollView { summary }
-                .scrollBounceBehavior(.basedOnSize)
-            #else
             summary
-            #endif
             buttons
         }
         // Grows to fit the details rather than cutting them off.
         .frame(width: 440)
         .frame(minHeight: 470)
+        #endif
     }
+
+    #if os(iOS)
+    private var padSheet: some View {
+        VStack(spacing: 0) {
+            // With large text, the summary can be taller than the screen.
+            ScrollView { summary }
+                .scrollBounceBehavior(.basedOnSize)
+            buttons
+        }
+        .frame(width: 440)
+        .frame(minHeight: 470)
+    }
+
+    /// The standard iPhone sheet: closed from its navigation bar, with the action in reach at
+    /// the bottom, over the summary rather than in a band of its own.
+    private var phoneSheet: some View {
+        NavigationStack {
+            ScrollView { summary }
+                .scrollBounceBehavior(.basedOnSize)
+                .safeAreaBar(edge: .bottom) {
+                    confirmButton
+                        .frame(maxWidth: .infinity)
+                        .controlSize(.large)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 8)
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                    }
+                }
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+    #endif
 
     private var summary: some View {
         VStack(spacing: 0) {
@@ -121,18 +154,25 @@ struct ImportPlanView: View {
             Button("Cancel", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
             Spacer()
-            Button(plan.shots == 0 ? "Set Aside" : "Import") {
-                dismiss()
-                confirm()
-            }
-            .keyboardShortcut(.defaultAction)
-            .buttonStyle(.borderedProminent)
-            .foregroundStyle(.onAccent)
-            .disabled(!plan.hasRoomOnMac || plan.destinationProblem != nil || plan.shots == 0 && (plan.rejectedShots == 0 || plan.readsCard))
+            confirmButton
         }
         .controlSize(.large)
         .padding(20)
         .background(.bar)
+    }
+
+    private var confirmButton: some View {
+        Button {
+            dismiss()
+            confirm()
+        } label: {
+            Text(plan.shots == 0 ? "Set Aside" : "Import")
+                .frame(maxWidth: Device.isPhone ? .infinity : nil)
+        }
+        .keyboardShortcut(.defaultAction)
+        .buttonStyle(.borderedProminent)
+        .foregroundStyle(.onAccent)
+        .disabled(!plan.hasRoomOnMac || plan.destinationProblem != nil || plan.shots == 0 && (plan.rejectedShots == 0 || plan.readsCard))
     }
 
     private var toPhotos: Bool { plan.destination.kind == .photos }
@@ -141,13 +181,15 @@ struct ImportPlanView: View {
         let destination = plan.destination
         if toPhotos { return "Adds each shot to Photos as one photo or video" }
         guard destination.kind == .smb else { return "Copies to \(destination.folder?.place ?? destination.phrase)" }
-        return destination.importFolder.isEmpty ? "Uploads to the “\(destination.smb.share(testMode: Sandbox.isTestMode))” share" : "Uploads to the “\(destination.importFolder)” folder"
+        if !destination.importFolder.isEmpty { return "Uploads to the “\(destination.importFolder)” folder" }
+        let share = destination.smb.share(testMode: Sandbox.isTestMode)
+        return share.isEmpty ? "Uploads to \(destination.phrase)" : "Uploads to the “\(share)” share"
     }
 
     #if os(macOS)
     static let photosHow = "Click the Photos button on a shot, or press P, to add it to Photos as well"
     #else
-    static let photosHow = "Tap the Photos button on a shot, or swipe up in full screen and lean right, to add it to Photos as well"
+    static let photosHow = "Tap the Photos button on a shot to add it to Photos as well"
     #endif
 
     private var photosDetails: [String] {

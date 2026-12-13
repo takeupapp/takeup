@@ -44,7 +44,7 @@ struct CardReadingTests {
     }
 
     func importer() -> Importer {
-        Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }) { _, _ in }
+        Importer(retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }) { _, _ in }
     }
 
     /// A plan for the card with the third shot rejected, on a device with `free` bytes.
@@ -102,7 +102,7 @@ struct CardReadingTests {
         first.start(await plan(free: 3_000_000_000), eraseMode: .never)
         try await until("the card is read") { first.step == .choosing }
 
-        let again = Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: { .now }) { _, _ in }
+        let again = Importer(retryDelay: .milliseconds(20), eraseSetting: { .now }) { _, _ in }
         again.startWorking()
         try #require(again.jobs.first?.readsCard != nil)
         let session = CardSession(library: NASIndex(), rejects: rejects)

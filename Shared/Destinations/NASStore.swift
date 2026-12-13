@@ -34,6 +34,9 @@ nonisolated protocol NASStore: Sendable {
     func fingerprint(of path: String) async throws -> String
     /// The same digest of a file on this device.
     func localFingerprint(of file: URL) throws -> String
+    /// Whether `there`, from `fingerprint(of:)`, and `here`, from `localFingerprint(of:)`, are of
+    /// files with the same contents.
+    func isSame(_ there: String, as here: String) -> Bool
     /// The SHA-256 of the whole file at `path`, read from the share itself, as nothing short of
     /// it may justify deleting a card file. Matches `FileTransfer.hash(of:)` of the same contents.
     func hash(of path: String) async throws -> String
@@ -70,6 +73,8 @@ nonisolated extension NASStore {
     func localFingerprint(of file: URL) throws -> String {
         try FileTransfer.sample(of: file)
     }
+
+    func isSame(_ there: String, as here: String) -> Bool { there == here }
 
     var copiesStayHere: Bool { false }
     var canReadBack: Bool { true }

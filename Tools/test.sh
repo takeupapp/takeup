@@ -7,7 +7,7 @@
 # /tmp/takeup-tests and the simulator.
 #
 #   Tools/test.sh                              # the Mac's tests, then the iPad's
-#   Tools/test.sh mac                          # or ipad
+#   Tools/test.sh mac                          # or ipad, or iphone
 #   Tools/test.sh mac TakeupTests/ImportTests  # only these (Swift Testing needs the test's "()")
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,7 +18,7 @@ if [[ -z ${TAKEUP_TEST_LOCKED:-} ]]; then
 fi
 
 platform=all
-case ${1:-} in mac|ipad|all) platform=$1; shift ;; esac
+case ${1:-} in mac|ipad|iphone|all) platform=$1; shift ;; esac
 xcodegen generate -q
 name=$(basename "$PWD")-$(print -rn -- "$PWD" | md5 -q | cut -c1-6)
 derived=/tmp/takeup-dd-$name
@@ -39,14 +39,16 @@ done
 
 run() {
     local label=$1 scheme=$2 target=$3 destination=$4; shift 4
-    local log=/tmp/takeup-test-$name-$label.log result=0
+    local log=/tmp/takeup-test-$name-$label.log result=0 build=$label
+    # The iPad's build serves the iPhone too.
+    [[ $label == iphone ]] && build=ipad
     if ! grep -q 'key = "TAKEUP_SANDBOX"' Takeup.xcodeproj/xcshareddata/xcschemes/$scheme.xcscheme; then
         echo "$scheme doesn't set TAKEUP_SANDBOX, so its tests would use real data." >&2
         exit 1
     fi
     rm -rf /tmp/takeup-tests
     xcodebuild test -project Takeup.xcodeproj -scheme $scheme -destination $destination \
-        -derivedDataPath $derived/$label -clonedSourcePackagesDirPath $packages -packageAuthorizationProvider netrc \
+        -derivedDataPath $derived/$build -clonedSourcePackagesDirPath $packages -packageAuthorizationProvider netrc \
         -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
         ${@/#/-only-testing:$target/} ${=TAKEUP_XCODEBUILD_ARGS:-} > $log 2>&1 || result=$?
     grep -aE "error:|recorded an issue|Test run with|Executed .* tests?" $log | sort -u | cut -c1-300 | head -30 || true
@@ -58,7 +60,10 @@ run() {
     (( result == 0 )) && echo "$label passed ($log)" || { echo "$label FAILED ($log)"; failed=1; }
 }
 
-only=("${@#*/}")
-[[ $platform == ipad ]] || run mac Takeup TakeupTests 'platform=macOS,arch=arm64' "${only[@]}"
-[[ $platform == mac ]] || run ipad TakeupPadTests TakeupPadTests 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' "${only[@]}"
+# A suite may be named with its target or without, as `Suite/test()` has a slash of its own.
+only=("${@#(TakeupTests|TakeupPadTests)/}")
+[[ $platform == ipad || $platform == iphone ]] || run mac Takeup TakeupTests 'platform=macOS,arch=arm64' "${only[@]}"
+[[ $platform == mac || $platform == iphone ]] || run ipad TakeupPadTests TakeupPadTests 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' "${only[@]}"
+# Only run when asked for.
+[[ $platform == iphone ]] && run iphone TakeupPadTests TakeupPadTests 'platform=iOS Simulator,name=iPhone 17' "${only[@]}"
 exit $failed

@@ -88,7 +88,8 @@ nonisolated enum NASCheck {
                 stamps[path].flatMap { $0.size == request.file.size ? (path, $0) : nil }
             }
             guard !present.isEmpty, let card = try? target.store.localFingerprint(of: request.file.url) else { return nil }
-            for (path, stamp) in present where await fingerprint(of: path, stamp: stamp, at: target, hasStalled) == card {
+            for (path, stamp) in present {
+                guard let copy = await fingerprint(of: path, stamp: stamp, at: target, hasStalled), target.store.isSame(copy, as: card) else { continue }
                 return (request.file.url, path)
             }
             return nil

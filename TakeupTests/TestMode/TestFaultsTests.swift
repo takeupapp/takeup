@@ -9,7 +9,7 @@ import Testing
 /// Things made to go wrong in Test Mode, through whole imports.
 extension TestModeImportTests {
     private func faulty(_ copyAhead: CopyAhead = .shared) -> (Importer, TestCleaner) {
-        let importer = Importer(seesCards: true, target: { [live] in live.target(for: $0) }, retryDelay: .milliseconds(20), copyFile: TestFaults.copyFile,
+        let importer = Importer(target: { [live] in live.target(for: $0) }, retryDelay: .milliseconds(20), copyFile: TestFaults.copyFile,
                                 eraseSetting: { .afterUpload }, copyAhead: copyAhead) { _, _ in }
         let cleaner = TestCleaner(ledgers: bench.ledgers, target: { [live] in live.target(for: $0) }, keeps: { false })
         importer.testCleaner = cleaner

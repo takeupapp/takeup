@@ -135,7 +135,6 @@ final class AppModel {
     func startUp(opening card: URL?) async {
         if !hasStarted {
             hasStarted = true
-            importer.cardsRestored()
             RejectedBin.emptyOld()
             importer.refreshRejectBins()
             CopyAhead.removeStale()

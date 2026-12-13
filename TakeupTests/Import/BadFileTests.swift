@@ -31,7 +31,7 @@ nonisolated final class PickyNAS: ForwardingNAS {
 
 extension ImporterEraseTests {
     private func importer(to store: PickyNAS) -> Importer {
-        Importer(seesCards: true, target: { destination in
+        Importer(target: { destination in
             let destination = destination ?? NAS.destination
             return NAS.Target(destination: destination, key: destination.key(testMode: false), store: store)
         }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: { _, _ in })

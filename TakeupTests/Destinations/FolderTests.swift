@@ -127,17 +127,16 @@ struct FolderPlaceTests {
 struct FolderStoreTests {
     let bench = FolderBench()
 
-    @Test func anUploadIsWholeAndLeavesNothingElse() async throws {
-        for path in ["Photos", "Dropbox"] {
-            let store = FolderStore(place: try bench.place(path))
-            let file = try bench.file("A.RAF", Bench.bytes(1))
-            try await store.send(file, to: "2026/11/A.RAF")
-            let root = try bench.folder(path)
-            #expect(filesLeft(in: root) == ["A.RAF"])
-            #expect(try FileTransfer.hash(of: root.appending(path: "2026/11/A.RAF")) == FileTransfer.hash(of: file))
-            #expect(try await store.item(at: "2026/11/A.RAF")?.size == 1_000_000)
-            #expect(try await store.item(at: "2026/11/B.RAF") == nil)
-        }
+    @Test(arguments: ["Photos", "Dropbox"])
+    func anUploadIsWholeAndLeavesNothingElse(path: String) async throws {
+        let store = FolderStore(place: try bench.place(path))
+        let file = try bench.file("A.RAF", Bench.bytes(1))
+        try await store.send(file, to: "2026/11/A.RAF")
+        let root = try bench.folder(path)
+        #expect(filesLeft(in: root) == ["A.RAF"])
+        #expect(try FileTransfer.hash(of: root.appending(path: "2026/11/A.RAF")) == FileTransfer.hash(of: file))
+        #expect(try await store.item(at: "2026/11/A.RAF")?.size == 1_000_000)
+        #expect(try await store.item(at: "2026/11/B.RAF") == nil)
     }
 
     @Test func aFileAlreadyThereIsNeverReplaced() async throws {

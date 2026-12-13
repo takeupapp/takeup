@@ -8,7 +8,8 @@ import Synchronization
 /// The Photos library as a destination's store. Takeup may only add to it, so nothing there can be
 /// read or listed. What it lists instead is what Takeup's own imports added, from their records, so
 /// that a card opened again finds those shots already there. Each shot is a folder of its own, of
-/// the files that went into its asset, matched to the card's by name and size alone.
+/// the files that went into its asset, matched to the card's by name, size and the sample taken of
+/// each when it was imported.
 ///
 /// Erasing never counts on any of it: whether a shot is still in the library can't be told.
 nonisolated struct PhotosStore: NASStore {
@@ -28,11 +29,19 @@ nonisolated struct PhotosStore: NASStore {
         var errorDescription: String? { "Takeup can only add shots to Photos, not read them back." }
     }
 
-    /// Stands in for a fingerprint of a file here: name and size are all that's known.
-    private static let added = "added by Takeup"
+    /// Stands in for the sample of a file from an import that took none, which is matched by name
+    /// and size alone.
+    private static let unsampled = "added by Takeup"
+
+    /// What the imports added: items by folder, the top being the empty path, and the sample of each
+    /// file by its path.
+    struct Listing: Sendable {
+        var folders: [String: [NASItem]] = ["": []]
+        var samples: [String: String] = [:]
+    }
 
     private final class Cache: Sendable {
-        let folders = Mutex<[String: [NASItem]]?>(nil)
+        let listing = Mutex<Listing?>(nil)
     }
 
     var isConnected: Bool { true }
@@ -40,7 +49,7 @@ nonisolated struct PhotosStore: NASStore {
     func connectForReading() async {}
 
     func item(at path: String) async throws -> NASItem? {
-        let folders = path.isEmpty ? ["": []] : folders(fresh: false)
+        let folders = path.isEmpty ? ["": []] : listing(fresh: false).folders
         if folders[path] != nil {
             return NASItem(name: (path as NSString).lastPathComponent, isDirectory: true, size: 0, modified: .distantPast)
         }
@@ -49,15 +58,15 @@ nonisolated struct PhotosStore: NASStore {
 
     /// Listing the top looks at the records again, as an index refresh starts there.
     func contents(of folder: String) async throws -> [NASItem] {
-        folders(fresh: folder.isEmpty)[folder] ?? []
+        listing(fresh: folder.isEmpty).folders[folder] ?? []
     }
 
     func fingerprint(of path: String) async throws -> String {
         guard try await item(at: path) != nil else { throw AddOnly() }
-        return Self.added
+        return listing(fresh: false).samples[path] ?? Self.unsampled
     }
 
-    func localFingerprint(of file: URL) throws -> String { Self.added }
+    func isSame(_ there: String, as here: String) -> Bool { there == here || there == Self.unsampled }
 
     func hash(of path: String) async throws -> String { throw AddOnly() }
 
@@ -71,31 +80,33 @@ nonisolated struct PhotosStore: NASStore {
     var canReadBack: Bool { false }
     var datesFolders: Bool { false }
 
-    private func folders(fresh: Bool) -> [String: [NASItem]] {
-        if !fresh, let known = cache.folders.withLock({ $0 }) { return known }
-        let folders = Self.folders(addedBy: records(), testMode: testMode)
-        cache.folders.withLock { $0 = folders }
-        return folders
+    private func listing(fresh: Bool) -> Listing {
+        if !fresh, let known = cache.listing.withLock({ $0 }) { return known }
+        let listing = Self.listing(addedBy: records(), testMode: testMode)
+        cache.listing.withLock { $0 = listing }
+        return listing
     }
 
-    /// Items by folder, the top being the empty path: a folder for each shot added, holding the files
-    /// that went into its asset.
-    static func folders(addedBy records: [ImportRecord], testMode: Bool) -> [String: [NASItem]] {
-        var folders: [String: [NASItem]] = ["": []]
+    /// A folder for each shot added, holding the files that went into its asset.
+    static func listing(addedBy records: [ImportRecord], testMode: Bool) -> Listing {
+        var listing = Listing()
         for record in records {
             guard let photos = record.photos else { continue }
-            for (number, shot) in photos.added.keys.sorted().enumerated() {
-                guard let id = photos.added[shot], id.hasPrefix(PhotosRequest.testPrefix) == testMode,
+            // Numbered among all the import's shots, so one keeps its path as others are added.
+            var numbers: [String: Int] = [:]
+            for entry in record.entries where numbers[entry.shot] == nil { numbers[entry.shot] = numbers.count }
+            for shot in photos.added.keys.sorted() {
+                guard let id = photos.added[shot], id.hasPrefix(PhotosRequest.testPrefix) == testMode, let number = numbers[shot],
                       let names = record.addedFiles(of: shot, includesRaw: photos.includesRaw)
                 else { continue }
                 let folder = "\(record.id.uuidString)-\(number)"
-                folders[""]?.append(NASItem(name: folder, isDirectory: true, size: 0, modified: .distantPast))
-                folders[folder] = record.entries.filter { $0.shot == shot && names.contains($0.originalName) }.map {
-                    NASItem(name: $0.originalName, isDirectory: false, size: $0.size, modified: .distantPast)
-                }
+                listing.folders[""]?.append(NASItem(name: folder, isDirectory: true, size: 0, modified: .distantPast))
+                let files = record.entries.filter { $0.shot == shot && names.contains($0.originalName) }
+                listing.folders[folder] = files.map { NASItem(name: $0.originalName, isDirectory: false, size: $0.size, modified: .distantPast) }
+                for file in files { listing.samples[NASPath.join(folder, file.originalName)] = file.sample }
             }
         }
-        return folders
+        return listing
     }
 }
 

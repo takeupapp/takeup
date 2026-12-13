@@ -45,7 +45,7 @@ private struct TwoPlaces {
 
     @MainActor
     func importer(notify: @escaping (String, String) -> Void = { _, _ in }) -> Importer {
-        Importer(seesCards: true, target: { [live] in live.target(for: $0) }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: notify)
+        Importer(target: { [live] in live.target(for: $0) }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: notify)
     }
 
     @MainActor
@@ -476,7 +476,7 @@ extension ImporterEraseTests {
             if destination.kind == .folder { refusing } else { MountedNAS(root: newFolder, importFolder: "Camera") }
         }
         var told: [String] = []
-        let importer = Importer(seesCards: true, target: { live.target(for: $0) }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: { title, _ in told.append(title) })
+        let importer = Importer(target: { live.target(for: $0) }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: { title, _ in told.append(title) })
         try await copyCard(importer, .afterUpload, rejecting: false, to: old)
         importer.finish(.eraseWhenUploaded)
         importer.startWorking()

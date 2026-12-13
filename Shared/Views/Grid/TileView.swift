@@ -4,6 +4,17 @@
 
 import SwiftUI
 
+/// Compared without `act`, which the grid makes afresh each time and which SwiftUI can't compare,
+/// so a change to one tile, such as the highlight moving, doesn't redraw every tile in view.
+extension TileView: @MainActor Equatable {
+    static func == (lhs: TileView, rhs: TileView) -> Bool {
+        lhs.item == rhs.item && lhs.bucket == rhs.bucket && lhs.isFocused == rhs.isFocused
+            && lhs.alreadyOnNAS == rhs.alreadyOnNAS && lhs.note == rhs.note && lhs.isPast == rhs.isPast
+            && lhs.route == rhs.route && lhs.offersPhotos == rhs.offersPhotos && lhs.burst == rhs.burst
+            && lhs.isPicking == rhs.isPicking && lhs.stack == rhs.stack
+    }
+}
+
 struct TileView: View {
     let item: MediaItem
     let bucket: Bucket
@@ -11,6 +22,9 @@ struct TileView: View {
     /// Set for a shot that is only partly backed up.
     let alreadyOnNAS: [CardFile]
     @Environment(\.destination) private var destination
+    #if os(iOS)
+    @Environment(\.hasKeyboard) private var hasKeyboard
+    #endif
     /// A word on where the shot stands, e.g. "Recovered" in a past import.
 
     var note: String? = nil
@@ -29,15 +43,14 @@ struct TileView: View {
     var isPicking = false
     /// The burst it stands for, stacked; `item` is the frame on top.
     var stack: CardSession.Stack? = nil
-    /// Spreads its burst out in the grid, or stacks it again.
-    var toggleSpread: (() -> Void)? = nil
 
     @State private var hovering = false
     /// Set when the shot under the pointer is rejected, so the reject shows until the pointer
     /// leaves rather than being lifted away the moment it's made.
     @State private var liftHeld = false
 
-    private let cornerRadius: CGFloat = 7
+    /// Square on the iPhone, whose tiles meet with hairline gaps as in Photos.
+    private let cornerRadius: CGFloat = Device.isPhone ? 0 : 7
 
     /// e.g. `0:14`, or `1:02:07` for an hour or more.
     static func length(_ seconds: Double) -> String {
@@ -47,9 +60,10 @@ struct TileView: View {
             : duration.formatted(.time(pattern: .minuteSecond))
     }
 
+    /// Not on the iPhone, where it would cover much of a small tile.
     @ViewBuilder
     private var name: some View {
-        if hovering || isFocused {
+        if hovering || showsFocus, !Device.isPhone {
             Text(item.stem)
                 .font(.caption2)
                 .foregroundStyle(.white)
@@ -60,21 +74,14 @@ struct TileView: View {
     /// "3 of 8", where the name shows.
     @ViewBuilder
     private var burstPlace: some View {
-        if let burst, hovering || isFocused || (toggleSpread != nil && burst.position == 1) {
-            let label = Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
+        if let burst, hovering || showsFocus {
+            Label("\(burst.position) of \(burst.count)", systemImage: "square.stack")
                 .labelStyle(.titleAndIcon)
                 .font(.caption2.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .tileBadge()
-            if let toggleSpread {
-                Button(action: toggleSpread) { label }
-                    .buttonStyle(.plain)
-                    .help("Burst: \(burst.count) shots taken in quick succession. Stack it again.")
-                    .accessibilityHidden(true)
-            } else {
-                label.help("Burst: \(burst.count) shots taken in quick succession")
-            }
+                .help("Burst: \(burst.count) shots taken in quick succession")
         }
     }
 
@@ -82,17 +89,14 @@ struct TileView: View {
     @ViewBuilder
     private var badge: some View {
         if let stack {
-            Button { toggleSpread?() } label: {
-                Label(stackCount(stack), systemImage: "square.stack")
-                    .labelStyle(.titleAndIcon)
-                    .font(.caption2.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .tileBadge()
-            }
-            .buttonStyle(.plain)
-            .help("Burst of \(stack.frames.count). Spread it out.")
-            .accessibilityHidden(true)
+            Label(stackCount(stack), systemImage: "square.stack")
+                .labelStyle(.titleAndIcon)
+                .font(.caption2.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .tileBadge()
+                .help("Burst of \(stack.frames.count)")
+                .accessibilityHidden(true)
         } else {
             formats
         }
@@ -138,12 +142,24 @@ struct TileView: View {
         #endif
     }
 
+    /// The cursor's ring, where there's a cursor: on the Mac, or with a keyboard attached. By touch
+    /// alone it marks nothing a finger acts on, so only Select mode's picks show it.
+    private var showsFocus: Bool {
+        guard isFocused else { return false }
+        #if os(iOS)
+        return isPicking || hasKeyboard
+        #else
+        return true
+        #endif
+    }
+
     /// The shot under the pointer is shown in its true colour even when rejected, so it can be
     /// judged against its neighbours. The cursor's stays shaded, so moving onto a reject still shows it.
     private var isLifted: Bool { hovering && !liftHeld }
 
     var body: some View {
-        if stack != nil {
+        // The iPhone's tiles stay one size, the badge alone marking a stack.
+        if stack != nil, !Device.isPhone {
             tile
                 .padding(.top, Self.stackEdge * 2)
                 .background(alignment: .top) { stackEdges }
@@ -175,7 +191,8 @@ struct TileView: View {
         ShotThumbnail(item: item)
             .overlay {
                 if bucket == .rejected, !isLifted {
-                    RejectMark()
+                    // Where its reject button shows, filled, the shade is enough.
+                    RejectMark(showsGlyph: !(showsButtons && route != nil && !isPicking))
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -244,10 +261,11 @@ struct TileView: View {
                 if let burst { BurstLine(band: burst) }
             }
             .overlay {
-                if isFocused {
-                    RoundedRectangle(cornerRadius: cornerRadius + 4)
+                if showsFocus {
+                    // Inside the iPhone's tiles, which leave no room between them for a ring.
+                    RoundedRectangle(cornerRadius: Device.isPhone ? 0 : cornerRadius + 4)
                         .strokeBorder(bucket.highlight, lineWidth: 3)
-                        .padding(-5)
+                        .padding(Device.isPhone ? 0 : -5)
                 }
             }
             .contentShape(Rectangle())
@@ -268,6 +286,9 @@ struct TileView: View {
             }
             .animation(.easeOut(duration: 0.15), value: bucket)
             .animation(.easeOut(duration: 0.15), value: isLifted)
+            // The tile keeps its size, so larger text would cover the shot; full screen and
+            // VoiceOver say the same at any size.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -281,22 +302,31 @@ extension Color {
 /// What lies over a rejected shot: a dark shade with a large ✕, a shape as well as a colour so
 /// it doesn't depend on telling colours apart. As on the website.
 struct RejectMark: View {
+    var showsGlyph = true
+
     var body: some View {
-        GeometryReader { geometry in
-            // The website's glyph: 34% of a landscape tile's width, of which the ✕ fills ten
-            // 24ths. A portrait tile's is as big as a landscape one of its height would have.
-            let arm = min(geometry.size.width, geometry.size.height * 1.5) * 0.34 * 10 / 24
-            let centre = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
-            Path { path in
-                path.move(to: CGPoint(x: centre.x - arm / 2, y: centre.y - arm / 2))
-                path.addLine(to: CGPoint(x: centre.x + arm / 2, y: centre.y + arm / 2))
-                path.move(to: CGPoint(x: centre.x + arm / 2, y: centre.y - arm / 2))
-                path.addLine(to: CGPoint(x: centre.x - arm / 2, y: centre.y + arm / 2))
+        // A shape rather than a GeometryReader, so it resizes with the full-screen photo shrinking
+        // into its tile without being rebuilt every frame.
+        Color.rejectShade.opacity(0.72)
+            .overlay {
+                if showsGlyph { RejectGlyph().fill(Color.rejectGlyph) }
             }
-            .stroke(Color.rejectGlyph, style: StrokeStyle(lineWidth: max(arm * 0.32, 2), lineCap: .round))
-        }
-        .background(Color.rejectShade.opacity(0.72))
-        .allowsHitTesting(false)
+            .allowsHitTesting(false)
+    }
+}
+
+nonisolated private struct RejectGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        // The website's glyph: 34% of a landscape tile's width, of which the ✕ fills ten
+        // 24ths. A portrait tile's is as big as a landscape one of its height would have.
+        let arm = min(rect.width, rect.height * 1.5) * 0.34 * 10 / 24
+        let centre = CGPoint(x: rect.midX, y: rect.midY)
+        var cross = Path()
+        cross.move(to: CGPoint(x: centre.x - arm / 2, y: centre.y - arm / 2))
+        cross.addLine(to: CGPoint(x: centre.x + arm / 2, y: centre.y + arm / 2))
+        cross.move(to: CGPoint(x: centre.x + arm / 2, y: centre.y - arm / 2))
+        cross.addLine(to: CGPoint(x: centre.x - arm / 2, y: centre.y + arm / 2))
+        return cross.strokedPath(StrokeStyle(lineWidth: max(arm * 0.32, 2), lineCap: .round))
     }
 }
 
@@ -304,19 +334,21 @@ struct RejectMark: View {
 struct BurstBand: Equatable {
     let position: Int
     let count: Int
-    /// Whether the shots either side of it in its row are frames of the same burst.
+    /// Whether the shots either side of it, wrapping across rows, are frames of the same burst.
     let joinsLeading: Bool
     let joinsTrailing: Bool
 }
 
 /// The line under a burst's frames, reaching across the gaps between them so a burst reads as one
-/// run: a shape, so it doesn't depend on telling colours apart.
+/// run: a shape, so it doesn't depend on telling colours apart. The iPhone's grid has no room
+/// between rows, so there it runs along the frames' bottom edge instead.
 private struct BurstLine: View {
     let band: BurstBand
 
     /// Below the focus ring, which reaches 5 points past the tile, and clear of the next row's.
-    private static let gap: CGFloat = 9
+    private static let gap: CGFloat = Device.isPhone ? 0 : 9
     private static let thickness: CGFloat = 3
+    private static let endInset: CGFloat = Device.isPhone ? 8 : 0
 
     var body: some View {
         let reach = CardSession.spacing / 2
@@ -324,11 +356,14 @@ private struct BurstLine: View {
         let trailing = band.joinsTrailing ? 0 : Self.thickness / 2
         UnevenRoundedRectangle(topLeadingRadius: leading, bottomLeadingRadius: leading,
                                bottomTrailingRadius: trailing, topTrailingRadius: trailing)
-            .fill(.secondary)
+            .fill(Device.isPhone ? AnyShapeStyle(.white.opacity(0.9)) : AnyShapeStyle(.secondary))
             .frame(height: Self.thickness)
-            .padding(.leading, band.joinsLeading ? -reach : 0)
-            .padding(.trailing, band.joinsTrailing ? -reach : 0)
-            .offset(y: Self.gap + Self.thickness)
+            // Over the photo on the iPhone, so it needs an edge on bright frames.
+            .shadow(color: .black.opacity(Device.isPhone ? 0.45 : 0), radius: 1.5)
+            // Ends short of the tile on the iPhone, so two bursts side by side read as two.
+            .padding(.leading, band.joinsLeading ? -reach : Self.endInset)
+            .padding(.trailing, band.joinsTrailing ? -reach : Self.endInset)
+            .offset(y: Device.isPhone ? 0 : Self.gap + Self.thickness)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

@@ -34,7 +34,7 @@ final class BackgroundImport {
             submitted = true
         } catch {
             // Not fatal: the import runs while the app is open, and carries on next time if not.
-            ActivityLog.note("import", "iPadOS won't keep the import running in the background: \(localized: error)")
+            ActivityLog.note("import", "\(public: Device.system) won't keep the import running in the background: \(localized: error)")
         }
     }
 
@@ -54,7 +54,7 @@ final class BackgroundImport {
         running = task
         submitted = false
         progress = BackgroundProgress()
-        ActivityLog.note("import", "iPadOS is keeping the import running in the background")
+        ActivityLog.note("import", "\(public: Device.system) is keeping the import running in the background")
         task.progress.totalUnitCount = 1000
         let started = ContinuousClock.now
         let watcher = Task { [weak self] in
@@ -74,7 +74,7 @@ final class BackgroundImport {
         task.expirationHandler = { @Sendable [weak self] in
             watcher.cancel()
             Task { @MainActor in
-                ActivityLog.note("import", "iPadOS stopped the background import; it carries on when Takeup is next open")
+                ActivityLog.note("import", "\(public: Device.system) stopped the background import; it carries on when Takeup is next open")
                 self?.running = nil
             }
         }

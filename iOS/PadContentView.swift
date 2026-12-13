@@ -5,14 +5,21 @@
 import GameController
 import SwiftUI
 
-/// The iPad's window: the Mac's grid and tabs with a touch toolbar. A card is picked from
-/// the Files folder picker, as iPadOS doesn't tell apps when one is inserted.
+/// The iPad's and iPhone's window: the Mac's grid and tabs with a touch toolbar. A card is picked
+/// from the Files folder picker, as iOS doesn't tell apps when one is inserted. The iPad keeps
+/// Imports in a panel beside the grid; the iPhone has no room for one, so Imports and Settings
+/// are tabs, with the status bar's news above them.
 struct PadContentView: View {
+    enum PhoneTab: Hashable { case card, imports, settings }
+
     let model: AppModel
     let access: CardAccess
 
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var keyboardFocus: Bool
+    /// The window takes focus for keys only with a keyboard attached: without one, a focused
+    /// window brings up the on-screen keyboard whenever a menu or sheet moves focus.
+    @State private var hasKeyboard = Keyboard.isAttached
     @State private var choosingCard = false
     /// Also opened with ⌘, (see `TakeupPadApp`).
     @Binding var showingSettings: Bool
@@ -23,6 +30,7 @@ struct PadContentView: View {
     @State private var arrowRepeat: Task<Void, Never>?
     @State private var statusBarHeight: CGFloat = 0
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
+    @State private var phoneTab = PhoneTab.card
 
     private var session: CardSession { model.session }
 
@@ -34,64 +42,44 @@ struct PadContentView: View {
 
     private var showingSetup: Bool { model.showsSetup && !showingSettings }
 
-    var body: some View {
+    /// The window and its keys; split from `body`, whose one long expression the compiler
+    /// otherwise runs out of time to check.
+    private var window: some View {
         ZStack {
-            NavigationStack {
-                CardWorkspace(session: session) {
-                    if let visit = SampleShots.visit {
-                        NoSampleCardView { open(visit.card) }
-                    } else {
-                        NoCardView(destination: model.destinations.needsSetup ? nil : model.destinations.current,
-                                   chooseCard: { choosingCard = true }, setUp: { model.setupPutOff = false },
-                                   testCards: testCards, open: open)
-                    }
-                }
-                .background(Color.paper)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    StatusBar(session: session, library: model.library, importer: model.importer)
-                }
-                .toolbar { toolbar }
-                .navigationBarTitleDisplayMode(.inline)
-            }
-            // Outside the grid's navigation stack, so the panel is a column of its own with its own
-            // bar, and the grid's buttons stay over the grid.
-            .inspector(isPresented: importsShown) {
-                NavigationStack {
-                    ImportsPanel(importer: model.importer, openJob: session.past?.job) { model.openPast($0) }
-                        .background(Color.paper)
-                        .navigationTitle("Imports")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .primaryAction) { ImportsToggle() }
-                        }
-                }
-                .inspectorColumnWidth(min: 260, ideal: 320, max: 420)
-            }
-            // Over the whole window, Imports panel included, as on the Mac.
-            if let item = session.item(session.fullScreenID) {
-                FullScreenView(session: session, item: item, bucket: session.bucket(of: item), alreadyOnNAS: session.filesOnNAS(item), topInset: statusBarHeight)
-                    .ignoresSafeArea()
-                    .zIndex(1)
-            }
+            if Device.isPhone { phoneTabs } else { padLayout }
+            // Over the whole window, Imports panel or tab bar included, as on the Mac.
+            FullScreenHost(session: session, topInset: statusBarHeight)
+                .ignoresSafeArea()
+                .zIndex(1)
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { statusBarHeight = $0 }
         .overlay { MarqueeView(session: session) }
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { session.layout.windowOrigin = $0 }
         .coordinateSpace(.named(LayoutTracker.space))
         .background {
-            KeyboardFallback(isEnabled: !showingSettings && !showingSetup && model.plan == nil && !model.importer.isBusy && !choosingCard,
+            KeyboardFallback(isEnabled: hasKeyboard && !showingSettings && !showingSetup && model.plan == nil && !model.importer.isBusy && !choosingCard,
                              windowHasKeyboard: keyboardFocus, onKey: fallbackKey)
         }
-        .focusable()
+        .environment(\.hasKeyboard, hasKeyboard)
+        .focusable(hasKeyboard, interactions: .activate)
         .focused($keyboardFocus)
         .focusEffectDisabled()
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
+            hasKeyboard = true
+            keyboardFocus = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in hasKeyboard = Keyboard.isAttached }
         // Asking for the keyboard at launch can come before the window can take it; ask again on use.
         .onChange(of: session.focusedID) { if !keyboardFocus { keyboardFocus = true } }
-        .onChange(of: session.fullScreenID) { if !keyboardFocus { keyboardFocus = true } }
+        .background { FullScreenChange(session: session) { _ in if !keyboardFocus { keyboardFocus = true } } }
         // With a keyboard attached, the Mac's keys work too.
         .onKeyPress(keys: CardSession.navigationKeys, phases: .all) { press in
             handle(press)
         }
+    }
+
+    var body: some View {
+        window
         .fileImporter(isPresented: $choosingCard, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url):
@@ -103,8 +91,14 @@ struct PadContentView: View {
         .fileDialogDefaultDirectory(access.pickerStart)
         .importFlow(model)
         .cardReportAlert(cardReport)
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: Device.isPhone ? .constant(false) : $showingSettings) {
             SettingsView(model: model)
+        }
+        // ⌘, with a keyboard: the iPhone has Settings as a tab rather than a sheet.
+        .onChange(of: showingSettings) { _, showing in
+            guard Device.isPhone, showing else { return }
+            phoneTab = .settings
+            showingSettings = false
         }
         .sheet(isPresented: Binding(get: { showingSetup }, set: { if !$0 { model.setupPutOff = true } })) {
             OnboardingView(destinations: model.destinations, sync: model.sync) { model.setupPutOff = true }
@@ -146,35 +140,195 @@ struct PadContentView: View {
         }
     }
 
+    private var padLayout: some View {
+        NavigationStack {
+            workspace
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    StatusBar(session: session, library: model.library, importer: model.importer)
+                }
+                .toolbar { toolbar }
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        // Outside the grid's navigation stack, so the panel is a column of its own with its own
+        // bar, and the grid's buttons stay over the grid.
+        .inspector(isPresented: importsShown) {
+            NavigationStack {
+                importsPanel
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) { ImportsToggle() }
+                    }
+            }
+            .inspectorColumnWidth(min: 260, ideal: 320, max: 420)
+        }
+    }
+
+    private var phoneTabs: some View {
+        TabView(selection: $phoneTab) {
+            Tab("Card", systemImage: "sdcard", value: PhoneTab.card) {
+                NavigationStack {
+                    workspace
+                        .toolbar { phoneToolbar }
+                        .navigationTitle(session.source == nil ? "" : session.title(of: session.tab))
+                        .navigationBarTitleDisplayMode(.inline)
+                        // As in Photos, Select's bar takes the tab bar's place.
+                        .toolbar(session.isPicking ? .hidden : .automatic, for: .tabBar)
+                }
+            }
+            Tab("Imports", systemImage: "arrow.up.circle", value: PhoneTab.imports) {
+                NavigationStack { importsPanel }
+            }
+            Tab("Settings", systemImage: "gearshape", value: PhoneTab.settings) {
+                SettingsView(model: model, isTab: true)
+            }
+        }
+        // Not shrunk on scrolling: at the grid's end, its bounce back read as scrolling up and
+        // brought the tabs straight back, every time.
+        .tabBarMinimizeBehavior(.never)
+        .modifier(BottomAccessory(isEnabled: !session.isPicking && (session.past != nil || phoneStatus.hasNews)) {
+            if let past = session.past {
+                PastImportAccessory(past: past) { Task { await session.closePast() } }
+            } else {
+                phoneStatus
+            }
+        })
+    }
+
+    private var phoneStatus: StatusBar {
+        StatusBar(session: session, library: model.library, importer: model.importer, isCompact: true) {
+            phoneTab = .imports
+        }
+    }
+
+    private var workspace: some View {
+        CardWorkspace(session: session) {
+            if let visit = SampleShots.visit {
+                NoSampleCardView { open(visit.card) }
+            } else {
+                NoCardView(destination: model.destinations.needsSetup ? nil : model.destinations.current,
+                           chooseCard: { choosingCard = true }, setUp: { model.setupPutOff = false },
+                           testCards: testCards, open: open)
+            }
+        }
+        .background(Color.paper)
+    }
+
+    private var importsPanel: some View {
+        ImportsPanel(importer: model.importer, openJob: session.past?.job) {
+            model.openPast($0)
+            phoneTab = .card
+        }
+        .background(Color.paper)
+        .navigationTitle("Imports")
+        .navigationBarTitleDisplayMode(Device.isPhone ? .large : .inline)
+    }
+
+    /// The card's name and how many shots the tab shows, under the tab's name.
+    private var phoneSubtitle: String {
+        guard let name = session.shownName, session.source != nil else { return "" }
+        return "\(name) · \(session.count(of: session.tab))"
+    }
+
+    /// The iPad's toolbar, less what moved: the tabs are the title's menu, the card's name is under
+    /// the title, and Imports and Settings are tabs.
+    @ToolbarContentBuilder
+    private var phoneToolbar: some ToolbarContent {
+        // Undo is in the card's menu: with it here too, a long card name sent Import into the
+        // bar's overflow menu, and Import matters more.
+        ToolbarItem(placement: .topBarLeading) {
+            cardMenu(named: false, offersUndo: true)
+        }
+        ToolbarItem(placement: .title) {
+            if session.source != nil { phoneTitleMenu }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if session.source != nil, !session.isScanning {
+                if session.isPicking {
+                    pickingButtons
+                } else {
+                    // An icon, as the bar hasn't room for its name beside Import's.
+                    if session.tab != .onNAS {
+                        Button("Select", systemImage: "checkmark.circle") {
+                            session.clearHighlight()
+                            session.isPicking = true
+                        }
+                    }
+                    if session.past == nil { ImportButton(model: model) }
+                }
+            }
+        }
+    }
+
+    /// The tabs and sorting, from a title tappable across its name, card and chevron, the bar's
+    /// full height; the system's title menu was too small a target.
+    private var phoneTitleMenu: some View {
+        Menu {
+            TabChoices(session: session)
+            SortMenu()
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(session.title(of: session.tab))
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(phoneSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Image(systemName: "chevron.down.circle.fill")
+                    .font(.title3)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("\(session.title(of: session.tab)), \(phoneSubtitle)")
+        .accessibilityHint("Shows tabs and sorting")
+    }
+
+    private func cardMenu(named: Bool, offersUndo: Bool = false) -> some View {
+        Menu {
+            if offersUndo, session.source != nil, session.past == nil {
+                Section {
+                    Button(session.undoTitle, systemImage: "arrow.uturn.backward") { session.undo() }
+                        .disabled(!session.canUndo)
+                    Button(session.redoTitle, systemImage: "arrow.uturn.forward") { session.redo() }
+                        .disabled(!session.canRedo)
+                }
+            }
+            if let visit = SampleShots.visit {
+                Button("Open Sample Card", systemImage: "sdcard") { open(visit.card) }
+            } else {
+                Button("Open Card", systemImage: "sdcard") { choosingCard = true }
+            }
+            ForEach(testCards, id: \.self) { card in
+                Button("Open \(card.lastPathComponent)", systemImage: "testtube.2") { open(card) }
+            }
+            if let card = session.card {
+                Section { CardReportButtons(card: card, copier: cardReport) }
+                Button("Close Card", systemImage: "xmark") {
+                    if let card = access.card { model.importer.cardClosed(card) }
+                    session.close()
+                    access.close()
+                }
+            }
+        } label: {
+            // Spelled out: a toolbar shows a `Label` as its icon alone.
+            HStack(spacing: 6) {
+                Image(systemName: "sdcard")
+                    .accessibilityHidden(true)
+                if named { Text(session.shownName ?? "No Card") }
+            }
+        }
+        .accessibilityLabel(session.shownName.map { "\(session.past == nil ? "Card" : "Import from"), \($0)" } ?? "No Card")
+    }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Menu {
-                if let visit = SampleShots.visit {
-                    Button("Open Sample Card", systemImage: "sdcard") { open(visit.card) }
-                } else {
-                    Button("Open Card", systemImage: "sdcard") { choosingCard = true }
-                }
-                ForEach(testCards, id: \.self) { card in
-                    Button("Open \(card.lastPathComponent)", systemImage: "testtube.2") { open(card) }
-                }
-                if let card = session.card {
-                    Section { CardReportButtons(card: card, copier: cardReport) }
-                    Button("Close Card", systemImage: "xmark") {
-                        if let card = access.card { model.importer.cardClosed(card) }
-                        session.close()
-                        access.close()
-                    }
-                }
-            } label: {
-                // Spelled out: a toolbar shows a `Label` as its icon alone.
-                HStack(spacing: 6) {
-                    Image(systemName: session.past == nil ? "sdcard" : "clock.arrow.circlepath")
-                        .accessibilityHidden(true)
-                    Text(session.shownName ?? "No Card")
-                }
-            }
-            .accessibilityLabel(session.shownName.map { "\(session.past == nil ? "Card" : "Import from"), \($0)" } ?? "No Card")
+            cardMenu(named: true)
         }
         ToolbarItem(placement: .principal) {
             if session.source != nil { TabPicker(session: session) }
@@ -362,22 +516,50 @@ private struct NoCardView: View {
     let testCards: [URL]
     let open: (URL) -> Void
 
+    /// An iPhone on its side, where the tab bar covers the bottom third and there's only room
+    /// for the title and buttons.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
     var body: some View {
         ContentUnavailableView {
             Label("Open a Camera Card", systemImage: "sdcard")
         } description: {
-            Text("Plug in a card reader with the card in it, tap Open Card, and choose the card in Files. Takeup opens it again by itself whenever it's back in. "
-                 + (destination.map { "Pick the shots to keep, then import them to \($0.phrase)." } ?? "Choose where imports go before you import."))
+            if verticalSizeClass != .compact {
+                Text("Connect a card reader, then choose the card in Files.")
+            }
         } actions: {
-            Button("Open Card", action: chooseCard)
+            VStack(spacing: 6) {
+                Button(action: chooseCard) {
+                    Text("Open Card")
+                        .frame(minWidth: 200)
+                }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .foregroundStyle(.onAccent)
-            if destination == nil {
-                Button("Choose Where Imports Go…", action: setUp)
+                if destination == nil {
+                    Button("Choose Where Imports Go", action: setUp)
+                        .frame(minHeight: 44)
+                }
+                ForEach(testCards, id: \.self) { card in
+                    Button("Open \(card.lastPathComponent)") { open(card) }
+                        .frame(minHeight: 44)
+                }
             }
-            ForEach(testCards, id: \.self) { card in
-                Button("Open \(card.lastPathComponent)") { open(card) }
-            }
+        }
+    }
+}
+
+/// The tab bar's accessory, left out while it would sit under Select's bar. iOS 26.0 can only
+/// show it always.
+private struct BottomAccessory<Accessory: View>: ViewModifier {
+    let isEnabled: Bool
+    @ViewBuilder let accessory: Accessory
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isEnabled) { accessory }
+        } else {
+            content.tabViewBottomAccessory { accessory }
         }
     }
 }
