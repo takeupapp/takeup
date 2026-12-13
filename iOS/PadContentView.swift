@@ -223,21 +223,10 @@ struct PadContentView: View {
     /// the title, and Imports and Settings are tabs.
     @ToolbarContentBuilder
     private var phoneToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarLeading) {
-            cardMenu(named: false)
-            if session.source != nil, session.past == nil {
-                // Holding Undo offers Redo, which the iPad has in its More menu.
-                Menu {
-                    Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
-                        .disabled(!session.canRedo)
-                } label: {
-                    Label("Undo", systemImage: "arrow.uturn.backward")
-                } primaryAction: {
-                    session.undo()
-                }
-                .disabled(!session.canUndo && !session.canRedo)
-                .help(session.undoTitle)
-            }
+        // Undo is in the card's menu: with it here too, a long card name sent Import into the
+        // bar's overflow menu, and Import matters more.
+        ToolbarItem(placement: .topBarLeading) {
+            cardMenu(named: false, offersUndo: true)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if session.source != nil, !session.isScanning {
@@ -257,8 +246,16 @@ struct PadContentView: View {
         }
     }
 
-    private func cardMenu(named: Bool) -> some View {
+    private func cardMenu(named: Bool, offersUndo: Bool = false) -> some View {
         Menu {
+            if offersUndo, session.source != nil, session.past == nil {
+                Section {
+                    Button(session.undoTitle, systemImage: "arrow.uturn.backward") { session.undo() }
+                        .disabled(!session.canUndo)
+                    Button(session.redoTitle, systemImage: "arrow.uturn.forward") { session.redo() }
+                        .disabled(!session.canRedo)
+                }
+            }
             if let visit = SampleShots.visit {
                 Button("Open Sample Card", systemImage: "sdcard") { open(visit.card) }
             } else {

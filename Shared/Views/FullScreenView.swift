@@ -565,7 +565,7 @@ struct FullScreenView: View {
     }
 
     @ViewBuilder private var burstControl: some View {
-        if route != nil, let action = stack.map({ CullControls.BurstAction.open(frames: $0.frames.count) }) ?? (burst != nil ? .keepOnly(count: 1) : nil) {
+        if route != nil, let action = stack.map({ CullControls.BurstAction.open(frames: $0.frames.count, kept: $0.kept) }) ?? (burst != nil ? .keepOnly(count: 1) : nil) {
             BurstButton(action: action) {
                 if stack != nil { session.openBurstView(item.id) } else { session.keepOnlyThis() }
             }

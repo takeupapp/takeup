@@ -21,8 +21,8 @@ struct CullControls: View {
     enum BurstAction: Equatable {
         /// Keeps only these frames, rejecting the rest of their bursts.
         case keepOnly(count: Int)
-        /// Goes into a stack's frames.
-        case open(frames: Int)
+        /// Goes into a stack's frames, saying how many are kept when it's some but not all.
+        case open(frames: Int, kept: Int)
     }
 
     var body: some View {
@@ -57,8 +57,9 @@ struct BurstButton: View {
                        help: "Keep \(count > 1 ? "these" : "this") and reject the rest of the burst (B)", action: perform) {
                 Image(systemName: "checkmark.rectangle.stack")
             }
-        case .open(let frames):
-            CullButton("\(frames) Frames", isOn: false, tint: .white, isCompact: isCompact, help: "See the burst's frames (Return)", action: perform) {
+        case .open(let frames, let kept):
+            // As the stack's badge in the grid says it.
+            CullButton(kept == 0 || kept == frames ? "\(frames) Frames" : "\(kept) of \(frames) Kept", isOn: false, tint: .white, isCompact: isCompact, help: "See the burst's frames (Return)", action: perform) {
                 Image(systemName: "square.stack")
             }
         }
