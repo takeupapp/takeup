@@ -173,7 +173,9 @@ struct PadContentView: View {
                 SettingsView(model: model, isTab: true)
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        // Not shrunk on scrolling: at the grid's end, its bounce back read as scrolling up and
+        // brought the tabs straight back, every time.
+        .tabBarMinimizeBehavior(.never)
         .modifier(BottomAccessory(isEnabled: !session.isPicking && (session.past != nil || phoneStatus.hasNews)) {
             if let past = session.past {
                 PastImportAccessory(past: past) { Task { await session.closePast() } }

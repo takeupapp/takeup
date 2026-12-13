@@ -101,18 +101,15 @@ struct PastImportAccessory: View {
     let past: PastImport
     let close: () -> Void
 
-    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "clock.arrow.circlepath")
                 .foregroundStyle(.marigold)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                // Beside the shrunken tab bar there's room for less than the date.
-                Text(placement == .inline ? "Past Import" : "Past Import · \(past.started.formatted(.dateTime.month().day().hour().minute()))")
+                Text("Past Import · \(past.started.formatted(.dateTime.month().day().hour().minute()))")
                     .font(.subheadline.weight(.semibold))
-                Text(placement == .inline ? "View only" : ["View only", past.daysLeft.map(PastImportBanner.daysLeft)].compactMap(\.self).joined(separator: " · "))
+                Text(["View only", past.daysLeft.map(PastImportBanner.daysLeft)].compactMap(\.self).joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
