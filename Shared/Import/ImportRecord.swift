@@ -21,10 +21,20 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
         case cardRemoved
         /// Closed in Takeup, which lets go of it, before the upload finished.
         case cardClosed
+        /// Takeup quit, or was stopped, before the card was erased.
+        case interrupted
         /// The user turned erasing off, or stopped this one, before the upload finished.
         case cancelled
         /// The rest of the import was sent somewhere else, so its copies are in two places.
         case sentElsewhere
+
+        /// Whether it happened to the erase rather than being chosen, so the choice is offered again.
+        var asksAgain: Bool {
+            switch self {
+            case .cardRemoved, .cardClosed, .interrupted: true
+            case .cancelled, .sentElsewhere: false
+            }
+        }
     }
 
     enum State: String, Codable, Sendable {
@@ -98,6 +108,8 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
     var pendingErase: CardErase?
     /// What erasing did, shot by shot; nil in imports from before it was recorded.
     var eraseReport: EraseReport?
+    /// With `card` still nil, erasing was cut short rather than called off, and the card is asked
+    /// about again when it's next open: see `NotErased.asksAgain`.
     var notErased: NotErased?
     /// Set before anything is deleted from its card. `card` stays nil if Erase Now is cut short, so that
     /// the card is asked about again, but the copies here may be the only ones.

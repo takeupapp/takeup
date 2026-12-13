@@ -310,8 +310,7 @@ extension ImporterEraseTests {
         record.entries[sent].nasName = "DSCF0001_1.JPG"
         try record.save()
 
-        let second = importer()
-        second.startWorking()
+        let second = try await relaunched()
         try await until("the card is erased") { second.history.first?.card != nil }
         #expect(arrived()["\(month)/DSCF0001_1.XMP"] == Data([1]))
         #expect(arrived()["\(month)/DSCF0001.XMP"] == nil)
@@ -322,7 +321,7 @@ extension ImporterEraseTests {
         try addEdit()
         try connectNAS()
         let store = PickyNAS(MountedNAS(root: nas, importFolder: NAS.importFolder), failing: ["DSCF0001.JPG": .EIO])
-        let importer = Importer(seesCards: true, target: { NAS.Target(destination: $0 ?? NAS.destination, key: ($0 ?? NAS.destination).key(testMode: false), store: store) }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: { _, _ in })
+        let importer = Importer(target: { NAS.Target(destination: $0 ?? NAS.destination, key: ($0 ?? NAS.destination).key(testMode: false), store: store) }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: { _, _ in })
         try await copyCard(importer, .afterUpload, rejecting: false)
         importer.finish(.eraseWhenUploaded)
         importer.startWorking()
@@ -345,12 +344,11 @@ extension ImporterEraseTests {
         let new = card.appending(path: "DCIM/100_FUJI/DSCF0002.xmp")
         try Data("new".utf8).write(to: new)
         try connectNAS()
-        let second = importer()
-        second.startWorking()
-        try await until("the card is erased") { second.history.first?.card != nil }
+        first.startWorking()
+        try await until("the card is erased") { first.history.first?.card != nil }
         #expect(left == [1, 2])
         #expect(edit.fileExists && new.fileExists)
-        #expect(Set(second.history.first?.eraseReport?.kept ?? []) == [
+        #expect(Set(first.history.first?.eraseReport?.kept ?? []) == [
             KeptShot(shot: "DCIM/100_FUJI/DSCF0001", reason: .changedOnCard), KeptShot(shot: "DCIM/100_FUJI/DSCF0002", reason: .noCopy),
         ])
     }

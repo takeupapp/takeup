@@ -29,7 +29,7 @@ extension ImporterEraseTests {
                 try? other.write(to: url)
             }
         })
-        let importer = Importer(seesCards: true, target: { destination in
+        let importer = Importer(target: { destination in
             let destination = destination ?? NAS.destination
             return NAS.Target(destination: destination, key: destination.key(testMode: false), store: store)
         }, retryDelay: .milliseconds(20), eraseSetting: { .afterUpload }, notify: { _, _ in })

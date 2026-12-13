@@ -297,7 +297,12 @@ private struct HistoryRow: View {
             urgent = job.notErased != .cancelled && job.notErased != .sentElsewhere
         case .left: parts.append("Card left as is")
         case nil:
-            if job.erasesWhenUploaded { parts.append(erasing ? "Checking and erasing the card" : "Waiting to erase the card") }
+            if job.erasesWhenUploaded {
+                parts.append(erasing ? "Checking and erasing the card" : "Waiting to erase the card")
+            } else if let why = job.notErased {
+                parts.append(job.eraseStarted == true ? "Card only partly erased" : why.explanation)
+                urgent = true
+            }
         }
         if let photos = job.photos, job.destination?.kind != .photos {
             if !photos.failed.isEmpty {
@@ -326,6 +331,7 @@ private extension ImportRecord.NotErased {
         switch self {
         case .cardRemoved: "Card not erased: it was removed first"
         case .cardClosed: "Card not erased: it was closed first"
+        case .interrupted: "Card not erased: Takeup was closed first"
         case .cancelled: "Card left as is"
         case .sentElsewhere: "Card not erased: the import was sent elsewhere"
         }

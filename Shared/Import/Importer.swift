@@ -197,9 +197,6 @@ final class Importer {
     /// called off, and whether each card has left the reader since. One can be erased after its upload
     /// while another is erased now.
     var deleting: [ImportRecord.ID: (card: URL, gone: Flag)] = [:]
-    /// Whether a card that can't be found is really gone. At launch the iPad can't see any card
-    /// until it's let back into the one picked last time.
-    @ObservationIgnored var seesCards: Bool
     @ObservationIgnored let eraseSetting: () -> EraseMode
     /// `NAS.target(for:)`, except in tests.
     @ObservationIgnored let target: (Destination?) -> NAS.Target
@@ -227,14 +224,7 @@ final class Importer {
     /// `SampleShots.place` as it was: the records and copies this works with are only there.
     @ObservationIgnored let place = SampleShots.place
 
-    #if os(macOS)
-    nonisolated static let seesCardsAtLaunch = true
-    #else
-    nonisolated static let seesCardsAtLaunch = false
-    #endif
-
     init(
-        seesCards: Bool = Importer.seesCardsAtLaunch,
         target: @escaping (Destination?) -> NAS.Target = { [live = NAS.live] in live.target(for: $0) },
         retryDelay: Duration = .seconds(2),
         copyFile: @escaping Copying = Importer.copyFile(_:to:progress:),
@@ -251,7 +241,6 @@ final class Importer {
         self.ejectsCard = ejectsCard
         self.ejectCard = eject
         self.deleteFiles = deleteFiles
-        self.seesCards = seesCards
         self.eraseSetting = eraseSetting
         self.target = target
         self.retryDelay = retryDelay

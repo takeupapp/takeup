@@ -175,7 +175,7 @@ struct PhotosDestinationImportTests {
 
     private func importer(eraseSetting: EraseMode = .never, added: AddedAssets, failing: Bool = false) -> Importer {
         let target = target
-        return Importer(seesCards: true, target: { _ in target }, retryDelay: .milliseconds(20), eraseSetting: { eraseSetting }, notify: { _, _ in }, addToPhotos: { asset in
+        return Importer(target: { _ in target }, retryDelay: .milliseconds(20), eraseSetting: { eraseSetting }, notify: { _, _ in }, addToPhotos: { asset in
             if failing { throw CocoaError(.fileWriteUnknown) }
             #expect(asset.resources.allSatisfy { $0.url.fileExists })
             added.append(asset)
@@ -296,7 +296,7 @@ struct PhotosDestinationImportTests {
         #expect(plan.photosShots.map { ($0 as NSString).lastPathComponent } == ["DSCF0001"])
 
         let added = AddedAssets()
-        let importer = Importer(seesCards: true, retryDelay: .milliseconds(20), eraseSetting: { .never }, notify: { _, _ in }, addToPhotos: { asset in
+        let importer = Importer(retryDelay: .milliseconds(20), eraseSetting: { .never }, notify: { _, _ in }, addToPhotos: { asset in
             added.append(asset)
             return "asset-1"
         })

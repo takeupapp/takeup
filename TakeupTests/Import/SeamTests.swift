@@ -25,7 +25,7 @@ extension ImporterEraseTests {
         let live = LiveDestination(Destination(), testMode: false) { destination in
             if destination.isConfigured { MountedNAS(root: share) } else { UnsetNAS() }
         }
-        let importer = Importer(seesCards: true, target: { live.target(for: $0) }, eraseSetting: { .never }) { _, _ in }
+        let importer = Importer(target: { live.target(for: $0) }, eraseSetting: { .never }) { _, _ in }
         importer.startWorking()
         try await until("uploads wait") { if case .stopped = importer.activity { true } else { false } }
 
@@ -136,7 +136,7 @@ extension ImporterEraseTests {
         record.entries = [ImportRecord.Entry(shot: "A", folder: "", originalName: "A.JPG", size: 1, hash: "x", state: .staged)]
         try record.save()
         defer { record.discard() }
-        let importer = Importer(seesCards: true, target: { NAS.Target(destination: $0 ?? Destination(), key: "asked", store: store) }, eraseSetting: { .never }) { _, _ in }
+        let importer = Importer(target: { NAS.Target(destination: $0 ?? Destination(), key: "asked", store: store) }, eraseSetting: { .never }) { _, _ in }
         importer.startWorking()
         try await until("uploads wait", timeout: .seconds(10)) { importer.activity != .idle }
         #expect(importer.activity == .stopped(.waiting(for: Destination())))
@@ -158,7 +158,7 @@ extension ImporterEraseTests {
     }
 
     private func importer(at store: any NASStore, _ mode: EraseMode) -> Importer {
-        Importer(seesCards: true, target: {
+        Importer(target: {
             let target = NAS.target(for: $0)
             return NAS.Target(destination: target.destination, key: target.key, store: store)
         }, eraseSetting: { mode }) { _, _ in }
@@ -248,7 +248,7 @@ extension ImporterEraseTests {
         try connectNAS()
         let store = Idled(MountedNAS(root: nas, importFolder: NAS.importFolder))
         let told = Mutex<[String]>([])
-        let importer = Importer(seesCards: true, target: { destination in
+        let importer = Importer(target: { destination in
             let destination = destination ?? NAS.destination
             return NAS.Target(destination: destination, key: destination.key(testMode: false), store: store)
         }, retryDelay: .milliseconds(20), eraseSetting: { .never }, notify: { title, _ in told.withLock { $0.append(title) } })
@@ -289,7 +289,7 @@ extension ImporterEraseTests {
         record.destination = destination
         try record.save()
         defer { record.discard() }
-        let importer = Importer(seesCards: true, target: { NAS.Target(destination: $0 ?? destination, key: "lost", store: store) }, eraseSetting: { .never }) { _, _ in }
+        let importer = Importer(target: { NAS.Target(destination: $0 ?? destination, key: "lost", store: store) }, eraseSetting: { .never }) { _, _ in }
         importer.startWorking()
         try await until("uploads wait") { importer.activity == .stopped(.waiting(for: destination)) }
         await importer.retire()

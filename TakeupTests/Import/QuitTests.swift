@@ -15,7 +15,7 @@ extension ImporterEraseTests {
 
     /// What's headed to `elsewhere` goes there, and the rest to the NAS.
     private func importer(asking asked: Answers, elsewhere: NAS.Target? = nil, setting: EraseMode = .now) -> Importer {
-        let importer = Importer(seesCards: true, target: { destination in
+        let importer = Importer(target: { destination in
             if let elsewhere, destination == elsewhere.destination { elsewhere } else { NAS.target(for: destination) }
         }, eraseSetting: { setting }, notify: { _, _ in })
         importer.onIdle = { [weak importer] in if let importer { asked.all.append(importer.canQuitUnasked) } }

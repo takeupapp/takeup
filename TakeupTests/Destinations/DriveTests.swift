@@ -193,7 +193,7 @@ extension ImporterEraseTests {
     @Test func afterUploadWaitsForTheRightDrive() async throws {
         let drive = try await TestDrive("ExFAT")
         let destination = try destination(on: drive)
-        let importer = Importer(seesCards: true, target: {
+        let importer = Importer(target: {
             let target = NAS.target(for: $0)
             return NAS.Target(destination: target.destination, key: target.key, store: target.destination.folder.map(FolderStore.init(drive:)) ?? target.store)
         }, eraseSetting: { .afterUpload }, notify: { _, _ in })
