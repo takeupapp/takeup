@@ -23,6 +23,7 @@ final class TransitionBench: XCTestCase {
     @MainActor func testStepDuringOpen() throws { try runScript("step-during-open") }
     @MainActor func testEndOfCard() throws { try runScript("end-of-card") }
     @MainActor func testBig() throws { try runScript("big", card: "large", timeout: 900) }
+    @MainActor func testGridStep() throws { try runScript("grid-step", card: "large", timeout: 900) }
 
     /// Pulling the photo down fast to close, which on the phone hung for 117–133 ms before the
     /// photo flew back.

@@ -94,6 +94,7 @@ final class TransitionScript {
         case "step-during-open": await stepDuringOpen()
         case "end-of-card": await endOfCard()
         case "big": await big()
+        case "grid-step": await gridSteps()
         default: probe?.violation("No sequence \(sequence)")
         }
     }
@@ -347,6 +348,29 @@ final class TransitionScript {
             label("big/close")
             close()
             await settleClosed()
+        }
+    }
+
+    /// Arrow keys in the grid of the large card, along rows and down columns, each pace measured
+    /// as a span of its own, as the probe tells transitions apart only in full screen.
+    private func gridSteps() async {
+        let order = session.displayOrder.map(\.id)
+        guard order.count > 1700 else { probe?.violation("The large card has only \(order.count) shots"); return }
+        for start in [1500, 1580] {
+            await show(order[start])
+            for (pace, animated) in [(120, true), (33, false)] {
+                for (direction, name) in [(CardSession.Direction.right, "right"), (.down, "down"), (.left, "left"), (.up, "up")] {
+                    let span = "grid-step/\(name)-\(pace)ms"
+                    label(span)
+                    probe?.begin(span)
+                    for _ in 0..<15 {
+                        step(direction, animated: animated)
+                        await wait(pace)
+                    }
+                    probe?.end(span)
+                    await wait(Self.settle)
+                }
+            }
         }
     }
 
