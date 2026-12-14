@@ -3,10 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 
+import AVFoundation
 import SwiftUI
 
 /// Shows the best image already loaded for a shot, upgrading to the full-size one when it arrives.
-/// A clip shows its grid thumbnail until the player has its first frame.
+/// A clip shows its grid thumbnail, as its tile does, until full screen is open and the player
+/// has its first frame.
 struct FullScreenImage: View {
     let session: CardSession
     let item: MediaItem
@@ -15,6 +17,7 @@ struct FullScreenImage: View {
     @State private var image: CGImage?
     @State private var hasNone = false
     @State private var clipShowing = false
+    @State private var asset: AVURLAsset?
     @State private var playback: Playback?
 
     init(session: CardSession, item: MediaItem, rounded: Bool) {
@@ -37,37 +40,45 @@ struct FullScreenImage: View {
                     Color.black
                 }
             case .video:
-                Group {
+                ZStack {
+                    Color.black
                     if let playback {
                         PlayerView(player: playback.player, onReady: clipReady)
                             .accessibilityHidden(true)
-                    } else {
-                        Color.black
                     }
-                }
-                .overlay {
-                    if !clipShowing, let image {
+                    // Over the player until its first frame is up, and back over it from the
+                    // moment closing starts, so the clip lands looking just as its tile does.
+                    if let image {
                         Image(decorative: image, scale: 1).resizable().scaledToFill()
+                            .animation(.easeOut(duration: 0.2)) { $0.opacity(showsPicture ? 0 : 1) }
                             .allowsHitTesting(false)
                     }
                 }
+                // Faded as one picture as full screen fades off the tile: faded layer by layer, the
+                // black under the poster darkened the tile through it.
+                .compositingGroup()
                 .overlay(alignment: .bottom) {
-                    if let playback, !rounded {
-                        ZStack(alignment: .bottom) {
-                            // Anywhere on the clip plays or pauses it, as K does.
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .onTapGesture { playback.togglePlaying() }
-                            ClipControls(playback: playback)
-                        }
+                    if let playback {
+                        ClipOverlay(playback: playback, shows: showsPicture)
                     }
                 }
-                // After a pause, so stepping past clips with an arrow key held doesn't build a
-                // player for each one.
                 .task(id: item.id) {
-                    guard playback == nil, (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
+                    // Stepped onto in full screen, rather than opened from the grid, it waits a
+                    // moment, so stepping past clips with an arrow key held doesn't open each one.
+                    if isOpen, (try? await Task.sleep(for: .milliseconds(150))) == nil { return }
                     let url = CopyAhead.localCopy(of: item.displayFile.url) ?? item.displayFile.url
-                    playback = Playback(url: url, duration: item.duration)
+                    let loaded = await Playback.load(url)
+                    guard !Task.isCancelled else { return }
+                    asset = loaded
+                }
+                // Only once the photo has landed: making the player and its view, and the
+                // controls, took the main thread for a good part of the zoom.
+                .onChange(of: asset != nil && isOpen, initial: true) { _, wanted in
+                    guard wanted, playback == nil, let asset else { return }
+                    playback = Playback(asset: asset, duration: item.duration)
+                }
+                .onChange(of: isOpen) { _, open in
+                    if !open { playback?.pause() }
                 }
                 .onDisappear { playback?.stop() }
                 .onChange(of: session.playbackToggles) { playback?.togglePlaying() }
@@ -91,6 +102,11 @@ struct FullScreenImage: View {
             image = full
         }
     }
+
+    private var isOpen: Bool { session.fullScreenPhase == .open }
+
+    /// The clip's own picture, rather than its poster.
+    private var showsPicture: Bool { clipShowing && isOpen }
 
     private func clipReady() {
         clipShowing = true
