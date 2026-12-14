@@ -63,7 +63,7 @@ struct ContentView: View {
         .onChange(of: session.source != nil && session.loading == nil) { _, ready in
             if ready, !keyboardFocus { keyboardFocus = true }
         }
-        .onChange(of: session.focusedID) { if !keyboardFocus { keyboardFocus = true } }
+        .background { FocusChange(session: session) { if !keyboardFocus { keyboardFocus = true } } }
         // ⌘A arrives through the Edit menu's Select All rather than as a key press.
         .onCommand(#selector(NSResponder.selectAll(_:))) {
             if session.fullScreenID == nil { session.highlightAll() }

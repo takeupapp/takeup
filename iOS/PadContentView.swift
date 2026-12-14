@@ -70,8 +70,10 @@ struct PadContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in hasKeyboard = Keyboard.isAttached }
         // Asking for the keyboard at launch can come before the window can take it; ask again on use.
-        .onChange(of: session.focusedID) { if !keyboardFocus { keyboardFocus = true } }
-        .background { FullScreenChange(session: session) { _ in if !keyboardFocus { keyboardFocus = true } } }
+        .background {
+            FocusChange(session: session) { if !keyboardFocus { keyboardFocus = true } }
+            FullScreenChange(session: session) { _ in if !keyboardFocus { keyboardFocus = true } }
+        }
         // With a keyboard attached, the Mac's keys work too.
         .onKeyPress(keys: CardSession.navigationKeys, phases: .all) { press in
             handle(press)
