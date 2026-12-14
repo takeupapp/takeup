@@ -122,7 +122,7 @@ struct TabPicker: View {
             .contentShape(Capsule())
         }
         .fixedSize()
-        .disabled(session.fullScreenID != nil || session.isScanning)
+        .disabled(session.showsFullScreen || session.isScanning)
         .accessibilityLabel("Show")
         .accessibilityValue(session.spokenTitle(of: session.tab))
     }
@@ -144,7 +144,7 @@ struct TabChoices: View {
             }
         }
         // Full screen steps through what it opened on.
-        .disabled(session.fullScreenID != nil || session.isScanning)
+        .disabled(session.showsFullScreen || session.isScanning)
         .help("Which shots to show")
     }
 }

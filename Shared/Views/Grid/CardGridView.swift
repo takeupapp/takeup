@@ -16,27 +16,12 @@ struct CardGridView: View {
     /// How far the grid's rows sit from its sides and bottom.
     nonisolated static let inset: CGFloat = Device.isPhone ? 0 : 26
     /// How far the line above the grid sits from the sides, where the grid itself runs to them.
-    private static let captionInset: CGFloat = Device.isPhone ? 16 : 0
+    fileprivate static let captionInset: CGFloat = Device.isPhone ? 16 : 0
 
-    /// Read for the tiles through the session; here so changing them in Settings redraws them.
-    @AppStorage(PhotosOption.key) private var addsToPhotos = false
-    @AppStorage(PhotosOption.everyKey) private var addsEvery = false
     @State private var position = ScrollPosition()
     /// Whether the line above the grid is scrolled out of sight.
     @State private var isCaptionHidden = false
-    @State private var highlights = TileHighlights()
-
-    /// The iPhone leaves out what the title above already says, keeping the line only for a past
-    /// import's note or a tab to refresh.
-    private var showsCaption: Bool {
-        !Device.isPhone || session.past != nil || session.changedInTab > 0
-    }
-    @AccessibilityFocusState private var spokenShot: MediaItem.ID?
-    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
-    #if os(iOS)
-    /// An iPhone on its side, where the tip would leave no room for the shots.
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    #endif
+    @State private var catchUp = GridCatchUp()
 
     fileprivate static let log = Logger(category: "grid")
 
@@ -70,43 +55,7 @@ struct CardGridView: View {
             let width = geometry.size.width - 2 * Self.inset
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if showsCaption {
-                            HStack(alignment: .firstTextBaseline) {
-                                if !Device.isPhone || session.past != nil {
-                                    Text(session.hint(of: session.tab))
-                                        .font(.detail)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                }
-                                Spacer(minLength: 12)
-                                if session.changedInTab > 0, !isCaptionHidden { RefreshTab(session: session) }
-                            }
-                            // As tall as with the button, so it coming and going moves no row.
-                            .frame(minHeight: 32)
-                            .padding(.horizontal, Self.captionInset)
-                        }
-                        #if os(iOS)
-                        if session.past == nil, session.tab != .onNAS, !session.isPicking, !session.displayOrder.isEmpty, verticalSizeClass != .compact {
-                            TipView(GridTip(offersPhotos: session.offersPhotos))
-                                .tipBackground(Color.surface)
-                                .padding(.horizontal, Self.captionInset)
-                        }
-                        #endif
-                        grid
-                    }
-                    .padding(.horizontal, Self.inset)
-                    .padding(.top, 12)
-                    // The iPhone's grid runs to the sides, but not right up to the bars below it.
-                    .padding(.bottom, Device.isPhone ? 12 : Self.inset)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    #if os(iOS)
-                    .gesture(SelectSweep(session: session, isEnabled: session.isPicking && session.past == nil && session.tab != .onNAS))
-                    .gesture(PointerMarquee(session: session))
-                    .onTapGesture { if !session.isPicking { session.clearHighlight() } }
-                    #endif
-                    .coordinateSpace(.named(LayoutTracker.content))
+                    GridContent(session: session, isCaptionHidden: isCaptionHidden)
                 }
                 .scrollPosition($position)
                 .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { session.layout.scroll = $1 }
@@ -135,18 +84,30 @@ struct CardGridView: View {
                         // A sweep scrolls the grid itself, near the edges; following the cursor would
                         // run away from the finger.
                         guard let id = session.focusedID, session.marquee == nil, !session.isSweeping else { return }
+                        catchUp.task?.cancel()
+                        if session.viewedID != nil {
+                            // Under full screen, only once the user stops stepping through it: the
+                            // rows scrolling in took long enough to hold up a step.
+                            catchUp.task = Task {
+                                try? await Task.sleep(for: .milliseconds(400))
+                                guard !Task.isCancelled, session.viewedID != nil, session.focusedID == id else { return }
+                                scrollIntoView(id, proxy)
+                            }
+                            return
+                        }
                         // Instant, as in Finder: an animated scroll per key press piles up while an
                         // arrow is held, and rows built mid-animation briefly flash stale layouts.
                         scrollIntoView(id, proxy)
                     }
-                }
-                .onChange(of: session.scrollRequest) {
-                    // Only as far as needed, so a closing shot heads back to where it sat.
-                    guard let id = session.focusedID else {
-                        position.scrollTo(edge: .top)
-                        return
+                    ScrollRequest(session: session) {
+                        catchUp.task?.cancel()
+                        // Only as far as needed, so a closing shot heads back to where it sat.
+                        guard let id = session.focusedID else {
+                            position.scrollTo(edge: .top)
+                            return
+                        }
+                        scrollIntoView(id, proxy)
                     }
-                    scrollIntoView(id, proxy)
                 }
             }
             // An empty grid would only flash before the card's shots arrive.
@@ -155,14 +116,6 @@ struct CardGridView: View {
                 session.gridWidth = width
             }
             .onChange(of: width) { _, width in session.gridWidth = width }
-            // VoiceOver goes along with the cursor: to the next shot once one is culled, with the
-            // arrow keys, and to the shot last viewed when full screen closes.
-            .onChange(of: session.sortingChanges) { speakFocusedShot() }
-            .background {
-                FocusChange(session: session) { speakFocusedShot() }
-                FullScreenChange(session: session) { if $0 == nil { speakFocusedShot() } }
-                HighlightChange(session: session, highlights: highlights)
-            }
         }
         .overlay {
             if let loading = session.loading {
@@ -170,9 +123,92 @@ struct CardGridView: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private var grid: some View {
+/// What the grid scrolls: the line above it, the tip and the tiles. A view of its own, so the grid
+/// redrawing as it scrolls leaves it be: laying out a large card's lazy stack of rows again took the
+/// main thread for 20 to 40 ms.
+private struct GridContent: View {
+    let session: CardSession
+    let isCaptionHidden: Bool
+
+    #if os(iOS)
+    /// An iPhone on its side, where the tip would leave no room for the shots.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
+
+    /// The iPhone leaves out what the title above already says, keeping the line only for a past
+    /// import's note or a tab to refresh.
+    private var showsCaption: Bool {
+        !Device.isPhone || session.past != nil || session.changedInTab > 0
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if showsCaption {
+                HStack(alignment: .firstTextBaseline) {
+                    if !Device.isPhone || session.past != nil {
+                        Text(session.hint(of: session.tab))
+                            .font(.detail)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 12)
+                    if session.changedInTab > 0, !isCaptionHidden { RefreshTab(session: session) }
+                }
+                // As tall as with the button, so it coming and going moves no row.
+                .frame(minHeight: 32)
+                .padding(.horizontal, CardGridView.captionInset)
+            }
+            #if os(iOS)
+            if session.past == nil, session.tab != .onNAS, !session.isPicking, !session.displayOrder.isEmpty, verticalSizeClass != .compact {
+                TipView(GridTip(offersPhotos: session.offersPhotos))
+                    .tipBackground(Color.surface)
+                    .padding(.horizontal, CardGridView.captionInset)
+            }
+            #endif
+            GridRows(session: session)
+        }
+        .padding(.horizontal, CardGridView.inset)
+        .padding(.top, 12)
+        // The iPhone's grid runs to the sides, but not right up to the bars below it.
+        .padding(.bottom, Device.isPhone ? 12 : CardGridView.inset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        #if os(iOS)
+        .gesture(SelectSweep(session: session, isEnabled: session.isPicking && session.past == nil && session.tab != .onNAS))
+        .gesture(PointerMarquee(session: session))
+        .onTapGesture { if !session.isPicking { session.clearHighlight() } }
+        #endif
+        .coordinateSpace(.named(LayoutTracker.content))
+    }
+}
+
+/// Calls `action` when the grid is asked to scroll to the cursor. Its own view for the same reason
+/// as `FocusChange`.
+private struct ScrollRequest: View {
+    let session: CardSession
+    let action: () -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: session.scrollRequest) { action() }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The grid's tiles.
+private struct GridRows: View {
+    let session: CardSession
+
+    /// Read for the tiles through the session; here so changing them in Settings redraws them.
+    @AppStorage(PhotosOption.key) private var addsToPhotos = false
+    @AppStorage(PhotosOption.everyKey) private var addsEvery = false
+
+    @AccessibilityFocusState private var spokenShot: MediaItem.ID?
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+
+    var body: some View {
         Group {
             if session.displayOrder.isEmpty {
                 Text(session.emptyHint)
@@ -181,13 +217,13 @@ struct CardGridView: View {
                     .frame(maxWidth: .infinity, minHeight: 60)
                     .padding(.horizontal, 12)
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5])).foregroundStyle(.quaternary))
-                    .padding(.horizontal, Self.captionInset)
+                    .padding(.horizontal, CardGridView.captionInset)
             } else {
                 let offersPhotos = session.offersPhotos
                 let forPhotos = session.forPhotos
                 let isPicking = session.isPicking
                 RowsView(rows: session.rows, spacing: CardSession.spacing) { item in
-                    let isHighlighted = highlights.isHighlighted(item.id)
+                    let isHighlighted = session.highlightedTiles.isOn(item.id)
                     let bucket = session.bucket(of: item)
                     let stack = session.stack(of: item.id)
                     TileView(item: stack?.cover ?? item, bucket: stack.map { $0.kept == 0 ? .rejected : .selected } ?? bucket, isFocused: isHighlighted,
@@ -198,7 +234,7 @@ struct CardGridView: View {
                         .equatable()
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.tiles[item.id] = $0 }
                         .id(item.id)
-                        .modifier(HiddenUnderFullScreen(session: session, id: item.id))
+                        .modifier(HiddenUnderFullScreen(hidden: session.hiddenTiles, id: item.id))
                         .modifier(TilePress(item: item, bucket: bucket, session: session))
                         .modifier(ShotActions(item: item, bucket: bucket, session: session, isHighlighted: isHighlighted))
                         .accessibilityFocused($spokenShot, equals: item.id)
@@ -211,6 +247,36 @@ struct CardGridView: View {
                 }
             }
         }
+        // VoiceOver goes along with the cursor: to the next shot once one is culled, with the
+        // arrow keys, and to the shot last viewed when full screen closes.
+        .background {
+            SortingChange(session: session) { speakFocusedShot() }
+            FocusChange(session: session) { speakFocusedShot() }
+            FullScreenChange(session: session) { if $0 == nil { speakFocusedShot() } }
+        }
+    }
+
+    private func speakFocusedShot() {
+        guard isVoiceOverOn, session.fullScreenID == nil, session.marquee == nil else { return }
+        Task {
+            // The shot may be in a row that's only now being scrolled to.
+            try? await Task.sleep(for: .milliseconds(100))
+            guard session.fullScreenID == nil else { return }
+            spokenShot = session.focusedID
+        }
+    }
+}
+
+/// Calls `action` when shots are rejected or selected. Its own view for the same reason as
+/// `FocusChange`.
+private struct SortingChange: View {
+    let session: CardSession
+    let action: () -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: session.sortingChanges) { action() }
+            .accessibilityHidden(true)
     }
 }
 
@@ -368,16 +434,6 @@ extension CardGridView {
         }
     }
 
-    private func speakFocusedShot() {
-        guard isVoiceOverOn, session.fullScreenID == nil, session.marquee == nil else { return }
-        Task {
-            // The shot may be in a row that's only now being scrolled to.
-            try? await Task.sleep(for: .milliseconds(100))
-            guard session.fullScreenID == nil else { return }
-            spokenShot = session.focusedID
-        }
-    }
-
     /// Scrolls just far enough to show a shot's row, focus ring and all, as
     /// `LayoutTracker.scrollDelta` works out, which closing full screen counts on to know where
     /// the tile will be. Only up or down: scrolling to the row's view also lined it up sideways
@@ -409,72 +465,34 @@ struct RowsView<Tile: View>: View {
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: spacing) {
-            // Keyed by `CardSession.rowKey` so the grid can scroll to a row before it is built.
-            ForEach(rows.rows.map { (key: CardSession.rowKey($0.index), row: $0) }, id: \.key) { key, row in
+            // Identified as `CardSession.rowKey(for:)` has it, so the grid can scroll to a row before it
+            // is built.
+            ForEach(rows.rows, id: \.index) { row in
                 HStack(spacing: spacing) {
                     ForEach(Array(zip(row.items, row.frames)), id: \.0.id) { item, frame in
                         tile(item).frame(width: frame.width, height: frame.height)
                     }
                 }
-                .id(key)
             }
         }
     }
 }
 
-/// Whether each tile is highlighted, as a value of its own for the tile to watch, so moving the
-/// highlight redraws the tiles it leaves and reaches rather than every row in view, each of which
-/// read the whole set.
+/// The scroll that brings the grid to the cursor once the user stops stepping through full screen.
+/// A reference, so setting it redraws nothing.
 @MainActor
-final class TileHighlights {
-    @Observable
-    fileprivate final class Flag {
-        var isOn: Bool
-        init(_ isOn: Bool) { self.isOn = isOn }
-    }
-
-    private var flags: [MediaItem.ID: Flag] = [:]
-    private var shown: Set<MediaItem.ID> = []
-
-    func isHighlighted(_ id: MediaItem.ID) -> Bool {
-        if let flag = flags[id] { return flag.isOn }
-        let flag = Flag(shown.contains(id))
-        flags[id] = flag
-        return flag.isOn
-    }
-
-    func show(_ highlighted: Set<MediaItem.ID>) {
-        for id in shown.symmetricDifference(highlighted) {
-            flags[id]?.isOn = highlighted.contains(id)
-        }
-        shown = highlighted
-    }
-}
-
-/// Keeps `TileHighlights` to the session's highlight. While full screen is open over the grid, it
-/// keeps the highlight the grid had rather than following each step; the grid catches up as full
-/// screen closes.
-private struct HighlightChange: View {
-    let session: CardSession
-    let highlights: TileHighlights
-
-    var body: some View {
-        Color.clear
-            .onChange(of: session.fullScreenPhase == .open ? nil : session.highlighted, initial: true) { _, highlighted in
-                if let highlighted { highlights.show(highlighted) }
-            }
-            .accessibilityHidden(true)
-    }
+private final class GridCatchUp {
+    var task: Task<Void, Never>?
 }
 
 /// The full-screen image stands in for the tile while it's open. Read here rather than where the
 /// tiles are made, so opening or closing a shot redraws this alone and not every tile.
 private struct HiddenUnderFullScreen: ViewModifier {
-    let session: CardSession
+    let hidden: TileFlags
     let id: MediaItem.ID
 
     func body(content: Content) -> some View {
-        let hidden = session.fullScreenID == id
+        let hidden = hidden.isOn(id)
         // At once, under the photo fading off it; fading in too, the two would thin out together.
         content.opacity(hidden ? 0 : 1).animation(nil, value: hidden)
     }

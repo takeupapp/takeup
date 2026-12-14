@@ -8,31 +8,31 @@ import Testing
 @testable import Takeup
 
 @MainActor
-struct TileHighlightsTests {
+struct TileFlagsTests {
     @Test func aTileBuiltLaterStartsWithTheHighlightShown() {
-        let highlights = TileHighlights()
+        let highlights = TileFlags()
         highlights.show(["a", "b"])
-        #expect(highlights.isHighlighted("a"))
-        #expect(highlights.isHighlighted("b"))
-        #expect(!highlights.isHighlighted("c"))
+        #expect(highlights.isOn("a"))
+        #expect(highlights.isOn("b"))
+        #expect(!highlights.isOn("c"))
     }
 
     @Test func movingTheHighlightChangesOnlyTheTilesItLeavesAndReaches() {
-        let highlights = TileHighlights()
+        let highlights = TileFlags()
         highlights.show(["a"])
         let changed = Changed()
         for id in ["a", "b", "c"] {
             withObservationTracking {
-                _ = highlights.isHighlighted(id)
+                _ = highlights.isOn(id)
             } onChange: {
                 changed.ids.insert(id)
             }
         }
         highlights.show(["b"])
         #expect(changed.ids == ["a", "b"])
-        #expect(!highlights.isHighlighted("a"))
-        #expect(highlights.isHighlighted("b"))
-        #expect(!highlights.isHighlighted("c"))
+        #expect(!highlights.isOn("a"))
+        #expect(highlights.isOn("b"))
+        #expect(!highlights.isOn("c"))
     }
 }
 

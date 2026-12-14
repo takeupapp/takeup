@@ -138,7 +138,13 @@ final class CardSession {
     var focusedID: MediaItem.ID?
     /// Shots picked out in the grid by click, ⇧/⌘-click, ⇧-arrows or drag-select. Called
     /// "highlighted" to keep it apart from a shot selected to import.
-    var highlighted: Set<MediaItem.ID> = []
+    var highlighted: Set<MediaItem.ID> = [] {
+        didSet { if fullScreenPhase != .open { highlightedTiles.show(highlighted) } }
+    }
+    /// What the grid's tiles show of `highlighted`, tile by tile. While full screen is open over
+    /// the grid it keeps the highlight the grid had rather than following each step; the grid
+    /// catches up as full screen closes.
+    @ObservationIgnored let highlightedTiles = TileFlags()
     @ObservationIgnored var anchorID: MediaItem.ID?
     /// The drag-select rectangle, in `LayoutTracker.space`.
     var marquee: CGRect?
@@ -149,7 +155,19 @@ final class CardSession {
     /// Bumped to ask the grid to scroll the focused shot into view.
     var scrollRequest = 0
     /// The shot full screen shows, from the moment it's opened until the photo is back in its tile.
-    var fullScreenID: MediaItem.ID?
+    var fullScreenID: MediaItem.ID? {
+        didSet {
+            guard fullScreenID != oldValue else { return }
+            hiddenTiles.show(fullScreenID.map { [$0] } ?? [])
+            if showsFullScreen != (fullScreenID != nil) { showsFullScreen = fullScreenID != nil }
+        }
+    }
+    /// The tile full screen's photo stands in for, tile by tile, so a step redraws the two tiles it
+    /// leaves and reaches rather than every tile in view.
+    @ObservationIgnored let hiddenTiles = TileFlags()
+    /// Whether full screen is up, for what changes only as it opens and closes, so a step from shot
+    /// to shot doesn't redraw it.
+    private(set) var showsFullScreen = false
     /// On the iPad, while taps pick shots out instead of opening them (Select, as in Photos).
     var isPicking = false
     /// The order full screen steps through, fixed when it opens, as the NAS check can take a shot
@@ -169,7 +187,9 @@ final class CardSession {
     /// there; `closing` from the moment closing is asked for. Changed only by the methods in
     /// CardSession+Navigation, which say what each gesture does in each phase.
     enum FullScreenPhase { case closed, opening, open, closing }
-    var fullScreenPhase = FullScreenPhase.closed
+    var fullScreenPhase = FullScreenPhase.closed {
+        didSet { if oldValue == .open, fullScreenPhase != .open { highlightedTiles.show(highlighted) } }
+    }
     /// Whether the photo is at full size or on its way there, as opposed to in its tile or on its
     /// way back. Only ever changed inside the animation that takes it there.
     var fullScreenPresented = false
@@ -257,7 +277,7 @@ final class CardSession {
         visit = CardVisit(volume: CardErase.volumeID(of: url))
         source = url
         undoHistory.select(Self.cardKey(for: url))
-        layout.tiles = [:]
+        forgetTiles()
         items = []
         focusedID = nil
         highlighted = []
@@ -369,7 +389,7 @@ final class CardSession {
         let place = bin ?? RejectedBin.root.appending(path: job.id.uuidString, directoryHint: .isDirectory)
         source = place
         undoHistory.select(Self.cardKey(for: place))
-        layout.tiles = [:]
+        forgetTiles()
         items = []
         nasCopies = [:]
         focusedID = nil
@@ -423,10 +443,18 @@ final class CardSession {
         undoHistory.select(nil)
         refreshUndoState()
         items = []
+        forgetTiles()
         tab = .all
         focusedID = nil
         highlighted = []
         endInteraction()
+    }
+
+    /// The last card's tiles go with it.
+    private func forgetTiles() {
+        layout.tiles = [:]
+        highlightedTiles.forgetTiles()
+        hiddenTiles.forgetTiles()
     }
 
     @concurrent

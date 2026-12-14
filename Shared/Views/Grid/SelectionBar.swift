@@ -55,7 +55,7 @@ struct SelectionOverlay: View {
     }
 
     private var isShown: Bool {
-        guard session.past == nil, session.fullScreenID == nil, session.tab != .onNAS else { return false }
+        guard session.past == nil, !session.showsFullScreen, session.tab != .onNAS else { return false }
         #if os(iOS)
         return session.isPicking && !session.highlighted.isEmpty
         #else

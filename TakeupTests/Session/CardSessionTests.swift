@@ -349,7 +349,7 @@ struct CardSessionTests {
         session.toggleRejected()
         session.toggleFullScreen()
         #expect(session.focusedID == order[1])
-        #expect(session.rowKey(for: session.focusedID) == CardSession.rowKey(0))
+        #expect(session.rowKey(for: session.focusedID) == 0)
     }
 
     @Test func eachCardKeepsItsOwnUndoHistory() async throws {

@@ -110,12 +110,10 @@ extension CardSession {
     }
 
     /// The grid builds rows lazily, so a shot far off screen has no view to scroll to yet; its
-    /// row always does.
-    func rowKey(for id: MediaItem.ID?) -> String? {
-        rows.position(of: id).map { Self.rowKey($0.row) }
+    /// row always does, identified by its index.
+    func rowKey(for id: MediaItem.ID?) -> Int? {
+        rows.position(of: id)?.row
     }
-
-    static func rowKey(_ row: Int) -> String { "row#\(row)" }
 
     /// Room kept around a focused shot's row for its focus ring, when the grid scrolls to it.
     static let ringMargin: CGFloat = 10

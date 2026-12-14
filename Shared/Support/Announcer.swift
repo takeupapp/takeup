@@ -35,6 +35,8 @@ enum Announcer {
         NSAccessibility.post(element: window, notification: .announcementRequested,
                              userInfo: [.announcement: message, .priority: level.rawValue])
         #else
+        // Posting costs a few milliseconds even with no one to hear it, on every step through full screen.
+        guard UIAccessibility.isVoiceOverRunning else { return }
         var text = AttributedString(message)
         text.accessibilitySpeechAnnouncementPriority = switch priority {
         case .whenQuiet: .low
