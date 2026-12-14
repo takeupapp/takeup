@@ -118,7 +118,6 @@ struct StatusBar: View {
         #else
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(.bar)
         #endif
     }
 

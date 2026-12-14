@@ -37,9 +37,11 @@ struct ContentView: View {
         .coordinateSpace(.named(LayoutTracker.space))
         .clipped()
         .containerBackground(Color.paper, for: .window)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             StatusBar(session: session, library: model.library, importer: model.importer)
         }
+        // Paper reaches the window's edges, rather than the toolbar drawing the system's bar.
+        .toolbarBackground(Color.paper, for: .windowToolbar)
         .toolbar { toolbar }
         .inspector(isPresented: $showsImports) {
             ImportsPanel(importer: model.importer, openJob: session.past?.job, library: model.library) { model.openPast($0) }

@@ -20,6 +20,9 @@ struct SettingsView: View {
 
     static let paneKey = "settingsPane"
     @AppStorage(Self.paneKey) private var pane = Pane.general
+    #if TEST_MODE
+    @AppStorage(Sandbox.testModeKey) private var testMode = false
+    #endif
 
     var body: some View {
         TabView(selection: shownPane) {
@@ -51,6 +54,7 @@ struct SettingsView: View {
         // Tall enough for Destination's Connect button.
         .frame(width: 520, height: 560)
         .containerBackground(Color.paper, for: .window)
+        .toolbarBackground(Color.paper, for: .windowToolbar)
     }
 
     /// The pane last used, unless it isn't there now.
@@ -72,13 +76,21 @@ struct SettingsView: View {
         }
     }
 
-    /// With Test Mode's banner above while it's on or switched, on every pane.
+    /// With Test Mode's banner above while it's on or switched, on every pane, as far from the
+    /// window's edges as from the form below.
     private func pinned(_ content: some View) -> some View {
+        #if TEST_MODE
         content.safeAreaInset(edge: .top, spacing: 0) {
-            TestModeBanner()
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
+            if TestModeBanner.isShown(testMode: testMode) {
+                TestModeBanner()
+                    .padding([.horizontal, .top], 20)
+                    // The form scrolls under it.
+                    .background(Color.paper)
+            }
         }
+        #else
+        content
+        #endif
     }
 }
 
