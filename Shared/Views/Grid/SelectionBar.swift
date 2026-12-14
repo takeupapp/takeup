@@ -7,7 +7,8 @@ import SwiftUI
 /// Floats over the grid while several shots are picked out: on the iPad in Select mode, on the
 /// Mac once more than one is highlighted. Its buttons are full screen's, acting on every one of
 /// them. On the iPad that ends Select mode, and the bar briefly becomes a note of what changed,
-/// with Undo, as the shots changed may be off screen.
+/// with Undo, as the shots changed may be off screen. On iOS it's the grid's bottom safe-area bar,
+/// so the last row can scroll clear of it.
 struct SelectionOverlay: View {
     let session: CardSession
 
@@ -32,6 +33,8 @@ struct SelectionOverlay: View {
                     session.undo()
                     self.applied = nil
                 }
+                .padding(.bottom, 16)
+                .padding(.horizontal, 16)
                 .transition(slide)
                 .task(id: applied.id) {
                     guard (try? await Task.sleep(for: .seconds(4))) != nil else { return }
@@ -39,15 +42,17 @@ struct SelectionOverlay: View {
                 }
             } else if isShown {
                 SelectionBar(session: session, picked: picked, done: done)
+                    .padding(.bottom, 16)
+                    .padding(.horizontal, 16)
                     .transition(slide)
             }
         }
         .animation(.snappy(duration: 0.25), value: isShown)
         .animation(.snappy(duration: 0.25), value: applied)
         .environment(\.colorScheme, .dark)
-        .padding(.bottom, 16)
-        .padding(.horizontal, 16)
+        #if os(macOS)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        #endif
     }
 
     private var picked: [MediaItem] {

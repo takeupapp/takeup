@@ -55,8 +55,13 @@ struct CardWorkspace<Placeholder: View>: View {
                     // Fills the window like the grid does, or what's below rises with it.
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                #if os(macOS)
                 CardGridView(session: session)
                 SelectionOverlay(session: session)
+                #else
+                CardGridView(session: session)
+                    .safeAreaBar(edge: .bottom, spacing: 0) { SelectionOverlay(session: session) }
+                #endif
             }
             #if os(macOS)
             // The drag-select rectangle is placed in `LayoutTracker.space`, which this stack
