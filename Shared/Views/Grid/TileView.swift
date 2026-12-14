@@ -160,7 +160,7 @@ struct TileView: View {
         // The iPhone's tiles stay one size, the badge alone marking a stack.
         if stack != nil, !Device.isPhone {
             tile
-                .padding(.top, Self.stackEdge * 2)
+                .padding(.top, Self.stackInset)
                 .background(alignment: .top) { stackEdges }
         } else {
             tile
@@ -169,6 +169,8 @@ struct TileView: View {
 
     /// How far each frame under a stack's top one shows above it.
     private static let stackEdge: CGFloat = 3
+    /// How far a stack's top frame sits below the top of its tile, under the edges of the others.
+    static let stackInset: CGFloat = Device.isPhone ? 0 : stackEdge * 2
 
     /// The edges of the frames under a stack's top one.
     private var stackEdges: some View {

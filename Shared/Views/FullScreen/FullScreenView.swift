@@ -137,8 +137,10 @@ struct FullScreenView: View {
             #endif
             let phase = session.fullScreenPhase
             let presented = session.fullScreenPresented
+            // A stack's tile includes the edges of the frames under its photo.
+            let tile = session.fullScreenTile.map { stack == nil ? $0 : $0.inset(by: EdgeInsets(top: TileView.stackInset, leading: 0, bottom: 0, trailing: 0)) }
             // With Reduce Motion it only fades.
-            let source = session.fullScreenClosesInPlace || reduceMotion ? nil : session.fullScreenTile?.offsetBy(dx: -container.minX, dy: -container.minY)
+            let source = session.fullScreenClosesInPlace || reduceMotion ? nil : tile?.offsetBy(dx: -container.minX, dy: -container.minY)
             // A stack sits a little lower, to show the frames under it.
             let target = fittedFrame(in: geometry.size, below: topInset + (stack == nil ? 0 : FullScreenStackEdges.height), aspect: shown.aspectRatio)
             let frame = presented ? target : (source ?? target)
