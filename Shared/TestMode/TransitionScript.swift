@@ -82,6 +82,10 @@ final class TransitionScript {
         FileManager.default.createFile(atPath: sandbox.appending(path: name).path(percentEncoded: false), contents: Data())
     }
 
+    private func exists(_ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: sandbox.appending(path: name).path(percentEncoded: false))
+    }
+
     private func run(_ sequence: String) async {
         probe?.label = sequence
         probe?.begin(sequence)
@@ -95,6 +99,7 @@ final class TransitionScript {
         case "end-of-card": await endOfCard()
         case "big": await big()
         case "grid-step": await gridSteps()
+        case "grid-scroll": await gridScroll()
         default: probe?.violation("No sequence \(sequence)")
         }
     }
@@ -371,6 +376,25 @@ final class TransitionScript {
                     await wait(Self.settle)
                 }
             }
+        }
+    }
+
+    /// Flinging the large card's grid with a finger, down then back up, each direction a span of
+    /// its own. The UI test makes the gestures, which the script can't: each span starts as the
+    /// script writes `ready-<direction>`, and ends once the test writes `flung-<direction>`.
+    private func gridScroll() async {
+        let order = session.displayOrder.map(\.id)
+        guard order.count > 1700 else { probe?.violation("The large card has only \(order.count) shots"); return }
+        await show(order[800])
+        for direction in ["down", "up"] {
+            let span = "grid-scroll/\(direction)"
+            label(span)
+            probe?.begin(span, whileScrolling: true)
+            write("ready-\(direction)")
+            let flung = await until(seconds: 60) { self.exists("flung-\(direction)") }
+            probe?.end(span)
+            if !flung { probe?.violation("The test didn't fling the grid \(direction)") }
+            await wait(Self.settle)
         }
     }
 

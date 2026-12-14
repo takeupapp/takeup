@@ -25,6 +25,30 @@ final class TransitionBench: XCTestCase {
     @MainActor func testBig() throws { try runScript("big", card: "large", timeout: 900) }
     @MainActor func testGridStep() throws { try runScript("grid-step", card: "large", timeout: 900) }
 
+    /// Flinging the large card's grid down and back up, as the script asks; see
+    /// `TransitionScript.gridScroll`.
+    @MainActor
+    func testGridScroll() throws {
+        let app = try launch("grid-scroll", card: "large", script: "grid-scroll")
+        // Placed on the home screen's app, which the touches pass straight through to ours: XCTest
+        // reads through the app a gesture is placed on before each one, which held up the app's
+        // main thread for 55 ms just as each fling began.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let middle = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        for (direction, distance) in [("down", -300.0), ("up", 300.0)] {
+            try waitFor("ready-\(direction)", in: app, timeout: 900)
+            for _ in 0..<6 {
+                middle.press(forDuration: 0.02, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .fast, thenHoldForDuration: 0)
+                Thread.sleep(forTimeInterval: 0.4)
+            }
+            // For the last fling to come to rest.
+            Thread.sleep(forTimeInterval: 1.5)
+            FileManager.default.createFile(atPath: sandbox(of: app) + "/flung-\(direction)", contents: Data())
+        }
+        try waitFor("script-done", in: app)
+        try finish(app)
+    }
+
     /// Pulling the photo down fast to close, which on the phone hung for 117–133 ms before the
     /// photo flew back.
     @MainActor

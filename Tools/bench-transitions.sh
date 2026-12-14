@@ -20,10 +20,10 @@ zmodload zsh/datetime
 cd "$(dirname "$0")/.."
 project=$PWD
 
-sequences=(open-close interrupt clip step step-during-open end-of-card big grid-step swipe-close swipe-step)
+sequences=(open-close interrupt clip step step-during-open end-of-card big grid-step grid-scroll swipe-close swipe-step)
 typeset -A tests=(
     open-close testOpenClose interrupt testInterrupt clip testClip step testStep
-    step-during-open testStepDuringOpen end-of-card testEndOfCard big testBig grid-step testGridStep
+    step-during-open testStepDuringOpen end-of-card testEndOfCard big testBig grid-step testGridStep grid-scroll testGridScroll
     swipe-close testSwipeDownToClose swipe-step testSwipeToStep
 )
 

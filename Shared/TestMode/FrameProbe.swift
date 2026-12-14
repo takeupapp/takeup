@@ -47,6 +47,8 @@ final class FrameProbe: NSObject {
         /// When the frame before it was shown, and when this one will be.
         let timestamp: CFTimeInterval
         let target: CFTimeInterval
+        /// Where the grid was scrolled to.
+        let scroll: CGFloat
     }
     private var frames: [Frame] = []
     /// Spans the main thread worked without waiting for an event, of 4 ms or more.
@@ -66,6 +68,9 @@ final class FrameProbe: NSObject {
         var presentedFlips = 0
         var offsetStart: Double
         var interrupted = false
+        /// Counts only frames late as the grid scrolled, for a span of a UI test's gestures: XCTest
+        /// holds the main thread before each, while nothing moves.
+        var whileScrolling = false
         var facts: [String: Any] = [:]
         let signpostName: StaticString
         let signpost: OSSignpostIntervalState
@@ -135,10 +140,11 @@ final class FrameProbe: NSObject {
     }
 
     /// A span of the script's own, such as a whole sequence, measured as transitions are.
-    func begin(_ name: String) {
+    func begin(_ name: String, whileScrolling: Bool = false) {
         let now = CACurrentMediaTime()
         spans[name] = Transition(name: "script", label: label, shot: nil, start: now, trigger: nil, offset: offset, signpost: signposter.beginAnimationInterval("script", id: signposter.makeSignpostID()))
         spans[name]?.name = name
+        spans[name]?.whileScrolling = whileScrolling
         spans[name]?.facts["span"] = true
     }
 
@@ -272,7 +278,7 @@ final class FrameProbe: NSObject {
     // MARK: Frames
 
     @objc private func tick(_ link: CADisplayLink) {
-        frames.append(Frame(timestamp: link.timestamp, target: link.targetTimestamp))
+        frames.append(Frame(timestamp: link.timestamp, target: link.targetTimestamp, scroll: session.layout.scroll.contentOffset.y))
         let now = CACurrentMediaTime()
         if let open, open.facts["shotKind"] as? String == "clip", open.facts["clipReadyMs"] == nil, let shot = open.shot, session.readyClip == shot {
             open.facts["clipReadyMs"] = ms(now - open.start)
@@ -296,7 +302,8 @@ final class FrameProbe: NSObject {
         signposter.endInterval(transition.signpostName, transition.signpost)
 
         let shown = frames.indices.filter { frames[$0].timestamp >= start && frames[$0].timestamp <= end }
-        let gaps = shown.compactMap { $0 > 0 ? frames[$0].timestamp - frames[$0 - 1].timestamp : nil }
+        let counted = shown.filter { $0 > 0 && (!transition.whileScrolling || frames[$0].scroll != frames[$0 - 1].scroll) }
+        let gaps = counted.map { frames[$0].timestamp - frames[$0 - 1].timestamp }
         // The display's own frame time: the shortest gap the link has seen lately.
         let period = frames.suffix(240).indices.dropFirst().map { frames[$0].target - frames[$0].timestamp }.filter { $0 > 0.004 }.min() ?? 1.0 / 60
         let hitches = gaps.filter { $0 > period * 1.5 }
@@ -316,7 +323,7 @@ final class FrameProbe: NSObject {
         // before an animation starts from work done during it or as it lands.
         line["stalls"] = busy.filter { $0.end > start && $0.start < end && $0.end - $0.start >= 0.008 }
             .map { [ms($0.start - start), ms($0.end - $0.start)] }
-        line["lateFrames"] = shown.filter { $0 > 0 && frames[$0].timestamp - frames[$0 - 1].timestamp > period * 1.5 }
+        line["lateFrames"] = counted.filter { frames[$0].timestamp - frames[$0 - 1].timestamp > period * 1.5 }
             .map { [ms(frames[$0 - 1].timestamp - start), ms(frames[$0].timestamp - frames[$0 - 1].timestamp)] }
         if let shot = transition.shot { line["shot"] = shot }
         if let changed = transition.changed {
