@@ -24,7 +24,7 @@ struct CardGridView: View {
     @State private var position = ScrollPosition()
     /// Whether the line above the grid is scrolled out of sight.
     @State private var isCaptionHidden = false
-    @State private var shownHighlight = ShownHighlight()
+    @State private var highlights = TileHighlights()
 
     /// The iPhone leaves out what the title above already says, keeping the line only for a past
     /// import's note or a tab to refresh.
@@ -161,6 +161,7 @@ struct CardGridView: View {
             .background {
                 FocusChange(session: session) { speakFocusedShot() }
                 FullScreenChange(session: session) { if $0 == nil { speakFocusedShot() } }
+                HighlightChange(session: session, highlights: highlights)
             }
         }
         .overlay {
@@ -186,7 +187,7 @@ struct CardGridView: View {
                 let forPhotos = session.forPhotos
                 let isPicking = session.isPicking
                 RowsView(rows: session.rows, spacing: CardSession.spacing) { item in
-                    let isHighlighted = shownHighlight.value(in: session).contains(item.id)
+                    let isHighlighted = highlights.isHighlighted(item.id)
                     let bucket = session.bucket(of: item)
                     let stack = session.stack(of: item.id)
                     TileView(item: stack?.cover ?? item, bucket: stack.map { $0.kept == 0 ? .rejected : .selected } ?? bucket, isFocused: isHighlighted,
@@ -421,17 +422,48 @@ struct RowsView<Tile: View>: View {
     }
 }
 
-/// The shots the grid shows highlighted. While full screen is open over it, the grid keeps the
-/// highlight it had rather than following each step, which rebuilt every row in view on every step;
-/// it catches up as full screen closes.
+/// Whether each tile is highlighted, as a value of its own for the tile to watch, so moving the
+/// highlight redraws the tiles it leaves and reaches rather than every row in view, each of which
+/// read the whole set.
 @MainActor
-private final class ShownHighlight {
+final class TileHighlights {
+    @Observable
+    fileprivate final class Flag {
+        var isOn: Bool
+        init(_ isOn: Bool) { self.isOn = isOn }
+    }
+
+    private var flags: [MediaItem.ID: Flag] = [:]
     private var shown: Set<MediaItem.ID> = []
 
-    func value(in session: CardSession) -> Set<MediaItem.ID> {
-        guard session.fullScreenPhase != .open else { return shown }
-        shown = session.highlighted
-        return shown
+    func isHighlighted(_ id: MediaItem.ID) -> Bool {
+        if let flag = flags[id] { return flag.isOn }
+        let flag = Flag(shown.contains(id))
+        flags[id] = flag
+        return flag.isOn
+    }
+
+    func show(_ highlighted: Set<MediaItem.ID>) {
+        for id in shown.symmetricDifference(highlighted) {
+            flags[id]?.isOn = highlighted.contains(id)
+        }
+        shown = highlighted
+    }
+}
+
+/// Keeps `TileHighlights` to the session's highlight. While full screen is open over the grid, it
+/// keeps the highlight the grid had rather than following each step; the grid catches up as full
+/// screen closes.
+private struct HighlightChange: View {
+    let session: CardSession
+    let highlights: TileHighlights
+
+    var body: some View {
+        Color.clear
+            .onChange(of: session.fullScreenPhase == .open ? nil : session.highlighted, initial: true) { _, highlighted in
+                if let highlighted { highlights.show(highlighted) }
+            }
+            .accessibilityHidden(true)
     }
 }
 

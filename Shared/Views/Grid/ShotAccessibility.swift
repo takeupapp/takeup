@@ -84,7 +84,9 @@ struct ShotActions: ViewModifier {
 
     /// The shots an action acts on: every highlighted one if this is among them, as X does.
     private var shots: [MediaItem] {
-        let ids = isHighlighted ? session.highlighted : [item.id]
+        // The tile alone needs no search through every shot in the grid.
+        guard isHighlighted, session.highlighted.count > 1 else { return [item] }
+        let ids = session.highlighted
         return session.displayOrder.filter { ids.contains($0.id) }
     }
 
