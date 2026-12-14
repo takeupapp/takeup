@@ -330,6 +330,13 @@ extension Importer {
         jobs.contains { $0.erasesWhenUploaded && $0.pendingErase?.card.isSameCard(as: card) == true }
     }
 
+    /// What removing `card` now does to its erase once uploaded; nil if it isn't waiting for one,
+    /// or is being erased already, which says so itself.
+    func saysIfRemoved(_ card: URL) -> String? {
+        let waiting = jobs.first { $0.erasesWhenUploaded && $0.pendingErase?.card.isSameCard(as: card) == true && deleting[$0.id] == nil }
+        return waiting.flatMap { Self.cutShort(.cardRemoved, partly: $0.eraseStarted == true) }
+    }
+
     /// Leaves `job`'s card as it is after all. Nothing has been deleted from it yet.
     func stopErasing(_ job: ImportRecord) {
         guard let job = self.job(job.id), job.erasesWhenUploaded, deleting[job.id] == nil else { return }
@@ -370,12 +377,19 @@ extension Importer {
         } catch {
             Self.problem("Couldn't save that \(job.cardName) won't be erased: \(error)")
         }
+        if let said = Self.cutShort(reason, partly: partly) {
+            tell("\(job.cardName) \(partly ? "was only partly erased" : "wasn't erased")", said)
+        }
+    }
+
+    /// What's said of a card that was removed or closed while it waited to be erased once uploaded.
+    nonisolated static func cutShort(_ reason: ImportRecord.NotErased, partly: Bool) -> String? {
         switch reason {
-        case .cardRemoved where partly: tell("\(job.cardName) was only partly erased", "It was removed before Takeup could finish erasing it. Put it back in to choose again.")
-        case .cardClosed where partly: tell("\(job.cardName) was only partly erased", "It was closed before Takeup could finish erasing it. Open it to choose again.")
-        case .cardRemoved: tell("\(job.cardName) wasn't erased", "It was removed before Takeup could erase it, so everything is still on it. Put it back in to choose again.")
-        case .cardClosed: tell("\(job.cardName) wasn't erased", "It was closed before Takeup could erase it, so everything is still on it. Open it to choose again.")
-        case .interrupted, .cancelled, .sentElsewhere: break
+        case .cardRemoved where partly: "It was removed before Takeup could finish erasing it. Put it back in to choose again."
+        case .cardClosed where partly: "It was closed before Takeup could finish erasing it. Open it to choose again."
+        case .cardRemoved: "It was removed before Takeup could erase it, so everything is still on it. Put it back in to choose again."
+        case .cardClosed: "It was closed before Takeup could erase it, so everything is still on it. Open it to choose again."
+        case .interrupted, .cancelled, .sentElsewhere: nil
         }
     }
 
