@@ -59,7 +59,7 @@ struct FullScreenImage: View {
                 .compositingGroup()
                 .overlay(alignment: .bottom) {
                     if let playback {
-                        ClipOverlay(playback: playback, shows: showsPicture)
+                        ClipOverlay(playback: playback, shows: isOpen)
                     }
                 }
                 .task(id: item.id) {

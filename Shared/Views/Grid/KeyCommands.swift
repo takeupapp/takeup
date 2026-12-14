@@ -63,7 +63,7 @@ extension CardSession {
             #endif
             highlightAll()
         case .escape:
-            if viewedID != nil {
+            if fullScreenID != nil {
                 closeFullScreen()
             } else if past != nil, highlighted.count <= 1, !isPicking {
                 // Nothing left to collapse, so it leaves, as Done does.

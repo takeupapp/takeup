@@ -172,7 +172,7 @@ extension CardSession {
     /// settled before opens on its first keeper.
     func openBurstView(_ tile: MediaItem.ID) {
         guard past == nil, openBurst == nil, let stack = stack(of: tile) else { return }
-        if fullScreenID == nil {
+        if viewedID == nil {
             highlightOnly(tile)
             present(displayOrder.map(\.id), at: tile)
         }

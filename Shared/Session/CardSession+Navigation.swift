@@ -70,6 +70,8 @@ extension CardSession {
     func showInFullScreen(_ id: MediaItem.ID, animated: Bool = true) {
         // Not while closing: the filmstrip can still land a tap or a scroll then.
         guard viewedID != nil, fullScreenOrder.contains(id) else { return }
+        // Nor once the photo is growing, which another shot would cut short.
+        guard fullScreenPhase != .opening || !fullScreenPresented else { return }
         lastStepAnimated = animated
         fullScreenID = id
         // Until the photo has landed, the grid catches up later (see `catchUpGrid`).
@@ -262,9 +264,9 @@ extension CardSession {
     /// The tile moved from where the photo is headed, as when a bar comes or goes, or the grid
     /// scrolled differently than worked out: the photo heads there instead, from where it is.
     private func fullScreenTileMoved(to frame: CGRect) {
-        guard fullScreenPhase == .closing, let tile = fullScreenTile,
-              abs(tile.minX - frame.minX) + abs(tile.minY - frame.minY) + abs(tile.width - frame.width) + abs(tile.height - frame.height) > 1
-        else { return }
+        guard fullScreenPhase == .closing, !fullScreenClosesInPlace else { return }
+        if let tile = fullScreenTile,
+           abs(tile.minX - frame.minX) + abs(tile.minY - frame.minY) + abs(tile.width - frame.width) + abs(tile.height - frame.height) <= 1 { return }
         shrink(Self.closing) { $0.fullScreenTile = frame }
     }
 
