@@ -188,7 +188,10 @@ final class CardSession {
     /// Runs `change` in `animation`, then `completion` once the animation has all but settled.
     /// Tests stand in for it, to finish an animation when they choose.
     @ObservationIgnored var animateFullScreen: (Animation?, () -> Void, @escaping () -> Void) -> Void = { animation, change, completion in
-        withAnimation(animation, completionCriteria: .logicallyComplete, change, completion: completion)
+        // SwiftUI's completion has failed to arrive on the iPhone's grid before, which would leave
+        // full screen between phases for good; the limit is well after any of its animations settles.
+        let completion = Once(completion, orAfter: .milliseconds(700))
+        withAnimation(animation, completionCriteria: .logicallyComplete, change) { completion.run() }
     }
     static let opening = Animation.snappy(duration: 0.32)
     /// How the full-screen image shrinks back into its tile: without a bounce, which would carry
@@ -669,4 +672,23 @@ final class CardSession {
     /// Files of a shot the NAS already has. Non-empty for a keeper or reject means it is
     /// only partly backed up, e.g. the HIF arrived through iCloud but the RAF never did.
     func filesOnNAS(_ item: MediaItem) -> [CardFile] { item.files.filter { isOnNAS($0) } }
+}
+
+/// Runs an action the first time it's asked to, or once `limit` has passed if it never is.
+private final class Once {
+    private var action: (() -> Void)?
+
+    init(_ action: @escaping () -> Void, orAfter limit: Duration) {
+        self.action = action
+        Task {
+            try? await Task.sleep(for: limit)
+            run()
+        }
+    }
+
+    func run() {
+        let action = action
+        self.action = nil
+        action?()
+    }
 }

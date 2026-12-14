@@ -265,6 +265,7 @@ struct FullScreenView: View {
     /// stepping swaps it at once rather than morphing one into the next.
     private func photo(presented: Bool) -> some View {
         FullScreenImage(session: session, item: shown, rounded: !presented)
+            .environment(\.clipControlsOpacity, 1 - min(pullProgress * 4, 1))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scaleEffect(isBurstView ? zoom : 1)
             .offset(isBurstView ? pan : .zero)
