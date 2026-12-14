@@ -116,6 +116,8 @@ targets:
       path: iOS/Info.plist
       properties:
         CFBundleDisplayName: Takeup
+        # Lets full screen's animations run at a ProMotion iPhone's 120 Hz, as an iPad's do unasked.
+        CADisableMinimumFrameDurationOnPhone: true
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.photography
