@@ -263,13 +263,17 @@ struct FullScreenView: View {
 
     /// The photo itself, with the outline that marks a reject. Made afresh for each shot, so
     /// stepping swaps it at once rather than morphing one into the next.
+    ///
+    /// Cropped to its frame from the centre, as its tile is, so on its way to or from a tile of
+    /// another shape, such as the iPhone's squares, it becomes the tile's crop. The frames take the
+    /// room they're given (`minWidth: 0`) rather than the filled image's size, which crops nothing.
     private func photo(presented: Bool) -> some View {
         FullScreenImage(session: session, item: shown, rounded: !presented)
             .environment(\.clipControlsOpacity, 1 - min(pullProgress * 4, 1))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .scaleEffect(isBurstView ? zoom : 1)
             .offset(isBurstView ? pan : .zero)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .clipped()
             .contentShape(Rectangle())
             .simultaneousGesture(stack != nil ? TapGesture().onEnded { openBurst(byGesture: true) } : nil)
