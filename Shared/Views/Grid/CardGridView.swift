@@ -237,7 +237,7 @@ private struct GridRows: View {
                         .modifier(HiddenUnderFullScreen(hidden: session.hiddenTiles, id: item.id))
                         .modifier(TilePress(item: item, bucket: bucket, session: session))
                         .modifier(ShotActions(item: item, bucket: bucket, session: session, isHighlighted: isHighlighted))
-                        .accessibilityFocused($spokenShot, equals: item.id)
+                        .modifier(SpokenShotFocus(spokenShot: $spokenShot, id: item.id, isVoiceOverOn: isVoiceOverOn))
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.grid = $0 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.content)) } action: { session.layout.gridInContent = $0 }
@@ -263,6 +263,22 @@ private struct GridRows: View {
             try? await Task.sleep(for: .milliseconds(100))
             guard session.fullScreenID == nil else { return }
             spokenShot = session.focusedID
+        }
+    }
+}
+
+/// Lets VoiceOver be moved to the tile, only while it runs: each tile's focus binding is a
+/// preference the grid gathers again whenever a row is built.
+private struct SpokenShotFocus: ViewModifier {
+    let spokenShot: AccessibilityFocusState<MediaItem.ID?>.Binding
+    let id: MediaItem.ID
+    let isVoiceOverOn: Bool
+
+    func body(content: Content) -> some View {
+        if isVoiceOverOn {
+            content.accessibilityFocused(spokenShot, equals: id)
+        } else {
+            content
         }
     }
 }
