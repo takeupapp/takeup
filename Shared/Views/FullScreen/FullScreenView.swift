@@ -297,6 +297,9 @@ struct FullScreenView: View {
                     }
                 }
             }
+            // Fades off the tile as one picture: faded layer by layer, the shade over a reject
+            // thinned out faster than the photo under it, and the tile lightened through it.
+            .compositingGroup()
             .animation(.easeOut(duration: 0.2), value: shownBucket)
             .background(alignment: .top) {
                 if stack != nil, presented {
