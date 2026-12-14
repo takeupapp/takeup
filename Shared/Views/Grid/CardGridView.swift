@@ -129,13 +129,15 @@ struct CardGridView: View {
                             .padding(.top, 10)
                     }
                 }
-                .onChange(of: session.focusedID) { _, id in
-                    // A sweep scrolls the grid itself, near the edges; following the cursor would
-                    // run away from the finger.
-                    guard let id, session.marquee == nil, !session.isSweeping else { return }
-                    // Instant, as in Finder: an animated scroll per key press piles up while an
-                    // arrow is held, and rows built mid-animation briefly flash stale layouts.
-                    scrollIntoView(id, proxy)
+                .background {
+                    FocusChange(session: session) {
+                        // A sweep scrolls the grid itself, near the edges; following the cursor would
+                        // run away from the finger.
+                        guard let id = session.focusedID, session.marquee == nil, !session.isSweeping else { return }
+                        // Instant, as in Finder: an animated scroll per key press piles up while an
+                        // arrow is held, and rows built mid-animation briefly flash stale layouts.
+                        scrollIntoView(id, proxy)
+                    }
                 }
                 .onChange(of: session.scrollRequest) {
                     // Only as far as needed, so a closing shot heads back to where it sat.
