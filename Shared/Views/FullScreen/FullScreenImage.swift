@@ -70,9 +70,9 @@ struct FullScreenImage: View {
                     guard !Task.isCancelled else { return }
                     asset = loaded
                 }
-                // Only once the photo has landed: making the player and its view, and the
+                // Only once the photo has come to rest: making the player and its view, and the
                 // controls, took the main thread for a good part of the zoom.
-                .onChange(of: asset != nil && isOpen, initial: true) { _, wanted in
+                .onChange(of: asset != nil && session.fullScreenSettled, initial: true) { _, wanted in
                     guard wanted, playback == nil, let asset else { return }
                     playback = Playback(asset: asset, duration: item.duration)
                 }

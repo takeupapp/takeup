@@ -14,9 +14,12 @@ final class FullScreenAnimations {
     private(set) var pending: [() -> Void] = []
 
     init(_ session: CardSession) {
-        session.animateFullScreen = { [self] _, change, completion in
+        session.animateFullScreen = { [self] _, change, completion, settled in
             change()
-            pending.append(completion)
+            pending.append {
+                completion()
+                settled()
+            }
         }
     }
 
@@ -39,9 +42,10 @@ extension CardSession {
 
     /// Opens full screen with nothing left to animate, as if its photo had already landed.
     func openFullScreenAtOnce() {
-        animateFullScreen = { _, change, completion in
+        animateFullScreen = { _, change, completion, settled in
             change()
             completion()
+            settled()
         }
         toggleFullScreen()
         placeFullScreenPhoto()

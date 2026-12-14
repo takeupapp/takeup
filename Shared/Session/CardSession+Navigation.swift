@@ -202,14 +202,17 @@ extension CardSession {
     private func grow() {
         fullScreenGeneration += 1
         let generation = fullScreenGeneration
-        animateFullScreen(Self.opening, { [self] in fullScreenPresented = true }) { [weak self] in
+        animateFullScreen(Self.opening, { [self] in fullScreenPresented = true }, { [weak self] in
             guard let self, generation == fullScreenGeneration, fullScreenPhase == .opening else { return }
             fullScreenPhase = .open
             catchUpGrid()
             let steps = fullScreenStepsWaiting
             fullScreenStepsWaiting = 0
             for _ in 0..<abs(steps) { stepFullScreen(steps.signum(), animated: true) }
-        }
+        }, { [weak self] in
+            guard let self, generation == fullScreenGeneration, fullScreenPhase == .open else { return }
+            fullScreenSettled = true
+        })
     }
 
     /// Closes full screen, as its Close button, Esc and pulling the photo down do: the grid scrolls
@@ -270,10 +273,10 @@ extension CardSession {
     private func shrink(_ animation: Animation, _ change: @escaping (CardSession) -> Void) {
         fullScreenGeneration += 1
         let generation = fullScreenGeneration
-        animateFullScreen(animation, { [self] in change(self) }) { [weak self] in
+        animateFullScreen(animation, { [self] in change(self) }, { [weak self] in
             guard let self, generation == fullScreenGeneration, fullScreenPhase == .closing else { return }
             withAnimation(.easeOut(duration: 0.2)) { finishClosing() }
-        }
+        }, {})
     }
 
     /// The photo is back in its tile: it goes, the tile under it shows again, and full screen's

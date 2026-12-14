@@ -188,8 +188,16 @@ final class CardSession {
     /// CardSession+Navigation, which say what each gesture does in each phase.
     enum FullScreenPhase { case closed, opening, open, closing }
     var fullScreenPhase = FullScreenPhase.closed {
-        didSet { if oldValue == .open, fullScreenPhase != .open { highlightedTiles.show(highlighted) } }
+        didSet {
+            guard oldValue == .open, fullScreenPhase != .open else { return }
+            highlightedTiles.show(highlighted)
+            fullScreenSettled = false
+        }
     }
+    /// Whether the photo has come to rest in full screen, a little after it turned `open` as its
+    /// spring all but settled. The controls and a clip's player wait for it: building them took the
+    /// main thread for 20 to 70 ms, which dropped the spring's last frames.
+    var fullScreenSettled = false
     /// Whether the photo is at full size or on its way there, as opposed to in its tile or on its
     /// way back. Only ever changed inside the animation that takes it there.
     var fullScreenPresented = false
@@ -205,13 +213,17 @@ final class CardSession {
     /// Counts the animations full screen has started, so the completion of one overtaken by
     /// another does nothing.
     @ObservationIgnored var fullScreenGeneration = 0
-    /// Runs `change` in `animation`, then `completion` once the animation has all but settled.
-    /// Tests stand in for it, to finish an animation when they choose.
-    @ObservationIgnored var animateFullScreen: (Animation?, () -> Void, @escaping () -> Void) -> Void = { animation, change, completion in
+    /// Runs `change` in `animation`, then `completion` once the animation has all but settled and
+    /// `settled` once it has stopped. Tests stand in for it, to finish an animation when they choose.
+    @ObservationIgnored var animateFullScreen: (Animation?, () -> Void, @escaping () -> Void, @escaping () -> Void) -> Void = { animation, change, completion, settled in
         // SwiftUI's completion has failed to arrive on the iPhone's grid before, which would leave
         // full screen between phases for good; the limit is well after any of its animations settles.
         let completion = Once(completion, orAfter: .milliseconds(700))
-        withAnimation(animation, completionCriteria: .logicallyComplete, change) { completion.run() }
+        let settled = Once(settled, orAfter: .milliseconds(1000))
+        var transaction = Transaction(animation: animation)
+        transaction.addAnimationCompletion(criteria: .logicallyComplete) { completion.run() }
+        transaction.addAnimationCompletion(criteria: .removed) { settled.run() }
+        withTransaction(transaction, change)
     }
     static let opening = Animation.snappy(duration: 0.32)
     /// How the full-screen image shrinks back into its tile: without a bounce, which would carry

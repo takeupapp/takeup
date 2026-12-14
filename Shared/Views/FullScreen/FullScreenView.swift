@@ -113,7 +113,7 @@ struct FullScreenView: View {
         presentation = session.fullScreenPresentation
         self.topInset = topInset
         _bottomHeight = State(initialValue: session.layout.fullScreenControls)
-        _showsControls = State(initialValue: session.fullScreenPhase == .open)
+        _showsControls = State(initialValue: session.fullScreenSettled)
     }
 
     #if os(macOS)
@@ -254,8 +254,8 @@ struct FullScreenView: View {
                 pinch = 1
                 swipeAxis = nil
             }
-            .onChange(of: phase == .open) { _, isOpen in
-                guard isOpen, !showsControls else { return }
+            .onChange(of: session.fullScreenSettled) { _, settled in
+                guard settled, !showsControls else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { showsControls = true }
             }
         }
