@@ -542,12 +542,66 @@ private struct NoCardView: View {
                     Button("Choose Where Imports Go", action: setUp)
                         .frame(minHeight: 44)
                 }
-                ForEach(testCards, id: \.self) { card in
-                    Button("Open \(card.lastPathComponent)") { open(card) }
-                        .frame(minHeight: 44)
+                if !testCards.isEmpty {
+                    TestCardList(cards: testCards, open: open)
+                        .padding(.top, 18)
                 }
             }
         }
+    }
+}
+
+/// The test cards that can be opened without Files, as rows that read as buttons.
+private struct TestCardList: View {
+    let cards: [URL]
+    let open: (URL) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Test Cards")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+                .padding(.leading, 16)
+            VStack(spacing: 0) {
+                ForEach(Array(cards.enumerated()), id: \.element) { index, card in
+                    if index > 0 {
+                        Divider().padding(.leading, 56)
+                    }
+                    Button { open(card) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sdcard.fill")
+                                .font(.body)
+                                .foregroundStyle(.tint)
+                                .frame(width: 28)
+                            Text(card.lastPathComponent)
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 52)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(TestCardRowStyle())
+                    .accessibilityLabel("Open \(card.lastPathComponent)")
+                }
+            }
+            .background(Color.surface, in: .rect(cornerRadius: 16))
+            .clipShape(.rect(cornerRadius: 16))
+        }
+        .frame(maxWidth: 340)
+    }
+}
+
+private struct TestCardRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color.primary.opacity(0.08) : .clear)
     }
 }
 
