@@ -5,10 +5,8 @@
 import AVFoundation
 import SwiftUI
 
-/// The clip's picture alone, in a player layer. Not SwiftUI's `VideoPlayer`, which aborted the
-/// app on macOS 26.6 (Xcode 27.2 build) while loading its type metadata, before any of our code
-/// ran. Nor AVKit's player view: clicking its controls took the keyboard, so the arrows stopped
-/// stepping through shots. `ClipControls` stands in for them, as on the iPad.
+/// The clip's picture alone, in a player layer, with no controls of its own: `ClipControls` draws
+/// them, as on the iPad, so clicking one leaves the arrows stepping through shots.
 struct PlayerView: NSViewRepresentable {
     let player: AVPlayer
     /// Called once the clip's first frame is on screen.

@@ -26,7 +26,6 @@ struct TileView: View {
     @Environment(\.hasKeyboard) private var hasKeyboard
     #endif
     /// A word on where the shot stands, e.g. "Recovered" in a past import.
-
     var note: String? = nil
     /// Whether it's shown as part of a finished import.
     var isPast = false

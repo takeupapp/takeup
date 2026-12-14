@@ -192,9 +192,8 @@ extension CardSession {
         prefetchNeighbors()
     }
 
-    /// Full screen's view has put the photo over its tile, for it to grow from. Called by the view
-    /// rather than after a pause, so the photo is on screen at its tile however long the view
-    /// takes to make the first time.
+    /// Full screen's view has put the photo over its tile, for it to grow from, however long the
+    /// view took to make.
     func fullScreenPlaced(_ presentation: Int) {
         guard presentation == fullScreenPresentation, fullScreenPhase == .opening, !fullScreenPresented else { return }
         grow()

@@ -5,8 +5,8 @@
 import AVFoundation
 import SwiftUI
 
-/// The clip's picture alone, in a player layer: no controls, gestures or key commands of its own,
-/// as AVKit's player view brings, whose key commands took the arrows to seek. See `ClipControls`.
+/// The clip's picture alone, in a player layer, with no controls, gestures or key commands of its
+/// own, so the arrows keep stepping through shots. `ClipControls` draws the controls.
 struct PlayerView: UIViewRepresentable {
     let player: AVPlayer
     /// Called once the clip's first frame is on screen.
