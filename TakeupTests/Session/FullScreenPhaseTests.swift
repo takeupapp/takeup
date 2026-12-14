@@ -284,3 +284,14 @@ struct FullScreenPhaseTests {
         }
     }
 }
+
+/// The photo hands over to its tile only once it has all but reached it.
+struct LandingTests {
+    @Test func completesOnceWithinItsFraction() {
+        let landing = Landing(duration: 0.3, within: 0.003)
+        let spring = Spring(duration: 0.3, bounce: 0)
+        #expect(landing.landed > 0.3 && landing.landed < 0.45)
+        #expect(1 - spring.value(target: 1.0, time: landing.landed) <= 0.003)
+        #expect(1 - spring.value(target: 1.0, time: landing.landed - 0.002) > 0.003)
+    }
+}

@@ -227,8 +227,8 @@ final class CardSession {
     }
     static let opening = Animation.snappy(duration: 0.32)
     /// How the full-screen image shrinks back into its tile: without a bounce, which would carry
-    /// it past the tile it's settling into.
-    static let closing = Animation.smooth(duration: 0.3)
+    /// it past the tile it's settling into, and over only once it has all but reached it.
+    static let closing = Animation(Landing(duration: 0.3, within: 0.003))
     /// Bumped whenever shots are rejected or selected, which moves the cursor VoiceOver follows.
     var sortingChanges = 0
     /// +1 when the user last moved forward through the shots, in the grid or full screen; -1 backward.
@@ -730,5 +730,34 @@ private final class Once {
         let action = action
         self.action = nil
         action?()
+    }
+}
+
+/// `.smooth(duration:)`'s spring, logically complete only once it's within `within` of the way
+/// to go, where the photo hands over to its tile. At `duration` it would still have 1.4% to go,
+/// 3 to 6 points of a photo shrinking from full screen to a tile, which showed as a double image
+/// as the photo faded off the tile.
+nonisolated struct Landing: CustomAnimation {
+    let spring: Spring
+    /// When it's within `within` of the way.
+    let landed: TimeInterval
+
+    init(duration: TimeInterval, within fraction: Double) {
+        spring = Spring(duration: duration, bounce: 0)
+        var time = duration
+        while time < spring.settlingDuration, 1 - spring.value(target: 1.0, time: time) > fraction {
+            time += 0.001
+        }
+        landed = time
+    }
+
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+        if time >= landed { context.isLogicallyComplete = true }
+        guard time < spring.settlingDuration else { return nil }
+        return spring.value(target: value, time: time)
+    }
+
+    func velocity<V: VectorArithmetic>(value: V, time: TimeInterval, context: AnimationContext<V>) -> V? {
+        spring.velocity(target: value, time: time)
     }
 }
