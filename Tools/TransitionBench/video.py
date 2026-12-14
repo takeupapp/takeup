@@ -123,7 +123,9 @@ def strips(video, chosen, folder):
         # Every frame, small: a select filter naming a hundred frames runs ffmpeg out of memory.
         subprocess.run([
             "ffmpeg", "-v", "fatal", "-i", str(video), "-fps_mode", "passthrough",
-            "-vf", "scale=200:-2", "-enc_time_base", "1/100000", "-q:v", "3", f"{scratch}/%06d.jpg",
+            # Numbered in order: the simulator's recordings can repeat or go back in time, which
+            # the JPEG encoder refuses.
+            "-vf", "setpts=N/TB,scale=200:-2", "-enc_time_base", "1", "-q:v", "3", f"{scratch}/%06d.jpg",
         ], check=True)
         pictures = dict(enumerate(sorted(Path(scratch).glob("*.jpg"))))
         made = {}

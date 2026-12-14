@@ -312,6 +312,12 @@ final class FrameProbe: NSObject {
             "offsetStart": round(transition.offsetStart), "offsetEnd": round(offset),
             "interrupted": transition.interrupted,
         ]
+        // When in the transition the main thread stalled and frames came late, to tell work done
+        // before an animation starts from work done during it or as it lands.
+        line["stalls"] = busy.filter { $0.end > start && $0.start < end && $0.end - $0.start >= 0.008 }
+            .map { [ms($0.start - start), ms($0.end - $0.start)] }
+        line["lateFrames"] = shown.filter { $0 > 0 && frames[$0].timestamp - frames[$0 - 1].timestamp > period * 1.5 }
+            .map { [ms(frames[$0 - 1].timestamp - start), ms(frames[$0].timestamp - frames[$0 - 1].timestamp)] }
         if let shot = transition.shot { line["shot"] = shot }
         if let changed = transition.changed {
             let from = transition.trigger ?? transition.start
