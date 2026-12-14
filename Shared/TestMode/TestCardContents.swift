@@ -48,6 +48,8 @@ nonisolated enum TestCardContents: String, CaseIterable, Identifiable, Sendable 
         var second: Double? = nil
         /// Whether the camera dates it to a fraction of a second.
         var isPrecise = true
+        /// Held upright: stored on its side, with an orientation that turns it, as cameras do.
+        var isPortrait = false
     }
 
     private var shots: [Shot] {
@@ -60,7 +62,7 @@ nonisolated enum TestCardContents: String, CaseIterable, Identifiable, Sendable 
         let edited = photos(12...12, ["RAF", "JPG", "xmp"]) + photos(13...13, ["RAF", "JPG", "RAF.xmp"])
         let spoken = photos(14...14, ["JPG", "WAV"])
         return switch self {
-        case .mixed: photos(1...6) + photos(7...10, ["RAF", "JPG"]) + [clip, plainClip] + edited + spoken + photos(1...2, folder: "101TAKUP", from: 8)
+        case .mixed: photos(1...2) + [Shot(stem: number(3), sample: 3, isPortrait: true)] + photos(4...6) + photos(7...10, ["RAF", "JPG"]) + [clip, plainClip] + edited + spoken + photos(1...2, folder: "101TAKUP", from: 8)
         case .raw: photos(1...24, ["RAF", "JPG"])
         case .sidecars: [clip, plainClip] + edited + spoken + photos(15...16, ["JPG", "WAV"])
         case .repeated: photos(1...6) + photos(1...6, folder: "101TAKUP", from: 6)
@@ -125,7 +127,7 @@ nonisolated enum TestCardContents: String, CaseIterable, Identifiable, Sendable 
             let folder = card.appending(path: "DCIM/\(shot.folder)", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let date = shot.second.map { Self.burstDay.addingTimeInterval($0) } ?? taken(index, of: shots.count)
-            let picture = try samples.photo(shot.sample, taken: date, precise: shot.second != nil && shot.isPrecise, width: width, number: index)
+            let picture = try samples.photo(shot.sample, taken: date, precise: shot.second != nil && shot.isPrecise, isPortrait: shot.isPortrait, width: width, number: index)
             for ext in shot.extensions {
                 let data: Data = switch ext {
                 case "JPG", "THM": picture
@@ -160,7 +162,7 @@ nonisolated enum TestCardContents: String, CaseIterable, Identifiable, Sendable 
 
         /// `number` is in its metadata, so that no two are the same file.
         /// `precise` dates it to the hundredth of a second, as most cameras do.
-        func photo(_ sample: Int, taken: Date, precise: Bool = false, width: Int, number: Int) throws -> Data {
+        func photo(_ sample: Int, taken: Date, precise: Bool = false, isPortrait: Bool = false, width: Int, number: Int) throws -> Data {
             let source = photos[sample % photos.count]
             let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: width]
             let data = NSMutableData()
@@ -175,7 +177,9 @@ nonisolated enum TestCardContents: String, CaseIterable, Identifiable, Sendable 
                 let hundredths = Int((taken.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 100).rounded())
                 exif[kCGImagePropertyExifSubsecTimeOriginal] = String(format: "%02d", hundredths)
             }
-            CGImageDestinationAddImage(destination, image, [kCGImagePropertyExifDictionary: exif, kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
+            var properties: [CFString: Any] = [kCGImagePropertyExifDictionary: exif, kCGImageDestinationLossyCompressionQuality: 0.7]
+            if isPortrait { properties[kCGImagePropertyOrientation] = CGImagePropertyOrientation.right.rawValue }
+            CGImageDestinationAddImage(destination, image, properties as CFDictionary)
             guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
             return data as Data
         }

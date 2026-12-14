@@ -92,6 +92,7 @@ final class TransitionScript {
         defer { probe?.end(sequence) }
         switch sequence {
         case "open-close": await openClose()
+        case "landing": await landing()
         case "interrupt": await interrupt()
         case "clip": await clips()
         case "step": await steps()
@@ -114,6 +115,31 @@ final class TransitionScript {
         for index in 0..<10 {
             await openAndClose(photos[(index + 1) % photos.count], label: "open-close/warm")
         }
+    }
+
+    /// A shot of each shape and kind opened and closed, for the frames as the photo lands to be
+    /// compared with its tile's: a landscape and a portrait photo, a clip, and the two photos
+    /// again once rejected, which are then kept again.
+    private func landing() async {
+        let shots = session.displayOrder
+        guard let landscape = shots.first(where: { $0.kind == .photo && $0.aspectRatio > 1 && isClear($0.id) })?.id,
+              let portrait = shots.first(where: { $0.kind == .photo && $0.aspectRatio < 1 })?.id,
+              let clip = shots.first(where: { $0.kind == .video })?.id
+        else { probe?.violation("The card needs a landscape photo, a portrait one and a clip"); return }
+        await openAndClose(landscape, label: "landing/warmup")
+        for _ in 0..<2 {
+            for (shot, name) in [(landscape, "landscape"), (portrait, "portrait"), (clip, "clip")] {
+                await openAndClose(shot, label: "landing/\(name)")
+            }
+        }
+        session.toggleRejected([landscape, portrait])
+        await wait(Self.settle)
+        for _ in 0..<2 {
+            for (shot, name) in [(landscape, "rejected-landscape"), (portrait, "rejected-portrait")] {
+                await openAndClose(shot, label: "landing/\(name)")
+            }
+        }
+        session.toggleRejected([landscape, portrait])
     }
 
     /// Each gesture arriving in each phase of full screen, as `CardSession.toggleFullScreen` and

@@ -17,6 +17,7 @@ final class TransitionBench: XCTestCase {
     }
 
     @MainActor func testOpenClose() throws { try runScript("open-close") }
+    @MainActor func testLanding() throws { try runScript("landing") }
     @MainActor func testInterrupt() throws { try runScript("interrupt") }
     @MainActor func testClip() throws { try runScript("clip") }
     @MainActor func testStep() throws { try runScript("step") }

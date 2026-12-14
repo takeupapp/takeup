@@ -20,9 +20,9 @@ zmodload zsh/datetime
 cd "$(dirname "$0")/.."
 project=$PWD
 
-sequences=(open-close interrupt clip step step-during-open end-of-card big grid-step grid-scroll swipe-close swipe-step)
+sequences=(open-close landing interrupt clip step step-during-open end-of-card big grid-step grid-scroll swipe-close swipe-step)
 typeset -A tests=(
-    open-close testOpenClose interrupt testInterrupt clip testClip step testStep
+    open-close testOpenClose landing testLanding interrupt testInterrupt clip testClip step testStep
     step-during-open testStepDuringOpen end-of-card testEndOfCard big testBig grid-step testGridStep grid-scroll testGridScroll
     swipe-close testSwipeDownToClose swipe-step testSwipeToStep
 )
@@ -70,6 +70,8 @@ fi
 udid=${TAKEUP_SIMULATOR:-D7FC2F0D-7079-48BA-8BA9-1042E08BCC6A}
 label=${2:-$(git rev-parse --short HEAD)$([[ -n $(git status --porcelain) ]] && echo -dirty)}
 out=$project/build/bench/$label
+# Kept from run to run, and made again once what goes on them changes.
+cards=/tmp/takeup-bench/cards-$(git hash-object Shared/TestMode/TestCardContents.swift | cut -c1-10)
 bench=/tmp/takeup-bench/$label
 only=(${=TAKEUP_BENCH_ONLY:-$sequences})
 destination="platform=iOS Simulator,id=$udid"
@@ -109,7 +111,7 @@ for sequence in $only; do
     print -r -- $EPOCHREALTIME > $out/$sequence-video-start.txt
     sleep 1
     result=passed
-    TEST_RUNNER_TAKEUP_BENCH_DIR=$bench TEST_RUNNER_TAKEUP_BENCH_CARDS=/tmp/takeup-bench/cards \
+    TEST_RUNNER_TAKEUP_BENCH_DIR=$bench TEST_RUNNER_TAKEUP_BENCH_CARDS=$cards \
         xcodebuild test-without-building $common -only-testing:TakeupPadUITests/TransitionBench/$test \
         > $out/$sequence-test.log 2>&1 || result=failed
     # SIGINT is how simctl is told to finish the file.
