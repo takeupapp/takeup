@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-
 import SwiftUI
 
 /// Where things currently sit in the window (`LayoutTracker.space`). Written by the grid as it lays
@@ -71,7 +70,11 @@ final class LayoutTracker {
         }
         // The scroll view goes no further than its content does.
         let lowest = max(-insets.top, scroll.contentSize.height - scroll.containerSize.height + insets.bottom)
-        return min(max(offset + delta, -insets.top), lowest) - offset
+        let scrolled = min(max(offset + delta, -insets.top), lowest) - offset
+        // The scroll view rounds where it rests to the pixel, which leaves a shot just scrolled to
+        // a fraction of a point off; scrolling by that much still lays out a large card's rows
+        // again, just as full screen starts to close.
+        return abs(scrolled) < 1 ? 0 : scrolled
     }
 
     /// Where a tile whose frame among the grid's rows is `frame` will be in `space` once the grid
