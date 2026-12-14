@@ -75,8 +75,7 @@ extension CardSession {
         if isPicking {
             togglePicked(id)
         } else {
-            highlightOnly(id)
-            toggleFullScreen()
+            openFullScreen(on: id)
         }
     }
 }

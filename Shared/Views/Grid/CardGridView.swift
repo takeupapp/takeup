@@ -36,9 +36,6 @@ struct CardGridView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
 
-    /// Room kept around a focused shot's row for its focus ring.
-    private static let ringMargin: CGFloat = 10
-
     fileprivate static let log = Logger(category: "grid")
 
     /// Dragging across the background draws a rectangle that picks out every shot it touches;
@@ -374,37 +371,24 @@ extension CardGridView {
         }
     }
 
-    /// Scrolls just far enough to show a shot's row, focus ring and all. Only up or down:
-    /// scrolling to the row's view also lined it up sideways for a frame.
+    /// Scrolls just far enough to show a shot's row, focus ring and all, as
+    /// `LayoutTracker.scrollDelta` works out, which closing full screen counts on to know where
+    /// the tile will be. Only up or down: scrolling to the row's view also lined it up sideways
+    /// for a frame.
     private func scrollIntoView(_ id: MediaItem.ID, _ proxy: ScrollViewProxy) {
-        guard let grid = session.layout.gridInContent, let frame = session.rows.frame(of: id) else {
+        guard let frame = session.rows.frame(of: id), let delta = session.layout.scrollDelta(toShow: frame, margin: CardSession.ringMargin) else {
             if let row = session.rowKey(for: id) { proxy.scrollTo(row) }
             return
         }
-        // The first row brings the hint above it back into view too.
+        guard delta != 0 else { return }
+        let scroll = session.layout.scroll
         if frame.minY == 0 {
             position.scrollTo(edge: .top)
-            return
-        }
-        // All in the content's coordinates, in which the scroll view reports what it shows.
-        let scroll = session.layout.scroll
-        let top = grid.minY + frame.minY - Self.ringMargin
-        let bottom = grid.minY + frame.maxY + Self.ringMargin
-        // The insets cover the toolbar.
-        let visibleTop = scroll.visibleRect.minY + scroll.contentInsets.top
-        let visibleBottom = scroll.visibleRect.maxY - scroll.contentInsets.bottom
-        let delta = if top < visibleTop {
-            top - visibleTop
-        } else if bottom > visibleBottom {
-            // A row taller than the space shows its top.
-            min(bottom - visibleBottom, top - visibleTop)
         } else {
-            0.0
+            // `scrollTo(y:)` counts from where the content rests, below the top inset, while
+            // `contentOffset` counts from the scroll view's top.
+            position.scrollTo(y: scroll.contentOffset.y + scroll.contentInsets.top + delta)
         }
-        // `scrollTo(y:)` counts from where the content rests, below the top inset, while
-        // `contentOffset` counts from the scroll view's top.
-        guard delta != 0 else { return }
-        position.scrollTo(y: scroll.contentOffset.y + scroll.contentInsets.top + delta)
         // A held arrow can step again before the scroll view reports where it went.
         session.layout.scroll.contentOffset.y += delta
     }

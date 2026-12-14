@@ -29,7 +29,7 @@ struct CardSessionTests {
         let (session, order) = try await makeSession()
         #expect(!session.perform("k", command: false))
         session.highlightOnly(order[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         #expect(!session.perform("k", command: false))
         #expect(session.playbackToggles == 0)
     }
@@ -79,7 +79,7 @@ struct CardSessionTests {
         session.highlightAll()
         session.toggleRejected()
         session.highlightOnly(order[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         session.toggleRejected()
 
         #expect(offered == [["DSCF0001", "DSCF0002"], [session.item(order[0])?.stem ?? ""]])
@@ -195,15 +195,15 @@ struct CardSessionTests {
     /// A filmstrip tap landing as full screen closes once left it open but unseen, over the grid.
     @Test func fullScreenClosesEvenIfTheFilmstripIsTouchedOnTheWay() async throws {
         let (session, order) = try await makeSession()
+        let animations = FullScreenAnimations(session)
         session.highlightOnly(order[0])
         session.toggleFullScreen()
-        try await Task.sleep(for: .milliseconds(100))
+        session.placeFullScreenPhoto()
+        animations.finish()
         #expect(session.fullScreenPresented)
         session.toggleFullScreen()
-        // Once the shrink has begun, after any wait for the grid to scroll.
-        try await Task.sleep(for: .milliseconds(100))
         session.showInFullScreen(order[2])
-        try await Task.sleep(for: CardSession.closingTime + .milliseconds(300))
+        animations.finish()
         session.showInFullScreen(order[3])
         #expect(session.fullScreenID == nil)
         #expect(!session.fullScreenPresented)
@@ -213,7 +213,7 @@ struct CardSessionTests {
         let (session, order) = try await makeSession()
         session.setAutoAdvances(false, saving: false)
         session.highlightOnly(order[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         session.moveFocus(.right)
         session.toggleRejected()
         #expect(session.fullScreenID == order[1])
@@ -225,7 +225,7 @@ struct CardSessionTests {
         let (session, order) = try await makeSession()
         session.setAutoAdvances(true, saving: false)
         session.highlightOnly(order[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         session.rejectInFullScreen()
         #expect(rejected(session) == [order[0]])
         #expect(session.fullScreenID == order[1])
@@ -259,7 +259,7 @@ struct CardSessionTests {
         let (session, order) = try await makeSession()
         session.setAutoAdvances(false, saving: false)
         session.highlightOnly(order[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         session.rejectInFullScreen()
         #expect(rejected(session) == [order[0]])
         #expect(session.fullScreenID == order[0])
@@ -273,7 +273,7 @@ struct CardSessionTests {
         let (session, order) = try await makeSession()
         session.setAutoAdvances(true, saving: false)
         session.highlightOnly(order[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         #expect(session.perform("x", command: false))
         #expect(session.fullScreenID == order[1])
         session.moveFocus(.left)
@@ -286,11 +286,13 @@ struct CardSessionTests {
     @Test func keysActOnTheGridAsSoonAsFullScreenIsClosed() async throws {
         func closeOnAReject() async throws -> (CardSession, [MediaItem.ID]) {
             let (session, order) = try await makeSession()
+            let animations = FullScreenAnimations(session)
             session.setAutoAdvances(false, saving: false)
             session.highlightOnly(order[0])
             session.toggleFullScreen()
-            try await Task.sleep(for: .milliseconds(100))
-            try #require(session.fullScreenPresented)
+            session.placeFullScreenPhoto()
+            animations.finish()
+            try #require(session.fullScreenPhase == .open)
             session.toggleRejected()
             #expect(session.fullScreenID == order[0])
             session.toggleFullScreen()
@@ -316,7 +318,7 @@ struct CardSessionTests {
         let (session, order) = try await makeSession()
         session.click(order[1], modifiers: [])
         session.click(order[3], modifiers: .command)
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         #expect(session.fullScreenID == order[1])
         session.moveFocus(.right)
         #expect(session.fullScreenID == order[3])
@@ -328,7 +330,7 @@ struct CardSessionTests {
     @Test func steppingInFullScreenKeepsItsListOfShots() async throws {
         let (session, order) = try await makeSession()
         session.highlightOnly(order[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         let shots = session.fullScreenShots
         #expect(shots.map(\.id) == order)
         session.moveFocus(.right)
@@ -341,7 +343,7 @@ struct CardSessionTests {
         let (session, order) = try await makeSession()
         session.setAutoAdvances(false, saving: false)
         session.highlightOnly(order[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         try await Task.sleep(for: .milliseconds(100))
         session.moveFocus(.right)
         session.toggleRejected()
@@ -563,10 +565,11 @@ struct CardSessionTests {
 
     @Test func closingFullScreenLandsOnAShotTheTabShows() async throws {
         let (session, order) = try await makeSession()
+        _ = FullScreenAnimations(session)
         session.mark([order[3]], rejected: true)
         session.highlightOnly(order[0])
         session.toggleFullScreen()
-        try await Task.sleep(for: .milliseconds(100))
+        session.placeFullScreenPhoto()
         session.tab = .rejected
         #expect(session.fullScreenID == order[0])
         session.toggleFullScreen()
@@ -655,19 +658,23 @@ struct CardSessionTests {
 
     @Test func aCardPulledDuringFullScreenLeavesNothingOfIt() async throws {
         let (session, _) = try await makeSession()
+        let animations = FullScreenAnimations(session)
         let card = try #require(session.source)
         session.toggleFullScreen()
-        try await Task.sleep(for: .milliseconds(100))
+        session.placeFullScreenPhoto()
         #expect(session.fullScreenPresented)
         session.close()
         #expect(session.fullScreenID == nil)
         #expect(!session.fullScreenPresented)
+        animations.finish()
+        #expect(session.fullScreenPhase == .closed)
 
         // Pulled before the photo has begun to grow.
         await session.open(card)
         session.toggleFullScreen()
         session.close()
-        try await Task.sleep(for: .milliseconds(100))
+        session.placeFullScreenPhoto()
         #expect(!session.fullScreenPresented)
+        #expect(session.fullScreenPhase == .closed)
     }
 }

@@ -230,7 +230,7 @@ struct BurstSessionTests {
     @Test func bInFullScreenMovesPastTheBurst() async throws {
         let (session, ids) = try await makeBurstCard()
         session.highlightOnly(ids[2])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         #expect(session.perform("b", command: false))
         #expect(session.fullScreenID == ids[4])
         #expect(rejected(session) == [ids[0], ids[1], ids[3]])
@@ -242,7 +242,7 @@ struct BurstSessionTests {
     @Test func shiftXRejectsAndMovesOnEvenInFullScreen() async throws {
         let (session, ids) = try await makeBurstCard()
         session.highlightOnly(ids[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         #expect(session.perform("X", command: false, shift: true))
         #expect(rejected(session) == [ids[0]])
         #expect(session.fullScreenID == ids[1])
@@ -375,7 +375,7 @@ struct BurstStackTests {
     /// Full screen on the shot between the stacks, then left onto the first.
     private func onFirstStack(_ session: CardSession, _ ids: [MediaItem.ID]) {
         session.highlightOnly(ids[4])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         session.moveFocus(.left)
     }
 
@@ -482,7 +482,7 @@ struct BurstStackTests {
     @Test func bInsideABurstKeepsOnlyTheFrameAndMovesPastTheStack() async throws {
         let (session, ids) = try await stackedCard()
         session.highlightOnly(ids[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         session.openBurstView(ids[0])
         session.showInFullScreen(ids[2])
         #expect(session.perform("b", command: false))
@@ -539,7 +539,7 @@ struct BurstStackTests {
         #expect(stack.frames.map(\.id) == [ids[0], ids[2], ids[3]])
         #expect(stack.kept == 0)
         session.highlightOnly(ids[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         session.openBurstView(ids[0])
         #expect(session.fullScreenShots.map(\.id) == [ids[0], ids[2], ids[3]])
         #expect(session.perform("x", command: false))
@@ -587,7 +587,7 @@ struct BurstPhotosTests {
         session.stacksBursts = true
         #expect(session.offersPhotos)
         session.highlightOnly(ids[0])
-        session.toggleFullScreen()
+        session.openFullScreenAtOnce()
         session.openBurstView(ids[0])
         session.showInFullScreen(ids[1])
         #expect(session.perform("p", command: false))

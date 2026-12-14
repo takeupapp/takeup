@@ -194,7 +194,7 @@ struct FullScreenShot: View {
                 Button("Next Shot") { session.moveFocus(.right, animated: false) }
                 Button("Previous Shot") { session.moveFocus(.left, animated: false) }
                 #endif
-                Button("Close") { session.toggleFullScreen() }
+                Button("Close") { session.closeFullScreen() }
             }
             .onChange(of: session.fullScreenPresented) { _, presented in
                 if presented { isFocused = true }

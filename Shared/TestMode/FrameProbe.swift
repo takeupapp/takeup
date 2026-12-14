@@ -28,9 +28,9 @@ final class FrameProbe: NSObject {
     /// What the script is doing, recorded with each transition that starts meanwhile.
     var label = "launch"
 
-    /// From `CardSession.present`'s `.snappy(duration: 0.32)`, with time for the spring's tail.
+    /// From `CardSession.opening`, a `.snappy(duration: 0.32)`, with time for the spring's tail.
     private static let openSettle = 0.45
-    /// `CardSession.closingTime` and the 0.2 s fade that follows it are inside the close; this is the fade.
+    /// The 0.2 s fade once the photo is back in its tile.
     private static let closeFade = 0.25
     private static let stepWindow = 0.4
     /// Long enough for any transition that hasn't stalled outright.
@@ -87,9 +87,15 @@ final class FrameProbe: NSObject {
     private var spans: [String: Transition] = [:]
     private var pendingTrigger: CFTimeInterval?
 
-    private var lastID: MediaItem.ID?
-    private var lastPresented = false
-    private var lastClosing = false
+    /// What's watched in the session, as it last was.
+    private struct State: Equatable {
+        var id: MediaItem.ID?
+        var presented = false
+        var phase = CardSession.FullScreenPhase.closed
+        var presentation = 0
+        var tile: CGRect?
+    }
+    private var last = State()
 
     private init(session: CardSession, file: URL) {
         self.session = session
@@ -109,9 +115,7 @@ final class FrameProbe: NSObject {
         busyObserver = observer
         // For finding each transition in a screen recording, whose clock is the Mac's.
         write(["kind": "start", "wall": Date.now.timeIntervalSince1970])
-        let (id, presented) = track()
-        lastID = id
-        lastPresented = presented
+        last = track()
     }
 
     private func mainThread(_ activity: CFRunLoopActivity, at now: CFTimeInterval) {
@@ -153,12 +157,10 @@ final class FrameProbe: NSObject {
 
     /// Reads what's watched, and asks to hear of the next change to it. The change is noted at the
     /// moment it's about to happen and read once the code making it has finished.
-    @discardableResult
-    private func track() -> (MediaItem.ID?, Bool) {
+    private func track() -> State {
         withObservationTracking {
-            // Closing bumps this as it starts, which is when a close is asked for.
-            _ = session.scrollRequest
-            return (session.fullScreenID, session.fullScreenPresented)
+            State(id: session.fullScreenID, presented: session.fullScreenPresented, phase: session.fullScreenPhase,
+                  presentation: session.fullScreenPresentation, tile: session.fullScreenTile)
         } onChange: { [weak self] in
             let now = CACurrentMediaTime()
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.changed(at: now) } }
@@ -166,45 +168,53 @@ final class FrameProbe: NSObject {
     }
 
     private func changed(at now: CFTimeInterval) {
-        let (id, presented) = track()
-        let closing = session.fullScreenIsClosing && id != nil
-        defer {
-            lastID = id
-            lastPresented = presented
-            lastClosing = closing
-        }
-        if presented != lastPresented {
+        let state = track()
+        defer { last = state }
+        if state.presented != last.presented {
             open?.presentedFlips += 1
             close?.presentedFlips += 1
         }
 
-        if lastID == nil, let id {
+        if state.phase == .opening, last.phase != .opening {
             if let close { end(close, at: now, interrupted: true) }
-            begin(open: id, at: now)
-        } else if let lastID, let id, lastID != id, !closing {
+            begin(open: state.id, at: now)
+            // Turned back on its way into its tile, rather than a new photo from the grid.
+            if last.phase == .closing, state.presentation == last.presentation { open?.facts["reversed"] = true }
+        } else if let id = state.id, let lastID = last.id, id != lastID, state.phase == .opening || state.phase == .open {
             if let open { open.facts["steppedDuringOpen"] = true }
             beginStep(to: id, at: now)
         }
 
-        if presented, !lastPresented, let open, open.changed == nil {
+        if state.presented, !last.presented, let open, open.changed == nil {
             open.changed = now
             open.facts["framesBeforePresent"] = frames.filter { $0.timestamp > open.start && $0.timestamp < now }.count
             open.end = now + Self.openSettle
         }
+        if state.phase == .open, last.phase != .open, let open {
+            open.facts["landedMs"] = ms(now - open.start)
+        }
 
-        if closing, !lastClosing, let id {
+        if state.phase == .closing, last.phase != .closing, let id = state.id {
             if let open { end(open, at: now, interrupted: open.end.map { now < $0 } ?? true) }
             if let step { end(step, at: now, interrupted: true) }
             beginClose(of: id, at: now)
         }
-        if !presented, lastPresented, let close, close.changed == nil {
+        if !state.presented, last.presented, let close, close.changed == nil {
             close.changed = now
         }
-        if id == nil, lastID != nil {
+        if state.phase == .closing, last.phase == .closing, state.tile != last.tile, let close {
+            close.facts["retargets"] = (close.facts["retargets"] as? Int ?? 0) + 1
+        }
+        if state.phase == .closed, last.phase != .closed {
             if let open { end(open, at: now, interrupted: true) }
             if let step { end(step, at: now, interrupted: true) }
             if let close {
+                // Closed before the photo had grown, which it then never had to shrink from.
+                if close.changed == nil { close.changed = now }
                 close.facts["closeToNilMs"] = ms(now - close.start)
+                if let shot = close.shot, let tile = session.layout.tiles[shot], let headed = last.tile {
+                    close.facts["landingErrorPt"] = Double(abs(tile.minX - headed.minX) + abs(tile.minY - headed.minY) + abs(tile.width - headed.width) + abs(tile.height - headed.height)).rounded()
+                }
                 close.end = now + Self.closeFade
             }
         }
@@ -218,12 +228,11 @@ final class FrameProbe: NSObject {
         return pendingTrigger.flatMap { now - $0 < 0.5 ? $0 : nil }
     }
 
-    private func begin(open id: MediaItem.ID, at now: CFTimeInterval) {
+    private func begin(open id: MediaItem.ID?, at now: CFTimeInterval) {
         let transition = Transition(name: "open", label: label, shot: id, start: now, trigger: takeTrigger(now), offset: offset,
                                     signpost: signposter.beginAnimationInterval("open", id: signposter.makeSignpostID()))
         // Without a tile on screen the photo can only fade in, not grow out of it.
-        let tile = session.layout.tiles[id]
-        transition.facts["sourceTile"] = tile.map { session.layout.viewport.intersects($0) } ?? false
+        transition.facts["sourceTile"] = session.fullScreenTile != nil
         transition.facts["shotKind"] = session.item(id)?.kind == .video ? "clip" : "photo"
         open = transition
     }
@@ -231,10 +240,17 @@ final class FrameProbe: NSObject {
     private func beginClose(of id: MediaItem.ID, at now: CFTimeInterval) {
         let transition = Transition(name: "close", label: label, shot: id, start: now, trigger: takeTrigger(now), offset: offset,
                                     signpost: signposter.beginAnimationInterval("close", id: signposter.makeSignpostID()))
-        // As `toggleFullScreen` decides whether to wait for the grid to scroll before shrinking.
+        // Whether the tile was where it shows clear of the bars before the grid scrolled to it.
         let layout = session.layout
-        transition.facts["tileClear"] = session.focusedID.flatMap { layout.tiles[$0] }.map { layout.isClear($0, margin: 10) } ?? false
+        transition.facts["tileClear"] = session.focusedID.flatMap { layout.tiles[$0] }.map { layout.isClear($0, margin: 0) } ?? false
         transition.facts["closesInPlace"] = session.fullScreenClosesInPlace
+        func tenths(_ value: CGFloat) -> Double { (Double(value) * 10).rounded() / 10 }
+        func rect(_ rect: CGRect) -> [Double] { [rect.minX, rect.minY, rect.width, rect.height].map(tenths) }
+        if let tile = session.fullScreenTile { transition.facts["headedFor"] = rect(tile) }
+        transition.facts["viewport"] = rect(layout.viewport)
+        let insets = layout.scroll.contentInsets
+        transition.facts["insets"] = [insets.top, insets.bottom].map(tenths)
+        transition.facts["container"] = [layout.scroll.containerSize.width, layout.scroll.containerSize.height].map(tenths)
         close = transition
     }
 

@@ -46,8 +46,7 @@ extension CardSession {
     /// A click on a tile.
     func handleClick(on id: MediaItem.ID) {
         if NSApp.currentEvent?.clickCount ?? 1 >= 2 {
-            highlightOnly(id)
-            toggleFullScreen()
+            openFullScreen(on: id)
         } else {
             click(id, modifiers: PickModifiers(NSEvent.modifierFlags))
         }

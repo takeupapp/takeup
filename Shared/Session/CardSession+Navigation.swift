@@ -48,9 +48,15 @@ extension CardSession {
         return rows.nearest(toX: x, inRow: row + step)
     }
 
-    /// The big image switches instantly; only the filmstrip animates (see `lastStepAnimated`).
+    /// The big image switches instantly; only the filmstrip animates (see `lastStepAnimated`). A
+    /// step while the photo is still growing waits for it to land: a new photo can't take over
+    /// the growing from the one under way, and would appear at full size.
     func stepFullScreen(_ step: Int, animated: Bool) {
-        guard let index = fullScreenOrder.firstIndex(of: fullScreenID ?? "") else { return }
+        if fullScreenPhase == .opening {
+            fullScreenStepsWaiting += step
+            return
+        }
+        guard let viewedID, let index = fullScreenOrder.firstIndex(of: viewedID) else { return }
         guard fullScreenOrder.indices.contains(index + step) else {
             // Past either end of a burst, on to the shots around its stack.
             if openBurst != nil { leaveBurstView(step: step) }
@@ -66,10 +72,20 @@ extension CardSession {
         guard viewedID != nil, fullScreenOrder.contains(id) else { return }
         lastStepAnimated = animated
         fullScreenID = id
-        focusedID = id
-        // Browsing a picked-out set keeps it intact; otherwise the grid follows along.
-        if highlighted.count <= 1 { highlighted = [id] }
+        // Until the photo has landed, the grid catches up later (see `catchUpGrid`).
+        if fullScreenPhase == .open { catchUpGrid() }
         prefetchNeighbors()
+    }
+
+    /// Puts the grid's cursor on the shot full screen is on, as it will be when full screen
+    /// closes. Browsing a picked-out set keeps it intact; otherwise the grid's highlight follows
+    /// along. Left until the photo has landed and covers the grid, as the grid and the window
+    /// around it redraw for it, which held up the photo growing.
+    private func catchUpGrid() {
+        guard let id = fullScreenID else { return }
+        if focusedID != id { focusedID = id }
+        if highlighted.count <= 1, highlighted != [id] { highlighted = [id] }
+        if anchorID != id, highlighted.count <= 1 { anchorID = id }
     }
 
     /// The shots full screen steps through, in order, for the filmstrip. Kept from step to step,
@@ -99,94 +115,190 @@ extension CardSession {
 
     static func rowKey(_ row: Int) -> String { "row#\(row)" }
 
-    /// Opening puts the full-screen image over its tile first and grows it on the next frame;
-    /// closing shrinks it back before removing it, so the photo appears to lift off the grid.
-    ///
-    /// With several shots picked out, full screen opens on the first and steps through only
-    /// those, as Quick Look does in Finder. On close, the grid scrolls to the last shot viewed
-    /// before it shrinks back into its tile.
+    /// Room kept around a focused shot's row for its focus ring, when the grid scrolls to it.
+    static let ringMargin: CGFloat = 10
+
+    /// Opens full screen on the cursor's shot, or closes it, as Space does. While full screen is
+    /// closing, opens it again: on the same shot, the photo turns back from where it is.
     func toggleFullScreen() {
-        if fullScreenID == nil {
-            let order = displayOrder.map(\.id)
-            let picked = order.filter(highlighted.contains)
-            if picked.count > 1 {
-                present(picked, at: picked[0])
-            } else if let focusedID {
-                present(order, at: focusedID)
-            }
-        } else if openBurst != nil, !fullScreenIsClosing {
-            closeBurstView()
-        } else if fullScreenPresented, !fullScreenIsClosing {
-            fullScreenIsClosing = true
-            fullScreenPhase = .closing
-            lookAhead?.cancel()
-            let last = focusedID
-            keepToWhatIsShown()
-            fullScreenClosesInPlace = focusedID != last
-            if !fullScreenClosesInPlace, highlighted.count <= 1, let focusedID {
-                highlightOnly(focusedID)
-            }
-            // Where the grid scrolls to the tile, even one only under a bar, the image waits to
-            // shrink into it until it's where it will stay.
-            let onScreen = focusedID.flatMap { layout.tiles[$0] }.map { layout.isClear($0, margin: 10) } ?? false
-            scrollRequest += 1
-            let close = { [self] in
-                withAnimation(Self.closing) {
-                    fullScreenPresented = false
-                }
-                // Timed rather than in the animation's completion, which on the iPhone's square
-                // grid didn't arrive until the window closed. Whatever changed meanwhile, unless
-                // full screen opened again: left in place, unseen, it took every touch.
-                Task { [self] in
-                    try? await Task.sleep(for: Self.closingTime)
-                    if fullScreenIsClosing, !fullScreenPresented {
-                        withAnimation(.easeOut(duration: 0.2)) { fullScreenID = nil }
-                        fullScreenPhase = .closed
-                    }
-                }
-            }
-            if onScreen {
-                close()
-            } else {
-                // Let the scroll land so the shot has a tile on screen to shrink into. It isn't
-                // animated, so that's usually the next frame or two; the photo hangs till then.
-                let shot = focusedID
-                Task {
-                    for _ in 0..<8 {
-                        try? await Task.sleep(for: .milliseconds(8))
-                        if let tile = shot.flatMap({ layout.tiles[$0] }), layout.isClear(tile, margin: 0) { break }
-                    }
-                    close()
-                }
-            }
+        switch fullScreenPhase {
+        case .opening, .open: closeFullScreen()
+        case .closed, .closing: openFullScreen()
         }
     }
 
-    /// Opens full screen stepping through `order`, on `start`.
-    func present(_ order: [MediaItem.ID], at start: MediaItem.ID) {
-        fullScreenOrder = order
-        focusedID = start
-        fullScreenID = start
-        fullScreenIsClosing = false
-        fullScreenPhase = .opening
-        prefetchNeighbors()
-        Task {
-            try? await Task.sleep(for: .milliseconds(16))
-            guard fullScreenID != nil else { return }
-            withAnimation(.snappy(duration: 0.32)) { fullScreenPresented = true }
-            try? await Task.sleep(for: .milliseconds(400))
-            if fullScreenPhase == .opening, fullScreenPresented { fullScreenPhase = .open }
+    /// Opens full screen on a tile's shot, as a tap on it does: nothing if full screen is open or
+    /// opening already.
+    func openFullScreen(on id: MediaItem.ID) {
+        guard fullScreenPhase == .closed || fullScreenPhase == .closing else { return }
+        // Several picked out would step through those; this is only the one.
+        if highlighted.count > 1 { highlightOnly(id) }
+        present(displayOrder.map(\.id), at: id)
+    }
+
+    /// Opens full screen on the cursor's shot unless it's already open or opening, as Space does.
+    ///
+    /// With several shots picked out, full screen opens on the first and steps through only
+    /// those, as Quick Look does in Finder.
+    func openFullScreen() {
+        guard fullScreenPhase == .closed || fullScreenPhase == .closing else { return }
+        let order = displayOrder.map(\.id)
+        let picked = order.filter(highlighted.contains)
+        if picked.count > 1 {
+            present(picked, at: picked[0])
+        } else if let focusedID {
+            present(order, at: focusedID)
         }
+    }
+
+    /// Opens full screen stepping through `order`, on `start`. The photo is put up over its tile,
+    /// and grows once it's on screen there (see `fullScreenPlaced`). Done already if it's open or
+    /// opening; while it's closing, the same shot turns back and another takes over from it.
+    func present(_ order: [MediaItem.ID], at start: MediaItem.ID) {
+        switch fullScreenPhase {
+        case .opening, .open:
+            return
+        case .closing where fullScreenID == start:
+            fullScreenOrder = order
+            fullScreenClosesInPlace = false
+            fullScreenPhase = .opening
+            layout.follow(nil)
+            prefetchNeighbors()
+            grow()
+            return
+        case .closing, .closed:
+            break
+        }
+        let handingOver = fullScreenPhase == .closing
+        fullScreenGeneration += 1
+        fullScreenOrder = order
+        let change = { [self] in
+            fullScreenID = start
+            fullScreenPresentation += 1
+        }
+        if handingOver {
+            // The photo on its way back fades where it is, under the new one, rather than
+            // vanishing; the new one grows out of its own tile all the same.
+            withAnimation(.easeOut(duration: 0.2), change)
+        } else {
+            change()
+        }
+        fullScreenTile = layout.tiles[start].flatMap { layout.viewport.intersects($0) ? $0 : nil }
+        fullScreenClosesInPlace = false
+        fullScreenPresented = false
+        fullScreenStepsWaiting = 0
+        fullScreenPhase = .opening
+        layout.follow(nil)
+        prefetchNeighbors()
+    }
+
+    /// Full screen's view has put the photo over its tile, for it to grow from. Called by the view
+    /// rather than after a pause, so the photo is on screen at its tile however long the view
+    /// takes to make the first time.
+    func fullScreenPlaced(_ presentation: Int) {
+        guard presentation == fullScreenPresentation, fullScreenPhase == .opening, !fullScreenPresented else { return }
+        grow()
+    }
+
+    private func grow() {
+        fullScreenGeneration += 1
+        let generation = fullScreenGeneration
+        animateFullScreen(Self.opening, { [self] in fullScreenPresented = true }) { [weak self] in
+            guard let self, generation == fullScreenGeneration, fullScreenPhase == .opening else { return }
+            fullScreenPhase = .open
+            catchUpGrid()
+            let steps = fullScreenStepsWaiting
+            fullScreenStepsWaiting = 0
+            for _ in 0..<abs(steps) { stepFullScreen(steps.signum(), animated: true) }
+        }
+    }
+
+    /// Closes full screen, as its Close button, Esc and pulling the photo down do: the grid scrolls
+    /// to the last shot viewed, at once and out of sight, and the photo shrinks back into its
+    /// tile there. While the photo is still growing it turns back from where it is. In the burst
+    /// view, goes back out to the stack instead.
+    func closeFullScreen() {
+        guard fullScreenPhase == .opening || fullScreenPhase == .open else { return }
+        if openBurst != nil {
+            closeBurstView()
+            return
+        }
+        fullScreenGeneration += 1
+        fullScreenPhase = .closing
+        fullScreenStepsWaiting = 0
+        lookAhead?.cancel()
+        catchUpGrid()
+        let last = focusedID
+        keepToWhatIsShown()
+        fullScreenClosesInPlace = focusedID != last
+        if !fullScreenClosesInPlace, highlighted.count <= 1, let focusedID {
+            highlightOnly(focusedID)
+        }
+        guard fullScreenPresented else {
+            // Not yet grown, the photo is still just over its tile.
+            finishClosing()
+            return
+        }
+        fullScreenTile = fullScreenClosesInPlace ? nil : tileAfterScrolling(to: focusedID)
+        scrollRequest += 1
+        if let shot = focusedID, !fullScreenClosesInPlace {
+            layout.follow(shot) { [weak self] frame in self?.fullScreenTileMoved(to: frame) }
+        }
+        shrink(Self.closing) { $0.fullScreenPresented = false }
+    }
+
+    /// Where `id`'s tile will be once the grid has scrolled to it, as `scrollRequest` asks the
+    /// grid to: worked out from the layout, so the photo can start back at once rather than wait
+    /// for the grid to say where the tile went.
+    private func tileAfterScrolling(to id: MediaItem.ID?) -> CGRect? {
+        let rows = rows
+        guard let id, let frame = rows.frame(of: id) else { return nil }
+        guard let delta = layout.scrollDelta(toShow: frame, margin: Self.ringMargin) else {
+            return layout.tiles[id]
+        }
+        return layout.tileFrame(frame, scrolledBy: delta)
+    }
+
+    /// The tile moved from where the photo is headed, as when a bar comes or goes, or the grid
+    /// scrolled differently than worked out: the photo heads there instead, from where it is.
+    private func fullScreenTileMoved(to frame: CGRect) {
+        guard fullScreenPhase == .closing, let tile = fullScreenTile,
+              abs(tile.minX - frame.minX) + abs(tile.minY - frame.minY) + abs(tile.width - frame.width) + abs(tile.height - frame.height) > 1
+        else { return }
+        shrink(Self.closing) { $0.fullScreenTile = frame }
+    }
+
+    private func shrink(_ animation: Animation, _ change: @escaping (CardSession) -> Void) {
+        fullScreenGeneration += 1
+        let generation = fullScreenGeneration
+        animateFullScreen(animation, { [self] in change(self) }) { [weak self] in
+            guard let self, generation == fullScreenGeneration, fullScreenPhase == .closing else { return }
+            withAnimation(.easeOut(duration: 0.2)) { finishClosing() }
+        }
+    }
+
+    /// The photo is back in its tile: it goes, the tile under it shows again, and full screen's
+    /// view fades off it.
+    private func finishClosing() {
+        fullScreenGeneration += 1
+        layout.follow(nil)
+        fullScreenID = nil
+        fullScreenPhase = .closed
     }
 
     /// What the user was in the middle of goes with the shots it was about, as when the card is
-    /// pulled: full screen, Select mode, and a drag-select or sweep, whose gesture may never end.
+    /// pulled: full screen, from whatever phase it's in, Select mode, and a drag-select or sweep,
+    /// whose gesture may never end.
     func endInteraction() {
         lookAhead?.cancel()
+        fullScreenGeneration += 1
+        layout.follow(nil)
         fullScreenID = nil
-        fullScreenPresented = false
         fullScreenPhase = .closed
+        fullScreenPresented = false
+        fullScreenTile = nil
         fullScreenClosesInPlace = false
+        fullScreenStepsWaiting = 0
         openBurst = nil
         burstReturn = nil
         isPicking = false

@@ -63,8 +63,8 @@ extension CardSession {
             #endif
             highlightAll()
         case .escape:
-            if fullScreenID != nil {
-                toggleFullScreen()
+            if viewedID != nil {
+                closeFullScreen()
             } else if past != nil, highlighted.count <= 1, !isPicking {
                 // Nothing left to collapse, so it leaves, as Done does.
                 Task { await closePast() }

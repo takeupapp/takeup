@@ -110,6 +110,8 @@ final class TransitionScript {
         }
     }
 
+    /// Each gesture arriving in each phase of full screen, as `CardSession.toggleFullScreen` and
+    /// the methods by it say it should go.
     private func interrupt() async {
         let photos = visible(kind: .photo)
         guard photos.count >= 4 else { probe?.violation("Too few photos on screen"); return }
@@ -119,15 +121,21 @@ final class TransitionScript {
             turn += 1
             return photos[turn % photos.count]
         }
-        for delay in [80, 150, 250] {
+        // Closing as the photo grows turns it back from wherever it is, even before it has begun.
+        for delay in [0, 80, 150, 250] {
             for _ in 0..<3 {
                 label("interrupt/open-then-close-\(delay)")
                 tap(next())
-                await wait(delay)
+                if delay > 0 { await wait(delay) }
                 close()
+                // Asked for before the photo is even up, it's gone at once, and never grows.
+                if delay == 0, session.fullScreenPhase != .closed || session.fullScreenPresented {
+                    probe?.violation("Closing as full screen was opened left it \(session.fullScreenPhase), presented \(session.fullScreenPresented)")
+                }
                 await settleClosed()
             }
         }
+        // A tap on another shot as one shrinks back opens that one.
         for delay in [80, 150, 250] {
             for _ in 0..<3 {
                 label("interrupt/close-then-open-\(delay)")
@@ -139,10 +147,58 @@ final class TransitionScript {
                 tap(second)
                 await expectOpen(second)
                 await wait(Self.settle)
-                // Ignored, the tap leaves nothing to close; closing then would open it.
-                if session.fullScreenID != nil { close() }
+                close()
                 await settleClosed()
             }
+        }
+        // The same shot tapped as it shrinks back turns back, and Space does the same.
+        for delay in [80, 150] {
+            for again in ["tap", "toggle"] {
+                label("interrupt/close-then-\(again)-same-\(delay)")
+                let shot = next()
+                tap(shot)
+                await wait(Self.settle)
+                close()
+                let presentation = session.fullScreenPresentation
+                await wait(delay)
+                if again == "tap" { tap(shot) } else { toggle() }
+                await expectOpen(shot)
+                if session.fullScreenPresentation != presentation {
+                    probe?.violation("Opening \(shot) again as it closed put up another photo rather than turning it back")
+                }
+                await wait(Self.settle)
+                close()
+                await settleClosed()
+            }
+        }
+        // A step as the photo grows is taken once it has landed.
+        for delay in [0, 60, 150] {
+            label("interrupt/step-during-open-\(delay)")
+            let shot = next()
+            tap(shot)
+            if delay > 0 { await wait(delay) }
+            step(.right, animated: true)
+            let order = session.fullScreenOrder
+            if let at = order.firstIndex(of: shot), order.indices.contains(at + 1) { await expectOpen(order[at + 1]) }
+            await wait(Self.settle)
+            close()
+            await settleClosed()
+        }
+        // A swipe sideways as the photo shrinks back moves neither full screen nor the grid's cursor.
+        for _ in 0..<3 {
+            label("interrupt/swipe-while-closing")
+            let shot = next()
+            tap(shot)
+            await wait(Self.settle)
+            close()
+            await wait(60)
+            let focus = session.focusedID
+            probe?.trigger()
+            session.stepFullScreen(1, animated: true)
+            if session.focusedID != focus || session.fullScreenPhase != .closing {
+                probe?.violation("A swipe as \(shot) closed moved the cursor to \(session.focusedID ?? "nothing"), phase \(session.fullScreenPhase)")
+            }
+            await settleClosed()
         }
         for _ in 0..<3 {
             label("interrupt/double-open")
@@ -309,6 +365,12 @@ final class TransitionScript {
     /// As the Close button, or a swipe down.
     private func close() {
         probe?.trigger()
+        session.closeFullScreen()
+    }
+
+    /// As Space.
+    private func toggle() {
+        probe?.trigger()
         session.toggleFullScreen()
     }
 
@@ -364,21 +426,21 @@ final class TransitionScript {
     // MARK: Checks
 
     private func expectOpen(_ id: MediaItem.ID) async {
-        let open = await until(seconds: 1) { self.session.fullScreenPresented && self.session.fullScreenID == id }
+        let open = await until(seconds: 1) { self.session.fullScreenPhase == .open && self.session.fullScreenID == id }
         guard !open else { return }
-        probe?.violation("Expected \(id) open in full screen; found \(session.fullScreenID ?? "nothing"), presented \(session.fullScreenPresented)")
+        probe?.violation("Expected \(id) open in full screen; found \(session.fullScreenID ?? "nothing"), \(session.fullScreenPhase)")
     }
 
     /// Waits for full screen to close, and puts it right if it didn't, so the next step starts afresh.
     private func settleClosed() async {
-        let closed = await until(seconds: 1.5) { self.session.fullScreenID == nil }
-        if closed, !session.fullScreenPresented {
+        let closed = await until(seconds: 1.5) { self.session.fullScreenPhase == .closed }
+        if closed, session.fullScreenID == nil, !session.fullScreenPresented {
             await wait(Self.settle)
             return
         }
-        probe?.violation("Full screen didn't close: shot \(session.fullScreenID ?? "none"), presented \(session.fullScreenPresented)")
-        if session.fullScreenPresented { session.toggleFullScreen() }
-        if await !until(seconds: 1.5, { self.session.fullScreenID == nil }) { session.endInteraction() }
+        probe?.violation("Full screen didn't close: shot \(session.fullScreenID ?? "none"), \(session.fullScreenPhase), presented \(session.fullScreenPresented)")
+        session.closeFullScreen()
+        if await !until(seconds: 1.5, { self.session.fullScreenPhase == .closed }) { session.endInteraction() }
         await wait(Self.settle)
     }
 

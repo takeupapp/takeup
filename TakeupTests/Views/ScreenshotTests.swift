@@ -103,7 +103,7 @@ final class ScreenshotTests {
     @Test func fullScreen() async throws {
         for index in [1, 2, 4] {
             session.highlightOnly(session.displayOrder[index].id)
-            session.toggleFullScreen()
+            session.openFullScreenAtOnce()
             try await save("mac-full-screen-\(index)")
             session.toggleFullScreen()
             try await Task.sleep(for: .milliseconds(500))

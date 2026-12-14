@@ -148,6 +148,7 @@ final class CardSession {
     @ObservationIgnored var sweepBase: Set<MediaItem.ID> = []
     /// Bumped to ask the grid to scroll the focused shot into view.
     var scrollRequest = 0
+    /// The shot full screen shows, from the moment it's opened until the photo is back in its tile.
     var fullScreenID: MediaItem.ID?
     /// On the iPad, while taps pick shots out instead of opening them (Select, as in Photos).
     var isPicking = false
@@ -161,20 +162,37 @@ final class CardSession {
     /// NAS check took that one out of the grid; it then fades out over it instead of shrinking
     /// into a tile that isn't there.
     var fullScreenClosesInPlace = false
-    /// From closing being asked for until the photo is back in its tile, when keys already act on the grid.
-    @ObservationIgnored var fullScreenIsClosing = false
-    /// The shot full screen is on, and keys act on.
-    var viewedID: MediaItem.ID? { fullScreenIsClosing ? nil : fullScreenID }
-    /// False while the full-screen image is growing out of, or shrinking back into, its tile.
-    var fullScreenPresented = false
+    /// The shot full screen is on, and keys act on: none while it closes, when keys already act on the grid.
+    var viewedID: MediaItem.ID? { fullScreenPhase == .opening || fullScreenPhase == .open ? fullScreenID : nil }
     /// Where full screen is between the grid and a shot at full size. `open` only once the photo
-    /// has landed, which is when a clip's player and controls can come in without slowing its way there.
+    /// has landed, which is when a clip's player and controls can come in without slowing its way
+    /// there; `closing` from the moment closing is asked for. Changed only by the methods in
+    /// CardSession+Navigation, which say what each gesture does in each phase.
     enum FullScreenPhase { case closed, opening, open, closing }
     var fullScreenPhase = FullScreenPhase.closed
+    /// Whether the photo is at full size or on its way there, as opposed to in its tile or on its
+    /// way back. Only ever changed inside the animation that takes it there.
+    var fullScreenPresented = false
+    /// The tile the photo grows out of or shrinks back into, in `LayoutTracker.space`: where the
+    /// tile was when it was tapped, and where it will be once the grid has scrolled to it on the
+    /// way back. Nil when there's no tile on screen, and the photo fades instead.
+    var fullScreenTile: CGRect?
+    /// Counts photos put up over the grid: a new one each time a shot opens from the grid, but
+    /// not when one turns back halfway, which carries on from where it is.
+    var fullScreenPresentation = 0
+    /// Steps asked for while the photo grows, taken once it has landed: forward less back.
+    @ObservationIgnored var fullScreenStepsWaiting = 0
+    /// Counts the animations full screen has started, so the completion of one overtaken by
+    /// another does nothing.
+    @ObservationIgnored var fullScreenGeneration = 0
+    /// Runs `change` in `animation`, then `completion` once the animation has all but settled.
+    /// Tests stand in for it, to finish an animation when they choose.
+    @ObservationIgnored var animateFullScreen: (Animation?, () -> Void, @escaping () -> Void) -> Void = { animation, change, completion in
+        withAnimation(animation, completionCriteria: .logicallyComplete, change, completion: completion)
+    }
+    static let opening = Animation.snappy(duration: 0.32)
     /// How the full-screen image shrinks back into its tile: without a bounce, which would carry
-    /// it past the tile it's settling into. The tile shows again once the spring has all but
-    /// settled, a little after its nominal duration.
-    static let closingTime = Duration.milliseconds(380)
+    /// it past the tile it's settling into.
     static let closing = Animation.smooth(duration: 0.3)
     /// Bumped whenever shots are rejected or selected, which moves the cursor VoiceOver follows.
     var sortingChanges = 0

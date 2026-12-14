@@ -14,9 +14,12 @@ struct FullScreenHost: View {
     var body: some View {
         if let item = session.item(session.fullScreenID) {
             FullScreenView(session: session, item: item, bucket: session.bucket(of: item), alreadyOnNAS: session.filesOnNAS(item), topInset: topInset)
+                // A shot opened while another was closing gets a view of its own, so the other
+                // can fade where it is.
+                .id(session.fullScreenPresentation)
                 // Landed on its tile, the photo fades off it, so the tile's buttons and badges
                 // come through gradually rather than all at once.
-                .transition(.opacity)
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
         }
     }
 }
@@ -39,6 +42,8 @@ struct FullScreenView: View {
     let item: MediaItem
     let bucket: Bucket
     let alreadyOnNAS: [CardFile]
+    /// Which time full screen was opened from the grid that this view is for.
+    let presentation: Int
     /// The status bar's height, when full screen extends under it.
     var topInset: CGFloat = 0
 
@@ -64,8 +69,12 @@ struct FullScreenView: View {
     #endif
 
     /// How tall the filmstrip and the buttons under it are, which grow with larger text and
-    /// stack on an iPhone, so the photo is fitted above them.
-    @State private var bottomHeight: CGFloat = 0
+    /// stack on an iPhone, so the photo is fitted above them. Kept from the last time, as they
+    /// come in only once the photo has grown, to the place fitted above them.
+    @State private var bottomHeight: CGFloat
+    /// Whether the controls are in yet: only once the photo has landed, as making them the first
+    /// time takes long enough to hold up its growing.
+    @State private var showsControls = false
     /// How far the photo has been pulled, following the finger.
     @State private var pull: CGSize = .zero
     /// The direction the swipe under way started in, which decides what it does.
@@ -96,6 +105,17 @@ struct FullScreenView: View {
     private var route: CardSession.Route? { isBurstView ? session.route(of: item) : session.tileRoute(of: item) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    init(session: CardSession, item: MediaItem, bucket: Bucket, alreadyOnNAS: [CardFile], topInset: CGFloat = 0) {
+        self.session = session
+        self.item = item
+        self.bucket = bucket
+        self.alreadyOnNAS = alreadyOnNAS
+        presentation = session.fullScreenPresentation
+        self.topInset = topInset
+        _bottomHeight = State(initialValue: session.layout.fullScreenControls)
+        _showsControls = State(initialValue: session.fullScreenPhase == .open)
+    }
+
     #if os(macOS)
     @State private var trackpad = TrackpadSwipeMonitor()
     private let isShort = false
@@ -115,9 +135,10 @@ struct FullScreenView: View {
             #else
             let container = geometry.frame(in: .named(LayoutTracker.space))
             #endif
+            let phase = session.fullScreenPhase
             let presented = session.fullScreenPresented
             // With Reduce Motion it only fades.
-            let source = session.fullScreenClosesInPlace || reduceMotion ? nil : sourceFrame(in: container)
+            let source = session.fullScreenClosesInPlace || reduceMotion ? nil : session.fullScreenTile?.offsetBy(dx: -container.minX, dy: -container.minY)
             // A stack sits a little lower, to show the frames under it.
             let target = fittedFrame(in: geometry.size, below: topInset + (stack == nil ? 0 : FullScreenStackEdges.height), aspect: shown.aspectRatio)
             let frame = presented ? target : (source ?? target)
@@ -147,39 +168,8 @@ struct FullScreenView: View {
                 // reads as one. The stack keeps the animation outside the shot's identity, which
                 // changes too when a burst opens on a frame other than its top one.
                 ZStack {
-                    FullScreenImage(session: session, item: shown, rounded: !presented)
+                    photo(presented: presented)
                         .frame(width: frame.width, height: frame.height)
-                        .scaleEffect(isBurstView ? zoom : 1)
-                        .offset(isBurstView ? pan : .zero)
-                        .frame(width: frame.width, height: frame.height)
-                        .clipped()
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(stack != nil ? TapGesture().onEnded { openBurst(byGesture: true) } : nil)
-                        .overlay {
-                            // Rejected shots keep their true colour so the decision can be judged
-                            // fairly; the outline marks them instead.
-                            if shownBucket == .rejected {
-                                RoundedRectangle(cornerRadius: presented ? 3 : 7)
-                                    .strokeBorder(Color.tomato, lineWidth: 3)
-                                    .padding(presented ? -3 : 0)
-                                    // Full screen's dark tomato, as on its Reject button.
-                                    .environment(\.colorScheme, .dark)
-                                    .opacity(presented ? 1 : 0)
-                                // Fades in on the way back so the tile it lands on looks the same.
-                                if !isBurstView {
-                                    RejectMark(showsGlyph: route == nil || session.isPicking)
-                                        .clipShape(RoundedRectangle(cornerRadius: Device.isPhone ? 0 : 7))
-                                        .opacity(presented ? 0 : 1)
-                                }
-                            }
-                        }
-                        .animation(.easeOut(duration: 0.2), value: shownBucket)
-                        .background(alignment: .top) {
-                            if stack != nil, presented {
-                                FullScreenStackEdges()
-                                    .transition(.opacity)
-                            }
-                        }
                         // With no tile to shrink into, it sinks back slightly as it fades.
                         .scaleEffect((presented || source != nil || reduceMotion ? 1 : 0.94) * (1 - 0.4 * (presented ? pullProgress : 0)))
                         .position(x: frame.midX, y: frame.midY)
@@ -187,8 +177,10 @@ struct FullScreenView: View {
                         // animation carries the photo there from under the finger.
                         .offset(presented ? pull : .zero)
                         .opacity(presented || source != nil ? 1 : 0)
-                        .id(item.id)
-                        .transition(.identity)
+                        .onAppear {
+                            // Next time round, once the photo is on screen over its tile.
+                            Task { session.fullScreenPlaced(presentation) }
+                        }
                 }
                 .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { [reduceMotion, isBurstView, anchor = UnitPoint(x: frame.midX / geometry.size.width, y: frame.midY / geometry.size.height)] content, progress in
                     let depth = reduceMotion ? 0 : 0.08 * (1 - progress)
@@ -220,47 +212,16 @@ struct FullScreenView: View {
                         .id(sent.id)
                 }
 
-                VStack(spacing: 6) {
-                    Filmstrip(session: session)
-                        // `FullScreenShot` steps through the shots instead.
-                        .accessibilityHidden(true)
-                        .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { content, progress in
-                            content.opacity(progress)
-                        } keyframes: { _ in
-                            MoveKeyframe(0)
-                            LinearKeyframe(1, duration: 0.3)
-                        }
-                    if isShort { Color.clear.frame(height: 6) } else { hud(showsKeys: true) }
+                if showsControls {
+                    controls(presented: presented)
+                        .transition(.opacity)
                 }
-                .padding(.top, 10)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomHeight = $0 }
-                .environment(\.colorScheme, .dark)
-                .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
-
-                if isShort {
-                    hud(showsKeys: false)
-                        .padding(.top, topInset + 12)
-                        .padding(.leading, 74)
-                        .padding(.trailing, 14 + 36 + 10)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .environment(\.colorScheme, .dark)
-                        .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
-                }
-
-                FullScreenTopBar(session: session, item: item, isBurstView: isBurstView, isShort: isShort, showsAutoAdvance: route != nil)
-                    .equatable()
-                    .padding(.top, topInset + 12)
-                    .padding(.horizontal, 14)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .environment(\.colorScheme, .dark)
-                    .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
-
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
-            .accessibilityAction(.escape) { session.toggleFullScreen() }
+            .accessibilityAction(.escape) { session.closeFullScreen() }
             #if os(iOS)
             .contentShape(Rectangle())
             .gesture(swipe)
@@ -276,6 +237,8 @@ struct FullScreenView: View {
             }
             .onDisappear { trackpad.stop() }
             #endif
+            // On its way back, touches go to the grid under it: a tap on another shot opens that one.
+            .allowsHitTesting(phase != .closing)
             .onChange(of: session.burstZoomToggles) { toggleZoom() }
             .onChange(of: isBurstView) {
                 zoom = 1
@@ -289,7 +252,97 @@ struct FullScreenView: View {
                 guard !presented else { return }
                 pull = .zero
                 pinch = 1
+                swipeAxis = nil
             }
+            .onChange(of: phase == .open) { _, isOpen in
+                guard isOpen, !showsControls else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { showsControls = true }
+            }
+        }
+    }
+
+    /// The photo itself, with the outline that marks a reject. Made afresh for each shot, so
+    /// stepping swaps it at once rather than morphing one into the next.
+    private func photo(presented: Bool) -> some View {
+        FullScreenImage(session: session, item: shown, rounded: !presented)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scaleEffect(isBurstView ? zoom : 1)
+            .offset(isBurstView ? pan : .zero)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(stack != nil ? TapGesture().onEnded { openBurst(byGesture: true) } : nil)
+            .overlay {
+                // Rejected shots keep their true colour so the decision can be judged
+                // fairly; the outline marks them instead.
+                if shownBucket == .rejected {
+                    RoundedRectangle(cornerRadius: presented ? 3 : 7)
+                        .strokeBorder(Color.tomato, lineWidth: 3)
+                        .padding(presented ? -3 : 0)
+                        // Full screen's dark tomato, as on its Reject button.
+                        .environment(\.colorScheme, .dark)
+                        .opacity(presented ? 1 : 0)
+                    // Fades in on the way back so the tile it lands on looks the same.
+                    if !isBurstView {
+                        RejectMark(showsGlyph: route == nil || session.isPicking)
+                            .clipShape(RoundedRectangle(cornerRadius: Device.isPhone ? 0 : 7))
+                            .opacity(presented ? 0 : 1)
+                    }
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: shownBucket)
+            .background(alignment: .top) {
+                if stack != nil, presented {
+                    FullScreenStackEdges()
+                        .transition(.opacity)
+                }
+            }
+            .id(item.id)
+            .transition(.identity)
+    }
+
+    /// The filmstrip, the buttons and the close button.
+    @ViewBuilder
+    private func controls(presented: Bool) -> some View {
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 6) {
+                Filmstrip(session: session)
+                    // `FullScreenShot` steps through the shots instead.
+                    .accessibilityHidden(true)
+                    .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { content, progress in
+                        content.opacity(progress)
+                    } keyframes: { _ in
+                        MoveKeyframe(0)
+                        LinearKeyframe(1, duration: 0.3)
+                    }
+                if isShort { Color.clear.frame(height: 6) } else { hud(showsKeys: true) }
+            }
+            .padding(.top, 10)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                session.layout.fullScreenControls = height
+                // The first time, the photo was fitted before they were measured, and makes room.
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { bottomHeight = height }
+            }
+            .environment(\.colorScheme, .dark)
+            .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
+
+            if isShort {
+                hud(showsKeys: false)
+                    .padding(.top, topInset + 12)
+                    .padding(.leading, 74)
+                    .padding(.trailing, 14 + 36 + 10)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .environment(\.colorScheme, .dark)
+                    .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
+            }
+
+            FullScreenTopBar(session: session, item: item, isBurstView: isBurstView, isShort: isShort, showsAutoAdvance: route != nil)
+                .equatable()
+                .padding(.top, topInset + 12)
+                .padding(.horizontal, 14)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .environment(\.colorScheme, .dark)
+                .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
         }
     }
 
@@ -304,15 +357,20 @@ struct FullScreenView: View {
     /// small enough, or springs back. Pinching out on a stack goes into its frames.
     private var pinchToClose: some Gesture {
         MagnifyGesture()
-            .onChanged { pinch = min($0.magnification, 1) }
+            .onChanged { value in
+                guard isOpen else { return }
+                pinch = min(value.magnification, 1)
+            }
             .onEnded { value in
-                if value.magnification > 1.25, stack != nil {
+                if !isOpen {
+                    pinch = 1
+                } else if value.magnification > 1.25, stack != nil {
                     openBurst(byGesture: true)
                     pinch = 1
                 } else if value.magnification < 0.8 {
                     // The shrink into the tile takes it from where the fingers left it.
                     if isBurstView { withAnimation(CardSession.closing) { pinch = 1 } }
-                    session.toggleFullScreen()
+                    session.closeFullScreen()
                 } else {
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { pinch = 1 }
                 }
@@ -324,8 +382,12 @@ struct FullScreenView: View {
     /// goes back out to the stack.
     private var zoomGesture: some Gesture {
         MagnifyGesture()
-            .onChanged { zoom = min(max(zoomBase * $0.magnification, 1), 4) }
+            .onChanged { value in
+                guard isOpen else { return }
+                zoom = min(max(zoomBase * value.magnification, 1), 4)
+            }
             .onEnded { value in
+                guard isOpen else { return }
                 if zoomBase == 1, value.magnification < 0.8 {
                     #if os(iOS)
                     burstGestures += 1
@@ -339,6 +401,7 @@ struct FullScreenView: View {
     }
 
     private func openBurst(byGesture: Bool) {
+        guard isOpen else { return }
         #if os(iOS)
         if byGesture { burstGestures += 1 }
         #endif
@@ -365,8 +428,13 @@ struct FullScreenView: View {
         panBase = pan
     }
 
+    /// Gestures act on the photo only once it has landed, so one that starts while it moves
+    /// leaves nothing behind.
+    private var isOpen: Bool { session.fullScreenPhase == .open }
+
     /// A swipe sideways steps to the next or previous shot, and pulling down closes, as in Photos.
     private func swipeMoved(_ translation: CGSize) {
+        guard isOpen else { return }
         let x = translation.width, y = translation.height
         if isBurstView, zoom > 1 {
             pan = CGSize(width: panBase.width + x, height: panBase.height + y)
@@ -382,24 +450,31 @@ struct FullScreenView: View {
     }
 
     private func swipeEnded(_ translation: CGSize, predicted: CGSize) {
+        let axis = swipeAxis
+        swipeAxis = nil
+        guard isOpen else {
+            pull = .zero
+            // A swipe sideways while the photo grows still steps, once it has landed.
+            if session.fullScreenPhase == .opening, abs(translation.width) > max(50, abs(translation.height)) {
+                session.stepFullScreen(translation.width < 0 ? 1 : -1, animated: true)
+            }
+            return
+        }
         if isBurstView, zoom > 1 {
             panBase = pan
             return
         }
-        let axis = swipeAxis
-        swipeAxis = nil
         let x = translation.width
         if axis == .vertical {
             if translation.height > 120 || predicted.height > 400 {
-                // Left where the finger let go until the shrink into the tile starts, which can
-                // wait for the grid to scroll; letting go back sooner sent it to the middle first.
+                // Left where the finger let go, for the shrink into the tile to start from there.
                 if isBurstView { withAnimation(CardSession.closing) { pull = .zero } }
-                session.toggleFullScreen()
+                session.closeFullScreen()
             } else {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { pull = .zero }
             }
         } else if abs(x) > 50 {
-            session.moveFocus(x < 0 ? .right : .left)
+            session.stepFullScreen(x < 0 ? 1 : -1, animated: true)
         }
     }
 
@@ -424,14 +499,6 @@ struct FullScreenView: View {
             guard sent?.id == shot.id else { return }
             withAnimation(.easeOut(duration: 0.25)) { sent = nil }
         }
-    }
-
-    /// The tile's frame relative to this view, when the tile is on screen to grow out of.
-    private func sourceFrame(in container: CGRect) -> CGRect? {
-        guard let tile = session.layout.tiles[item.id],
-              session.layout.viewport.intersects(tile)
-        else { return nil }
-        return tile.offsetBy(dx: -container.minX, dy: -container.minY)
     }
 
     /// Fitted under the status bar, which full screen leaves showing.
