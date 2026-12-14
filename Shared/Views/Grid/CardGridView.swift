@@ -23,6 +23,7 @@ struct CardGridView: View {
     @State private var position = ScrollPosition()
     /// Whether the line above the grid is scrolled out of sight.
     @State private var isCaptionHidden = false
+    @State private var shownHighlight = ShownHighlight()
 
     /// The iPhone leaves out what the title above already says, keeping the line only for a past
     /// import's note or a tab to refresh.
@@ -153,9 +154,11 @@ struct CardGridView: View {
             .onChange(of: width) { _, width in session.gridWidth = width }
             // VoiceOver goes along with the cursor: to the next shot once one is culled, with the
             // arrow keys, and to the shot last viewed when full screen closes.
-            .onChange(of: session.focusedID) { speakFocusedShot() }
             .onChange(of: session.sortingChanges) { speakFocusedShot() }
-            .background { FullScreenChange(session: session) { if $0 == nil { speakFocusedShot() } } }
+            .background {
+                FocusChange(session: session) { speakFocusedShot() }
+                FullScreenChange(session: session) { if $0 == nil { speakFocusedShot() } }
+            }
         }
         .overlay {
             if let loading = session.loading {
@@ -179,8 +182,7 @@ struct CardGridView: View {
                 let offersPhotos = session.offersPhotos
                 let isPicking = session.isPicking
                 RowsView(rows: session.rows, spacing: CardSession.spacing) { item in
-                    let highlighted = session.highlighted
-                    let isHighlighted = highlighted.contains(item.id)
+                    let isHighlighted = shownHighlight.value(in: session).contains(item.id)
                     let bucket = session.bucket(of: item)
                     let stack = session.stack(of: item.id)
                     TileView(item: stack?.cover ?? item, bucket: stack.map { $0.kept == 0 ? .rejected : .selected } ?? bucket, isFocused: isHighlighted,
@@ -412,6 +414,20 @@ struct RowsView<Tile: View>: View {
                 .id(key)
             }
         }
+    }
+}
+
+/// The shots the grid shows highlighted. While full screen is open over it, the grid keeps the
+/// highlight it had rather than following each step, which rebuilt every row in view on every step;
+/// it catches up as full screen closes.
+@MainActor
+private final class ShownHighlight {
+    private var shown: Set<MediaItem.ID> = []
+
+    func value(in session: CardSession) -> Set<MediaItem.ID> {
+        guard session.fullScreenPhase != .open else { return shown }
+        shown = session.highlighted
+        return shown
     }
 }
 
