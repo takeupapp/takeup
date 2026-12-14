@@ -117,29 +117,32 @@ final class TransitionScript {
         }
     }
 
-    /// A shot of each shape and kind opened and closed, for the frames as the photo lands to be
-    /// compared with its tile's: a landscape and a portrait photo, a clip, and the two photos
-    /// again once rejected, which are then kept again.
+    /// A shot of each shape and kind the card has opened and closed, for the frames as the photo
+    /// lands to be compared with its tile's: a landscape and a portrait photo, a clip and a stack,
+    /// and all but the clip again once rejected, which are then kept again.
     private func landing() async {
         let shots = session.displayOrder
-        guard let landscape = shots.first(where: { $0.kind == .photo && $0.aspectRatio > 1 && isClear($0.id) })?.id,
-              let portrait = shots.first(where: { $0.kind == .photo && $0.aspectRatio < 1 })?.id,
-              let clip = shots.first(where: { $0.kind == .video })?.id
-        else { probe?.violation("The card needs a landscape photo, a portrait one and a clip"); return }
-        await openAndClose(landscape, label: "landing/warmup")
-        for _ in 0..<2 {
-            for (shot, name) in [(landscape, "landscape"), (portrait, "portrait"), (clip, "clip")] {
-                await openAndClose(shot, label: "landing/\(name)")
-            }
+        let kinds: [(String, (MediaItem) -> Bool)] = [
+            ("landscape", { $0.kind == .photo && $0.aspectRatio > 1 && self.session.stack(of: $0.id) == nil }),
+            ("portrait", { $0.kind == .photo && $0.aspectRatio < 1 && self.session.stack(of: $0.id) == nil }),
+            ("clip", { $0.kind == .video }),
+            ("stack", { self.session.stack(of: $0.id) != nil }),
+        ]
+        let cases = kinds.compactMap { name, matches in
+            (shots.first { matches($0) && isClear($0.id) } ?? shots.first(where: matches)).map { ($0.id, name) }
         }
-        session.toggleRejected([landscape, portrait])
+        guard let first = cases.first else { probe?.violation("The card has no shots"); return }
+        await openAndClose(first.0, label: "landing/warmup")
+        for _ in 0..<2 {
+            for (shot, name) in cases { await openAndClose(shot, label: "landing/\(name)") }
+        }
+        let rejected = cases.filter { $0.1 != "clip" }
+        session.toggleRejected(rejected.map(\.0))
         await wait(Self.settle)
         for _ in 0..<2 {
-            for (shot, name) in [(landscape, "rejected-landscape"), (portrait, "rejected-portrait")] {
-                await openAndClose(shot, label: "landing/\(name)")
-            }
+            for (shot, name) in rejected { await openAndClose(shot, label: "landing/rejected-\(name)") }
         }
-        session.toggleRejected([landscape, portrait])
+        session.toggleRejected(rejected.map(\.0))
     }
 
     /// Each gesture arriving in each phase of full screen, as `CardSession.toggleFullScreen` and

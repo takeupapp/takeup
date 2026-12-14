@@ -18,6 +18,7 @@ final class TransitionBench: XCTestCase {
 
     @MainActor func testOpenClose() throws { try runScript("open-close") }
     @MainActor func testLanding() throws { try runScript("landing") }
+    @MainActor func testLandingStacks() throws { try runScript("landing", named: "landing-stacks", card: "bursts") }
     @MainActor func testInterrupt() throws { try runScript("interrupt") }
     @MainActor func testClip() throws { try runScript("clip") }
     @MainActor func testStep() throws { try runScript("step") }
@@ -90,8 +91,8 @@ final class TransitionBench: XCTestCase {
     // MARK: Helpers
 
     @MainActor
-    private func runScript(_ script: String, card: String = "mixed", timeout: TimeInterval = 300) throws {
-        let app = try launch(script, card: card, script: script)
+    private func runScript(_ script: String, named name: String? = nil, card: String = "mixed", timeout: TimeInterval = 300) throws {
+        let app = try launch(name ?? script, card: card, script: script)
         try waitFor("script-done", in: app, timeout: timeout)
         // Whatever the script did, the grid takes a tap: nothing invisible is left over it.
         // One in the middle of the screen, clear of the bars over the grid.
