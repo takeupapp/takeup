@@ -195,8 +195,8 @@ final class CardSession {
         }
     }
     /// Whether the photo has come to rest in full screen, a little after it turned `open` as its
-    /// spring all but settled. The controls and a clip's player wait for it: building them took the
-    /// main thread for 20 to 70 ms, which dropped the spring's last frames.
+    /// spring all but settled. A clip's player waits for it: the controls fade in from `open`, and
+    /// making the player takes the main thread for long enough to drop frames of that.
     var fullScreenSettled = false
     /// Whether the photo is at full size or on its way there, as opposed to in its tile or on its
     /// way back. Only ever changed inside the animation that takes it there.
