@@ -307,7 +307,7 @@ struct FullScreenView: View {
     private func controls(presented: Bool) -> some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 6) {
-                Filmstrip(session: session)
+                Filmstrip(session: session, current: item.id)
                     // `FullScreenShot` steps through the shots instead.
                     .accessibilityHidden(true)
                     .keyframeAnimator(initialValue: 1.0, trigger: session.openBurst) { content, progress in

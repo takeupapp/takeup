@@ -9,6 +9,9 @@ import SwiftUI
 /// brightness and its neighbours slightly dimmed. Only the thumbnails near the window are built.
 struct Filmstrip: View {
     let session: CardSession
+    /// The shot full screen shows: the view's own, which it keeps as it fades away once closed,
+    /// rather than the session's, which is gone by then and would send the strip back to its start.
+    let current: MediaItem.ID
 
     #if os(iOS)
     static let height: CGFloat = 72
@@ -28,7 +31,7 @@ struct Filmstrip: View {
             let strip = places.strip(of: session.fullScreenShots)
             let layout = strip.layout
             let width = geometry.size.width
-            let current = session.fullScreenIndex(of: session.fullScreenID) ?? 0
+            let current = session.fullScreenIndex(of: self.current) ?? 0
             let target = StripTarget(index: current, centre: layout.centre(of: current), width: width)
             let inBurstView = session.openBurst != nil
             // Settings, read once for every thumbnail rather than twice for each on every step.
