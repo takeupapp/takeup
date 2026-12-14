@@ -31,6 +31,9 @@ struct Filmstrip: View {
             let current = session.fullScreenIndex(of: session.fullScreenID) ?? 0
             let target = StripTarget(index: current, centre: layout.centre(of: current), width: width)
             let inBurstView = session.openBurst != nil
+            // Settings, read once for every thumbnail rather than twice for each on every step.
+            let offersPhotos = session.offersPhotos
+            let forPhotos = session.forPhotos
             // A scroll view, for the system's own momentum, around content whose every place is
             // worked out here: a lazy stack only estimates the shots it hasn't built, so the scroll
             // view's idea of where a shot is could differ from where it's told to go. Half a window
@@ -40,11 +43,11 @@ struct Filmstrip: View {
                 ZStack(alignment: .leading) {
                     ForEach(Self.shown(nearby, around: target.centre, in: layout, width: width).map { (index: $0, shot: strip.shots[$0]) }, id: \.shot.id) { index, shot in
                         let stack = inBurstView ? nil : session.stack(of: shot.id)
-                        let route = inBurstView ? session.route(of: shot) : session.tileRoute(of: shot)
+                        let route = inBurstView ? session.route(of: shot, forPhotos: forPhotos) : session.tileRoute(of: shot, forPhotos: forPhotos)
                         FilmstripThumb(item: stack?.cover ?? shot,
                                        rejected: stack.map { $0.kept == 0 } ?? (session.bucket(of: shot) == .rejected),
                                        frames: stack?.frames.count,
-                                       isForPhotos: session.offersPhotos && route == .destinationAndPhotos,
+                                       isForPhotos: offersPhotos && route == .destinationAndPhotos,
                                        isCurrent: index == current)
                             .equatable()
                             .frame(width: layout.widths[index], height: Self.height)

@@ -120,11 +120,14 @@ extension CardSession {
 
     /// Where a tile's shots go: a stack's frames all rejected, or kept, to Photos as well if every
     /// keeper goes there.
-    func tileRoute(of item: MediaItem) -> Route? {
-        guard let stack = stack(of: item.id) else { return route(of: item) }
+    func tileRoute(of item: MediaItem) -> Route? { tileRoute(of: item, forPhotos: isForPhotos) }
+
+    /// `tileRoute(of:)` for many tiles, given `forPhotos` to read Settings once for them all.
+    func tileRoute(of item: MediaItem, forPhotos: (MediaItem) -> Bool) -> Route? {
+        guard let stack = stack(of: item.id) else { return route(of: item, forPhotos: forPhotos) }
         let kept = stack.frames.filter { bucket(of: $0) == .selected }
-        if kept.isEmpty { return stack.frames.contains { route(of: $0) != nil } ? .nowhere : nil }
-        return kept.allSatisfy(isForPhotos) ? .destinationAndPhotos : .destination
+        if kept.isEmpty { return stack.frames.contains { route(of: $0, forPhotos: forPhotos) != nil } ? .nowhere : nil }
+        return kept.allSatisfy(forPhotos) ? .destinationAndPhotos : .destination
     }
 
     /// The frames that acting on `ids` changes, as a stack stands for its burst outside the burst

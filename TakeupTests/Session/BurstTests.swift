@@ -616,4 +616,22 @@ struct BurstPhotosTests {
         #expect(session.tileRoute(of: tile) == .destination)
         #expect(Set(session.allShots(in: .rejected).map(\.id)) == [ids[0], ids[3]])
     }
+
+    /// The filmstrip and grid read Settings once for all their tiles, and must agree with each tile asked alone.
+    @Test func routesWithSettingsReadOnceAreTheSame() async throws {
+        defer { Sandbox.defaults.removeObject(forKey: PhotosOption.key) }
+        let (session, ids) = try await makeBurstCard()
+        session.stacksBursts = true
+        session.keepOnly([ids[1], ids[2]])
+        session.send([ids[1]], to: .destinationAndPhotos)
+        for shots in [ids, [ids[2]]] {
+            session.send(shots, to: .destinationAndPhotos)
+            let forPhotos = session.forPhotos
+            for item in session.allShots(in: .selected) + session.allShots(in: .rejected) {
+                #expect(session.tileRoute(of: item, forPhotos: forPhotos) == session.tileRoute(of: item))
+                #expect(session.route(of: item, forPhotos: forPhotos) == session.route(of: item))
+            }
+            session.send([ids[0]], to: .nowhere)
+        }
+    }
 }

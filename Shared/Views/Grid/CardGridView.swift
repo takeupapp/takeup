@@ -18,8 +18,9 @@ struct CardGridView: View {
     /// How far the line above the grid sits from the sides, where the grid itself runs to them.
     private static let captionInset: CGFloat = Device.isPhone ? 16 : 0
 
-    /// Read by the tiles through the session; here so turning it on or off in Settings redraws them.
+    /// Read for the tiles through the session; here so changing them in Settings redraws them.
     @AppStorage(PhotosOption.key) private var addsToPhotos = false
+    @AppStorage(PhotosOption.everyKey) private var addsEvery = false
     @State private var position = ScrollPosition()
     /// Whether the line above the grid is scrolled out of sight.
     @State private var isCaptionHidden = false
@@ -182,6 +183,7 @@ struct CardGridView: View {
                     .padding(.horizontal, Self.captionInset)
             } else {
                 let offersPhotos = session.offersPhotos
+                let forPhotos = session.forPhotos
                 let isPicking = session.isPicking
                 RowsView(rows: session.rows, spacing: CardSession.spacing) { item in
                     let isHighlighted = shownHighlight.value(in: session).contains(item.id)
@@ -189,7 +191,7 @@ struct CardGridView: View {
                     let stack = session.stack(of: item.id)
                     TileView(item: stack?.cover ?? item, bucket: stack.map { $0.kept == 0 ? .rejected : .selected } ?? bucket, isFocused: isHighlighted,
                              alreadyOnNAS: bucket == .onNAS || stack != nil ? [] : session.filesOnNAS(item), note: session.past?.notes[item.id], isPast: session.past != nil,
-                             route: session.tileRoute(of: item), offersPhotos: offersPhotos, act: { session.act($0, on: item.id) },
+                             route: session.tileRoute(of: item, forPhotos: forPhotos), offersPhotos: offersPhotos, act: { session.act($0, on: item.id) },
                              burst: stack == nil ? session.burstBand(of: item.id) : nil, isPicking: isPicking,
                              stack: stack)
                         .equatable()

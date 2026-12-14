@@ -30,12 +30,15 @@ extension CardSession {
     }
 
     /// Nil for a shot whose route can't change: one already at the destination, or in a past import.
-    func route(of item: MediaItem) -> Route? {
+    func route(of item: MediaItem) -> Route? { route(of: item, forPhotos: isForPhotos) }
+
+    /// `route(of:)` for many shots, given `forPhotos` to read Settings once for them all.
+    func route(of item: MediaItem, forPhotos: (MediaItem) -> Bool) -> Route? {
         guard past == nil else { return nil }
         switch bucket(of: item) {
         case .onNAS: return nil
         case .rejected: return .nowhere
-        case .selected: return isForPhotos(item) ? .destinationAndPhotos : .destination
+        case .selected: return forPhotos(item) ? .destinationAndPhotos : .destination
         }
     }
 
