@@ -185,10 +185,10 @@ struct StatusBar: View {
         switch copyAhead.state {
         case .copying:
             Label("Copying to this \(Device.name) \(Int(copyAhead.progress * 100))%", systemImage: "arrow.down.circle")
-                .help("Copied while you sort, so Import doesn't have to wait for the card")
+                .help("Copied while you sort, so Import doesn't have to wait for the card. Leave the card in until it's imported.")
         case .done where copyAhead.totalBytes > 0:
             Label("Copied to this \(Device.name)", systemImage: "checkmark.circle")
-                .help("Import won't need to read the card")
+                .help("Import won't have to wait for the card. Leave the card in until it's imported.")
         case .outOfRoom:
             Label("Low on space, copying stopped", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.marigold)
