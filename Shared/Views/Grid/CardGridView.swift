@@ -197,6 +197,12 @@ private struct ScrollRequest: View {
     }
 }
 
+/// Where the grid is, and which time on screen that was measured in.
+nonisolated private struct Placed: Equatable {
+    let frame: CGRect
+    let appearance: Int
+}
+
 /// The grid's tiles.
 private struct GridRows: View {
     let session: CardSession
@@ -204,6 +210,7 @@ private struct GridRows: View {
     /// Read for the tiles through the session; here so changing it in Settings redraws them.
     @AppStorage(PhotosOption.key) private var addsToPhotos = false
 
+    @State private var appearances = 0
     @AccessibilityFocusState private var spokenShot: MediaItem.ID?
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
 
@@ -238,8 +245,11 @@ private struct GridRows: View {
                         .modifier(ShotActions(item: item, bucket: bucket, session: session, isHighlighted: isHighlighted))
                         .modifier(SpokenShotFocus(spokenShot: $spokenShot, id: item.id, isVoiceOverOn: isVoiceOverOn))
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.grid = $0 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.content)) } action: { session.layout.gridInContent = $0 }
+                // With how often the grid has come on screen, so they're told again when it comes
+                // back where it was, as from another of the iPhone's tabs, having been cleared.
+                .onGeometryChange(for: Placed.self) { Placed(frame: $0.frame(in: .named(LayoutTracker.space)), appearance: appearances) } action: { session.layout.grid = $0.frame }
+                .onGeometryChange(for: Placed.self) { Placed(frame: $0.frame(in: .named(LayoutTracker.content)), appearance: appearances) } action: { session.layout.gridInContent = $0.frame }
+                .onAppear { appearances += 1 }
                 .onDisappear {
                     session.layout.grid = nil
                     session.layout.gridInContent = nil
