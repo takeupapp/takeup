@@ -19,13 +19,13 @@ extension CardSession.Direction {
 extension CardSession {
     /// The keys a window handles: the arrows (see `moveFocus`) and those `perform` takes. With ⇧
     /// a letter can arrive as a capital.
-    static let navigationKeys: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow, .space, .return, "x", "X", "b", "B", "p", "k", "a", "z", .escape]
+    static let navigationKeys: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow, .space, .return, "x", "X", "c", "v", "b", "B", "k", "a", "z", .escape]
 
-    /// Space, Return, X, ⇧X, B, ⇧B, P, K, Z, ⌘A and Escape, as both apps take them, with the same
+    /// Space, Return, X, ⇧X, C, V, B, ⇧B, K, Z, ⌘A and Escape, as both apps take them, with the same
     /// meaning in the grid, full screen and a burst. Whether the key did anything.
     func perform(_ key: KeyEquivalent, command: Bool, shift: Bool = false) -> Bool {
         let done = performKey(key, command: command, shift: shift)
-        if done, !command, ["x", "X", "p", "b", "B", .return].contains(key) { ShortcutLegend.used() }
+        if done, !command, ["x", "X", "c", "v", "b", "B", .return].contains(key) { ShortcutLegend.used() }
         return done
     }
 
@@ -40,13 +40,18 @@ extension CardSession {
             else { return false }
             openBurstView(tile)
         case "x":
-            if shift { rejectAndMoveOn() } else { toggleRejected() }
+            guard !command else { return false }
+            if shift { rejectAndMoveOn() } else { return decide(.nowhere) }
+        // Beside X, in the order of full screen's buttons.
+        case "c":
+            guard !command else { return false }
+            return decide(.destination)
+        case "v":
+            guard !command else { return false }
+            return decide(.destinationAndPhotos)
         case "b":
             guard !command else { return false }
             return shift ? highlightBurst() : keepOnlyThis()
-        case "p":
-            guard !command, offersPhotos else { return false }
-            togglePhotos()
         case "k":
             // Space would be the natural key, but it opens and closes full screen, as in Finder.
             return togglePlayback()

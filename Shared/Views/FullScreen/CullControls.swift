@@ -32,12 +32,12 @@ struct CullControls: View {
     var body: some View {
         HStack(spacing: 8) {
             CullButton(rejects ? "Reject" : "Keep", isOn: !rejects, tint: .tomato, isCompact: isCompact,
-                       help: rejects ? "Reject: don't import it (X)" : "Keep it again (X)", action: reject) {
+                       help: rejects ? "Reject: don't import it (X)" : "Keep it again", action: reject) {
                 Image(systemName: rejects ? "xmark" : "arrow.uturn.backward")
             }
             if let isForPhotos {
                 CullButton("Photos", isOn: isForPhotos, tint: .white, isCompact: isCompact,
-                           help: isForPhotos ? "Don't add to Photos (P)" : "Add to Photos as well (P)", action: photos) {
+                           help: isForPhotos ? "Don't add to Photos (C)" : "Add to Photos as well (V)", action: photos) {
                     PhotosGlyph(isOn: isForPhotos)
                 }
             }
@@ -70,35 +70,45 @@ struct BurstButton: View {
     }
 }
 
-/// Full screen's verdicts, always all there with the shot's own filled, so each stays where the
-/// thumb learnt it: Reject, Keep, and Photos as well where it's offered.
+/// Full screen's verdicts as one choice: Reject, Keep, and Keep + Photos where Photos is offered,
+/// with the shot's own filled. Each sends the shot there whatever it was, so taking a shot off
+/// Photos is choosing Keep. Always all there, so each stays where the thumb learnt it.
+///
+/// Not a segmented `Picker`, which says nothing when the shot's own verdict is chosen again, as
+/// culling does to move on, and can't fill Reject in its own colour.
 struct DecisionButtons: View {
     let route: CardSession.Route
     let offersPhotos: Bool
     /// Shares out the width between them, along the bottom of an iPhone.
     var fills = false
-    let reject: () -> Void
-    let keep: () -> Void
-    let photos: () -> Void
+    let decide: (CardSession.Route) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            CullButton("Reject", isOn: route == .nowhere, tint: .tomato, fills: fills, help: "Reject: don't import it (X)", action: reject) {
+        HStack(spacing: 2) {
+            segment(.nowhere, "Reject", tint: .tomato, help: "Reject: don't import it (X)") {
                 Image(systemName: "xmark")
             }
-            CullButton("Keep", isOn: route != .nowhere, tint: .white, fills: fills, help: "Keep it (X keeps a reject again)", action: keep) {
+            segment(.destination, "Keep", tint: .white, help: offersPhotos ? "Keep it, without adding it to Photos (C)" : "Keep it (C)") {
                 Image(systemName: "checkmark")
             }
             if offersPhotos {
-                let isOn = route == .destinationAndPhotos
-                CullButton("Photos", isOn: isOn, tint: .white, fills: fills,
-                           help: isOn ? "Don't add to Photos (P)" : "Keep it and add it to Photos as well (P)", action: photos) {
-                    PhotosGlyph(isOn: isOn)
+                // Short where the three share an iPhone's width.
+                segment(.destinationAndPhotos, fills ? "+ Photos" : "Keep + Photos", tint: .white, help: "Keep it and add it to Photos as well (V)") {
+                    PhotosGlyph(isOn: route == .destinationAndPhotos)
                 }
+                .accessibilityLabel("Keep and add to Photos")
             }
         }
+        .padding(3)
+        .background(.white.opacity(0.14), in: Capsule())
         .font(.callout.weight(.semibold))
         .lineLimit(1)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Verdict")
+    }
+
+    private func segment<Icon: View>(_ choice: CardSession.Route, _ title: String, tint: Color, help: String, @ViewBuilder icon: () -> Icon) -> some View {
+        CullButton(title, isOn: route == choice, tint: tint, fills: fills, isSegment: true, help: help, action: { decide(choice) }, icon: icon)
     }
 }
 
@@ -148,17 +158,19 @@ private struct CullButton<Icon: View>: View {
     let tint: Color
     let isCompact: Bool
     let fills: Bool
+    let isSegment: Bool
     let help: String
     let action: () -> Void
     @ViewBuilder let icon: Icon
 
-    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, fills: Bool = false, help: String,
+    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, fills: Bool = false, isSegment: Bool = false, help: String,
          action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) {
         self.title = title
         self.isOn = isOn
         self.tint = tint
         self.isCompact = isCompact
         self.fills = fills
+        self.isSegment = isSegment
         self.help = help
         self.action = action
         self.icon = icon()
@@ -166,7 +178,7 @@ private struct CullButton<Icon: View>: View {
 
     var body: some View {
         Button(action: action) {
-            CullCapsule(title, isOn: isOn, tint: tint, isCompact: isCompact, fills: fills) { icon }
+            CullCapsule(title, isOn: isOn, tint: tint, isCompact: isCompact, fills: fills, isSegment: isSegment) { icon }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -183,14 +195,17 @@ private struct CullCapsule<Icon: View>: View {
     let tint: Color
     let isCompact: Bool
     let fills: Bool
+    /// One choice in `DecisionButtons`'s track, which is the height of a button on its own.
+    let isSegment: Bool
     @ViewBuilder let icon: Icon
 
-    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, fills: Bool = false, @ViewBuilder icon: () -> Icon) {
+    init(_ title: String, isOn: Bool, tint: Color, isCompact: Bool = false, fills: Bool = false, isSegment: Bool = false, @ViewBuilder icon: () -> Icon) {
         self.title = title
         self.isOn = isOn
         self.tint = tint
         self.isCompact = isCompact
         self.fills = fills
+        self.isSegment = isSegment
         self.icon = icon()
     }
 
@@ -216,12 +231,12 @@ private struct CullCapsule<Icon: View>: View {
                     icon
                     Text(title)
                 }
-                .padding(.horizontal, 14)
-                .frame(maxWidth: fills ? .infinity : nil, minHeight: fills ? 50 : height)
+                .padding(.horizontal, isSegment ? 12 : 14)
+                .frame(maxWidth: fills ? .infinity : nil, minHeight: (fills ? 50 : height) - (isSegment ? 6 : 0))
             }
         }
         .foregroundStyle(isOn ? (tint == .white ? Color.rejectShade : .white) : .white.opacity(0.9))
-        .background(isOn ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
+        .background(isOn ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(isSegment ? 0 : 0.14)), in: Capsule())
     }
 }
 

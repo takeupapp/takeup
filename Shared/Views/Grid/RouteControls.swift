@@ -48,7 +48,7 @@ struct TilePhotosButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(isOn ? "Don't add to Photos (P)" : "Add to Photos as well (P)")
+        .help(isOn ? "Don't add to Photos (C)" : "Add to Photos as well (V)")
         .animation(.easeOut(duration: 0.15), value: isOn)
     }
 }
@@ -77,7 +77,7 @@ struct TileRejectButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(isRejected ? "Keep it again (X)" : "Reject: don't import it (X)")
+        .help(isRejected ? "Keep it again" : "Reject: don't import it (X)")
         .animation(.easeOut(duration: 0.15), value: isRejected)
     }
 }

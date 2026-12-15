@@ -27,7 +27,7 @@ struct KeyboardFallbackTests {
         for key: KeyEquivalent in [.leftArrow, .rightArrow, .upArrow, .downArrow, "x", "b"] {
             #expect(has(key, .shift))
         }
-        #expect(!has("p", .shift))
+        #expect(!has("c", .shift))
     }
 
     /// ⌘A selects all; ⌘Z and the rest stay the system's.

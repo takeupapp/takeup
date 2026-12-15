@@ -168,7 +168,7 @@ extension CardSession {
     // MARK: Burst view
 
     /// Goes into a stack from full screen, or from the grid by way of full screen, to step
-    /// through its frames, which X, P and swipes then act on one at a time. A burst that was
+    /// through its frames, which the keys and swipes then act on one at a time. A burst that was
     /// settled before opens on its first keeper.
     func openBurstView(_ tile: MediaItem.ID) {
         guard past == nil, openBurst == nil, let stack = stack(of: tile) else { return }

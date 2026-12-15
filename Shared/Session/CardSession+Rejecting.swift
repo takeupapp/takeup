@@ -7,10 +7,10 @@ import Foundation
 extension CardSession {
     // MARK: Rejecting
 
-    /// X: in full screen it flips the shot on screen; in the grid it flips everything picked out,
-    /// or the cursor's shot when nothing is: ⌘-clicking a shot out of the group leaves the cursor
-    /// on it. In a past import, rejects can only be selected again by uploading them from the
-    /// Rejected bin, so X offers that.
+    /// Flips what the keys act on, as VoiceOver's action does: in full screen the shot on screen;
+    /// in the grid everything picked out, or the cursor's shot when nothing is: ⌘-clicking a shot
+    /// out of the group leaves the cursor on it. In a past import, rejects can only be selected
+    /// again by uploading them from the Rejected bin, so it offers that.
     func toggleRejected() {
         let targets = targets
         if let past {
@@ -20,11 +20,11 @@ extension CardSession {
         }
         let rejecting = wouldReject(targets)
         toggleRejected(targets.map(\.id), movingOn: true)
-        // As full screen's Reject; keeping a reject again stays to see it land.
-        if rejecting { advanceAfterDeciding() }
+        // Keeping a reject again stays to see it land.
+        if rejecting { advanceAfterDeciding(showing: .nowhere) }
     }
 
-    /// Rejects the shots, or keeps them again as they were, as X does: a stacked burst all its
+    /// Rejects the shots, or keeps them again as they were: a stacked burst all its
     /// frames, and keeping it again, those it had kept.
     func toggleRejected(_ ids: [MediaItem.ID], movingOn: Bool = false) {
         let rejecting = wouldReject(ids.compactMap(item))
@@ -43,6 +43,7 @@ extension CardSession {
     /// auto-advance is on. As Lightroom's ⇧X does.
     func rejectAndMoveOn() {
         guard past == nil else { return }
+        finishAdvancing()
         let targets = targets.filter { bucket(of: $0) != .onNAS }
         let frames = frames(of: targets.map(\.id), keeping: false)
         let changes = frames.contains { item($0).map { bucket(of: $0) == .selected } ?? false }
@@ -51,7 +52,8 @@ extension CardSession {
             mark(frames, rejected: true, from: targets.map(\.id))
         }
         if viewedID != nil {
-            stepFullScreen(onwardStep(from: fullScreenID, in: fullScreenOrder), animated: true)
+            fullScreenDecisions += 1
+            advanceAfterDeciding(showing: .nowhere, always: true)
         } else if !changes, targets.count == 1, let next = shot(from: targets[0].id, step: onwardStep(from: targets[0].id, in: displayOrder.map(\.id))) {
             moveCursor(to: next)
         }
@@ -64,7 +66,7 @@ extension CardSession {
     }
 
     /// Rejects shots, or selects them again, where they are: nothing in the grid moves. One shot
-    /// flipped in the grid moves the cursor on to the next, so a card can be culled with X alone;
+    /// flipped in the grid moves the cursor on to the next, so a card can be culled with one key;
     /// several stay picked out, so the user can see what changed. Undo is how they get a mistake
     /// back.
     /// `tiles` are what the user acted on, when a stack's frames stand in for it.
@@ -98,7 +100,7 @@ extension CardSession {
 
     /// The next shot shown going `step`, which is the way the user last moved, so culling backwards
     /// carries on backwards.
-    private func shot(from id: MediaItem.ID, step: Int) -> MediaItem.ID? {
+    func shot(from id: MediaItem.ID, step: Int) -> MediaItem.ID? {
         let shown = displayOrder
         guard let index = shown.firstIndex(where: { $0.id == id }), shown.indices.contains(index + step) else { return nil }
         return shown[index + step].id

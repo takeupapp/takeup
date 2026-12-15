@@ -436,7 +436,7 @@ struct BurstStackTests {
         #expect(session.perform("X", command: false, shift: true))
         #expect(rejected(session) == [ids[0]])
         #expect(session.fullScreenID == ids[1])
-        session.keepInFullScreen()
+        session.decide(.destination)
         #expect(session.fullScreenID == ids[2])
         session.setAutoAdvances(false, saving: false)
         #expect(session.perform("x", command: false))
@@ -542,7 +542,7 @@ struct BurstStackTests {
         session.openFullScreenAtOnce()
         session.openBurstView(ids[0])
         #expect(session.fullScreenShots.map(\.id) == [ids[0], ids[2], ids[3]])
-        #expect(session.perform("x", command: false))
+        #expect(session.perform("c", command: false))
         #expect(rejected(session) == [ids[2], ids[3]])
     }
 
@@ -590,14 +590,14 @@ struct BurstPhotosTests {
         session.openFullScreenAtOnce()
         session.openBurstView(ids[0])
         session.showInFullScreen(ids[1])
-        #expect(session.perform("p", command: false))
+        #expect(session.perform("v", command: false))
         let frames = try ids[0...3].map { try #require(session.item($0)) }
         #expect(frames.map(session.isForPhotos) == [false, true, false, false])
         // Photos on a reject keeps it.
         session.setAutoAdvances(false, saving: false)
         session.showInFullScreen(ids[2])
         #expect(session.perform("x", command: false))
-        #expect(session.perform("p", command: false))
+        #expect(session.perform("v", command: false))
         #expect(session.route(of: frames[2]) == .destinationAndPhotos)
     }
 

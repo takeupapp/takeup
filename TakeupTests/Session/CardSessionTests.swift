@@ -226,20 +226,20 @@ struct CardSessionTests {
         session.setAutoAdvances(true, saving: false)
         session.highlightOnly(order[0])
         session.openFullScreenAtOnce()
-        session.rejectInFullScreen()
+        session.decide(.nowhere)
         #expect(rejected(session) == [order[0]])
         #expect(session.fullScreenID == order[1])
         // Deciding what a shot already is still moves on.
-        session.keepInFullScreen()
+        session.decide(.destination)
         #expect(rejected(session) == [order[0]])
         #expect(session.fullScreenID == order[2])
         session.moveFocus(.left)
         session.moveFocus(.left)
-        session.keepInFullScreen()
+        session.decide(.destination)
         #expect(rejected(session).isEmpty)
         // Going backwards from the first shot, which has nothing before it, turns around.
         #expect(session.fullScreenID == order[1])
-        session.keepInFullScreen()
+        session.decide(.destination)
         #expect(session.fullScreenID == order[2])
     }
 
@@ -250,10 +250,10 @@ struct CardSessionTests {
         session.openFullScreenAtOnce()
         session.moveFocus(.left)
         session.pickInFullScreen(order[3])
-        session.keepInFullScreen()
+        session.decide(.destination)
         #expect(session.fullScreenID == order[4])
         session.pickInFullScreen(order[2])
-        session.keepInFullScreen()
+        session.decide(.destination)
         #expect(session.fullScreenID == order[1])
     }
 
@@ -274,16 +274,16 @@ struct CardSessionTests {
         session.setAutoAdvances(false, saving: false)
         session.highlightOnly(order[0])
         session.openFullScreenAtOnce()
-        session.rejectInFullScreen()
+        session.decide(.nowhere)
         #expect(rejected(session) == [order[0]])
         #expect(session.fullScreenID == order[0])
-        session.keepInFullScreen()
+        session.decide(.destination)
         #expect(rejected(session).isEmpty)
         #expect(session.fullScreenID == order[0])
     }
 
-    /// X moves on when it rejects, as the Reject button does, but stays when it keeps a reject again.
-    @Test func xFollowsAutoAdvance() async throws {
+    /// X and C do as the Reject and Keep buttons: each sets the shot, never flips it, and moves on.
+    @Test func theKeysDecideAsTheButtonsDo() async throws {
         let (session, order) = try await makeSession()
         session.setAutoAdvances(true, saving: false)
         session.highlightOnly(order[0])
@@ -292,8 +292,59 @@ struct CardSessionTests {
         #expect(session.fullScreenID == order[1])
         session.moveFocus(.left)
         #expect(session.perform("x", command: false))
+        #expect(rejected(session) == [order[0]])
+        #expect(session.fullScreenID == order[1])
+        session.moveFocus(.left)
+        #expect(session.perform("c", command: false))
         #expect(rejected(session).isEmpty)
+        #expect(session.fullScreenID == order[1])
+        // Photos isn't offered here.
+        #expect(!session.perform("v", command: false))
+    }
+
+    @Test func inTheGridTheKeysDecideAndMoveTheCursorOn() async throws {
+        let (session, order) = try await makeSession()
+        session.highlightOnly(order[0])
+        _ = session.perform("x", command: false)
+        #expect(rejected(session) == [order[0]])
+        #expect(session.focusedID == order[1])
+        session.highlightOnly(order[0])
+        _ = session.perform("x", command: false)
+        #expect(rejected(session) == [order[0]])
+        session.highlightOnly(order[0])
+        _ = session.perform("c", command: false)
+        #expect(rejected(session).isEmpty)
+        #expect(session.focusedID == order[1])
+    }
+
+    /// The verdict shows over the shot it was given to before auto-advance moves on.
+    @Test func aVerdictShowsOverItsShotBeforeMovingOn() async throws {
+        let (session, order) = try await makeSession()
+        session.setAutoAdvances(true, saving: false)
+        session.verdictPause = .seconds(60)
+        session.highlightOnly(order[0])
+        session.openFullScreenAtOnce()
+        session.decide(.nowhere)
         #expect(session.fullScreenID == order[0])
+        #expect(session.verdictShown?.shot == order[0])
+        #expect(session.verdictShown?.route == .nowhere)
+        // Deciding again doesn't wait: it lands on the next shot, not twice on this one.
+        session.decide(.nowhere)
+        #expect(rejected(session) == [order[0], order[1]])
+        #expect(session.fullScreenID == order[1])
+        #expect(session.verdictShown?.shot == order[1])
+        // Stepping away in the meantime isn't followed by moving on again.
+        session.moveFocus(.right)
+        session.finishAdvancing()
+        #expect(session.fullScreenID == order[2])
+        #expect(session.verdictShown == nil)
+
+        session.verdictPause = .milliseconds(10)
+        session.decide(.destination)
+        #expect(session.fullScreenID == order[2])
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(session.fullScreenID == order[3])
+        #expect(session.verdictShown == nil)
     }
 
     /// The photo takes a moment to shrink back into its tile.

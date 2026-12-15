@@ -237,6 +237,13 @@ final class CardSession {
     var lastStepAnimated = true
     /// Bumped to ask the full-screen clip to play or pause.
     var playbackToggles = 0
+    /// The verdict just given in full screen, until auto-advance moves on from its shot.
+    var verdictShown: Verdict?
+    /// How long a verdict shows over its shot before auto-advance moves on.
+    @ObservationIgnored var verdictPause: Duration = ProcessInfo.isRunningTests ? .zero : .milliseconds(350)
+    @ObservationIgnored var advancing: Task<Void, Never>?
+    /// Bumped by each decision made in full screen, for its haptic.
+    var fullScreenDecisions = 0
     static let autoAdvanceKey = "autoAdvances"
     /// Whether deciding on a shot in full screen moves on to the next, as Lightroom's Auto Advance.
     /// On to start with, since culling quickly is the point; off to look at each shot for longer.

@@ -55,27 +55,26 @@ struct FullScreenTopBar: View, @MainActor Equatable {
 
     /// Whether deciding moves on to the next shot: on to cull quickly, off to look at each in turn.
     private var autoAdvanceToggle: some View {
-        let on = session.autoAdvances
         // Beside the HUD on an iPhone on its side, or a burst's back button upright: its symbol alone.
         let iconOnly = isShort || (Device.isPhone && isBurstView)
-        return Button { session.setAutoAdvances(!on) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: on ? "forward.end.fill" : "forward.end")
-                if !iconOnly { Text("Auto-Advance") }
+        return Toggle(isOn: Binding(get: { session.autoAdvances }, set: { session.setAutoAdvances($0) })) {
+            if iconOnly {
+                Image(systemName: "forward.end.fill")
+            } else {
+                Text("Auto-Advance")
             }
-            .font(.callout.weight(.semibold))
-            .foregroundStyle(on ? Color.rejectShade : .white)
-            .padding(.horizontal, iconOnly ? 0 : 14)
-            .frame(minWidth: 36, minHeight: 36)
-            .background(on ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.16)), in: Capsule())
-            .contentShape(Capsule())
-            .animation(.easeOut(duration: 0.15), value: on)
         }
-        .buttonStyle(.plain)
+        .toggleStyle(.switch)
+        #if os(macOS)
+        .controlSize(.small)
+        #endif
+        .font(.callout.weight(.semibold))
+        .foregroundStyle(.white)
+        .fixedSize()
+        .frame(minHeight: 36)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .help(on ? "Auto-advance is on: deciding moves on to the next shot" : "Auto-advance is off: deciding stays on the shot")
+        .help(session.autoAdvances ? "Auto-advance is on: deciding moves on to the next shot" : "Auto-advance is off: deciding stays on the shot")
         .accessibilityLabel("Auto-advance")
-        .accessibilityValue(on ? "On" : "Off")
         .accessibilityHint("Whether deciding moves on to the next shot")
     }
 
@@ -122,10 +121,7 @@ struct FullScreenHUD: View, @MainActor Equatable {
     let isShort: Bool
     let showsKeys: Bool
     let decisions: Int
-    /// Makes a decision, so full screen can show where the shot went.
-    let decide: (() -> Void) -> Void
 
-    /// Without `decide`, which SwiftUI can't compare.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session === rhs.session && lhs.item == rhs.item && lhs.bucket == rhs.bucket && lhs.alreadyOnNAS == rhs.alreadyOnNAS
             && lhs.isBurstView == rhs.isBurstView && lhs.isShort == rhs.isShort && lhs.showsKeys == rhs.showsKeys
@@ -155,8 +151,9 @@ struct FullScreenHUD: View, @MainActor Equatable {
     /// What `ShortcutLegend` lists for the shot on screen.
     private var shortcuts: [(key: String, label: String)] {
         guard route != nil else { return [("← →", "step"), ("Esc", "close")] }
-        var keys: [(key: String, label: String)] = [("X", "reject"), ("⇧X", "reject and next")]
-        if session.offersPhotos { keys.append(("P", "Photos")) }
+        var keys: [(key: String, label: String)] = [("X", "reject"), ("C", "keep")]
+        if session.offersPhotos { keys.append(("V", "keep + Photos")) }
+        if !session.autoAdvances { keys.append(("⇧X", "reject and next")) }
         if stack != nil {
             keys.append(("↩", "frames"))
         } else if burst != nil {
@@ -215,14 +212,11 @@ struct FullScreenHUD: View, @MainActor Equatable {
     /// The decision buttons, or for a shot that can't be decided here, what became of it.
     @ViewBuilder private func verdicts(fills: Bool) -> some View {
         if let route {
-            DecisionButtons(route: route, offersPhotos: session.offersPhotos, fills: fills,
-                            reject: { decide { session.rejectInFullScreen() } },
-                            keep: { decide { session.keepInFullScreen() } },
-                            photos: { decide { session.togglePhotos() } })
+            DecisionButtons(route: route, offersPhotos: session.offersPhotos, fills: fills) { session.decide($0) }
         } else {
             PastVerdict(outcome: outcome, upload: canRecover ? (
                 title: "Upload to \(session.library.destination.displayName)",
-                help: "Upload to \(session.library.destination.phrase) (X)",
+                help: "Upload to \(session.library.destination.phrase) (C)",
                 action: { session.toggleRejected() }
             ) : nil, fills: fills)
         }

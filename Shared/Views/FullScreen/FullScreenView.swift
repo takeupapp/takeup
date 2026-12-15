@@ -81,9 +81,6 @@ struct FullScreenView: View {
     @State private var swipeAxis: Axis?
     /// How far a pinch has shrunk the photo toward closing.
     @State private var pinch: CGFloat = 1
-    /// Where the last shot decided went, shown for a moment over the next one auto-advance brings.
-    @State private var sent: SentShot?
-    @State private var decisions = 0
     /// How far the photo is zoomed in, and where it's panned to. In the burst view, kept from frame
     /// to frame so focus can be compared at the same spot.
     @State private var zoom: CGFloat = 1
@@ -215,14 +212,19 @@ struct FullScreenView: View {
                 }
                 #endif
 
-                if let sent {
-                    DecisionConfirmation(route: sent.route, destination: session.destination)
-                        .padding(.top, topInset + 60)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .allowsHitTesting(false)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
-                        .id(sent.id)
+                ZStack {
+                    if let verdict = session.verdictShown, verdict.shot == item.id {
+                        DecisionConfirmation(route: verdict.route, destination: session.destination)
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                            .id(verdict.id)
+                    }
                 }
+                // Over the middle of the photo, above the filmstrip.
+                .padding(.top, topInset)
+                .padding(.bottom, isShort ? Filmstrip.height + 22 : bottomHeight)
+                .frame(maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .animation(.snappy(duration: 0.15), value: session.verdictShown)
 
                 if showsControls {
                     controls(presented: presented)
@@ -359,7 +361,8 @@ struct FullScreenView: View {
                 hud(showsKeys: false)
                     .padding(.top, topInset + 12)
                     .padding(.leading, 74)
-                    .padding(.trailing, 14 + 36 + 10)
+                    // Room for the auto-advance switch and its symbol.
+                    .padding(.trailing, 14 + 96 + 10)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .environment(\.colorScheme, .dark)
                     .opacity(presented ? 1 - min(pullProgress * 4, 1) : 0)
@@ -531,29 +534,6 @@ struct FullScreenView: View {
         }
     }
 
-    /// What full screen's buttons do: the session decides, and if that moved on, the shot's verdict
-    /// shows for a moment over the next one, so it can be seen to land.
-    private func decide(by decision: () -> Void) {
-        let shot = item
-        let inBurst = isBurstView
-        decision()
-        decisions += 1
-        guard session.fullScreenID != shot.id,
-              let route = inBurst ? session.route(of: shot) : session.tileRoute(of: shot)
-        else { return }
-        confirm(route)
-    }
-
-    private func confirm(_ route: CardSession.Route) {
-        let shot = SentShot(route: route)
-        withAnimation(.snappy(duration: 0.18)) { sent = shot }
-        Task {
-            try? await Task.sleep(for: .milliseconds(550))
-            guard sent?.id == shot.id else { return }
-            withAnimation(.easeOut(duration: 0.25)) { sent = nil }
-        }
-    }
-
     /// Fitted under the status bar, which full screen leaves showing.
     private func fittedFrame(in size: CGSize, below top: CGFloat, aspect: Double) -> CGRect {
         var insets = Self.insets
@@ -575,7 +555,7 @@ struct FullScreenView: View {
 
     private func hud(showsKeys: Bool) -> some View {
         FullScreenHUD(session: session, item: item, bucket: bucket, alreadyOnNAS: alreadyOnNAS, isBurstView: isBurstView,
-                      isShort: isShort, showsKeys: showsKeys, decisions: decisions, decide: decide(by:))
+                      isShort: isShort, showsKeys: showsKeys, decisions: session.fullScreenDecisions)
             .equatable()
     }
 }
@@ -610,12 +590,7 @@ private struct FullScreenStackEdges: View {
     }
 }
 
-private struct SentShot: Equatable {
-    let id = UUID()
-    let route: CardSession.Route
-}
-
-/// Where a decided shot went, shown for a moment as auto-advance brings in the next one.
+/// Where a decided shot went, shown over it for a moment before auto-advance moves on.
 private struct DecisionConfirmation: View {
     let route: CardSession.Route
     let destination: Destination

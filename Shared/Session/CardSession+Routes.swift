@@ -127,13 +127,13 @@ extension CardSession {
         send(frames: shots.map(\.id), to: shots.allSatisfy { route(of: $0) == .destinationAndPhotos } ? .destination : .destinationAndPhotos)
     }
 
-    /// P: as the Photos button, for what X acts on. In full screen, adding a shot to Photos decides
-    /// it, so auto-advance moves on; taking it off doesn't.
+    /// The Photos action for what the keys act on, as VoiceOver offers it: a toggle, which moves on
+    /// in full screen only when it adds.
     func togglePhotos() {
         let ids = targets.map(\.id)
         let adding = offersPhotos && !ids.compactMap(item).allSatisfy { route(of: $0) == .destinationAndPhotos || route(of: $0) == nil }
         togglePhotos(ids)
-        if adding { advanceAfterDeciding() }
+        if adding { advanceAfterDeciding(showing: .destinationAndPhotos) }
     }
 
     func setAutoAdvances(_ on: Bool, saving: Bool = true) {
@@ -142,24 +142,70 @@ extension CardSession {
         Announcer.say(on ? "Auto-advance on" : "Auto-advance off", .important)
     }
 
-    /// Full screen's Keep: keeps the shot on screen again as it was, if it's a reject.
-    func keepInFullScreen() {
-        guard past == nil, let shot = item(viewedID) else { return }
-        if !wouldReject([shot]) { toggleRejected([shot.id]) }
-        advanceAfterDeciding()
+    /// X, C and V, and full screen's Reject, Keep and Keep + Photos: sends what the keys act on to
+    /// `route`, whatever it was before, and moves on, so each is one choice of three rather than a
+    /// toggle. Deciding what a shot already is still moves on. Whether there was anything to decide.
+    @discardableResult
+    func decide(_ route: Route) -> Bool {
+        if let past {
+            // A past import's rejects can only be kept by uploading them from the Rejected bin.
+            let rejects = targets.filter { bucket(of: $0) == .rejected }
+            guard route == .destination, past.bin != nil, !rejects.isEmpty else { return false }
+            requestRecovery(rejects)
+            return true
+        }
+        guard route != .destinationAndPhotos || offersPhotos else { return false }
+        finishAdvancing()
+        let tiles = targets.filter { bucket(of: $0) != .onNAS }.map(\.id)
+        guard !tiles.isEmpty else { return false }
+        send(tiles, to: route)
+        #if os(iOS)
+        if route == .nowhere { GridTip.culled() }
+        #endif
+        if viewedID != nil {
+            fullScreenDecisions += 1
+            advanceAfterDeciding(showing: route)
+        } else if tiles.count == 1, let next = shot(from: tiles[0], step: onwardStep(from: tiles[0], in: displayOrder.map(\.id))) {
+            moveCursor(to: next)
+        }
+        return true
     }
 
-    /// Full screen's Reject: rejects the shot on screen, never keeps it.
-    func rejectInFullScreen() {
-        guard past == nil, let shot = item(viewedID) else { return }
-        if wouldReject([shot]) { toggleRejected([shot.id]) }
-        advanceAfterDeciding()
+    /// Moves on from the shot just decided in full screen, if auto-advance is on or `always`, once
+    /// its verdict has shown over it for a moment: shown over the next shot, it read as that one's.
+    func advanceAfterDeciding(showing route: Route, always: Bool = false) {
+        guard let shot = fullScreenID, viewedID != nil, autoAdvances || always else { return }
+        guard verdictPause > .zero else { return moveOn(from: shot) }
+        let verdict = Verdict(shot: shot, route: route)
+        verdictShown = verdict
+        advancing = Task { [weak self] in
+            try? await Task.sleep(for: self?.verdictPause ?? .zero)
+            guard let self, verdictShown == verdict else { return }
+            finishAdvancing()
+        }
     }
 
-    /// Moves on from the shot just decided in full screen, if auto-advance is on.
-    func advanceAfterDeciding() {
-        guard viewedID != nil, autoAdvances else { return }
-        stepFullScreen(onwardStep(from: fullScreenID, in: fullScreenOrder), animated: true)
+    /// Moves on now from a shot whose verdict is still showing, as the next decision does, so
+    /// deciding quickly never lands twice on one shot.
+    func finishAdvancing() {
+        advancing?.cancel()
+        advancing = nil
+        guard let verdict = verdictShown else { return }
+        verdictShown = nil
+        moveOn(from: verdict.shot)
+    }
+
+    /// Unless the user has moved off the shot themselves in the meantime.
+    private func moveOn(from shot: MediaItem.ID) {
+        guard viewedID != nil, fullScreenID == shot else { return }
+        stepFullScreen(onwardStep(from: shot, in: fullScreenOrder), animated: true)
+    }
+
+    /// A verdict given in full screen, while it shows over its shot.
+    struct Verdict: Equatable {
+        let id = UUID()
+        let shot: MediaItem.ID
+        let route: Route
     }
 
     /// Which way culling moves on from `id`: the way the user was going, except from the first
