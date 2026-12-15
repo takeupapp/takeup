@@ -41,7 +41,7 @@ struct AboutSettings: View {
                 #endif
             } footer: {
                 #if os(macOS)
-                Text("Takeup is made by one person. If it saves you time, you can buy them a coffee.")
+                Text(SupportAskRow.pitch)
                 #endif
             }
             Section {

@@ -10,7 +10,7 @@
       "internalID" : "7C1D5A21",
       "localizations" : [
         {
-          "description" : "A tip to support Takeup. It unlocks nothing.",
+          "description" : "A tip to support Takeup.",
           "displayName" : "Small Coffee",
           "locale" : "en_US"
         }
@@ -25,7 +25,7 @@
       "internalID" : "7C1D5A22",
       "localizations" : [
         {
-          "description" : "A tip to support Takeup. It unlocks nothing.",
+          "description" : "A tip to support Takeup.",
           "displayName" : "Coffee",
           "locale" : "en_US"
         }
@@ -40,7 +40,7 @@
       "internalID" : "7C1D5A23",
       "localizations" : [
         {
-          "description" : "A tip to support Takeup. It unlocks nothing.",
+          "description" : "A tip to support Takeup.",
           "displayName" : "Lunch",
           "locale" : "en_US"
         }

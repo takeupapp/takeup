@@ -22,7 +22,7 @@ final class TipJar {
 
         var message: String {
             switch self {
-            case .thanks: "Thank you! Your tip helps keep Takeup going."
+            case .thanks: "Thank you! Your tip helps me keep Takeup going."
             case .pending: "Your tip is waiting for approval. Thank you!"
             case .failed: "The tip didn't go through. Try again later."
             }
@@ -118,7 +118,7 @@ struct TipJarSection: View {
             } header: {
                 Text("Leave a Tip")
             } footer: {
-                Text("Takeup is free and made by one person. If it saves you time, you can leave a tip. Tips unlock nothing: you already have all of Takeup.")
+                Text("\(SupportAskRow.pitch) All features and functionality remain free forever.")
             }
             .onInAppPurchaseCompletion { _, result in await jar.purchased(result) }
         }

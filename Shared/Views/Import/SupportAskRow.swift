@@ -13,7 +13,7 @@ struct SupportAskRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Takeup is free and made by one person.")
+            Text(Self.pitch)
                 .foregroundStyle(.secondary)
                 // The Mac's sidebar lists cut each text to one line otherwise.
                 .lineLimit(nil)
@@ -34,6 +34,7 @@ struct SupportAskRow: View {
     }
 
     #if os(macOS)
+    static let pitch = "👋 I'm a solo developer keeping Takeup free and open source. A coffee helps me keep it that way."
     private static let title = "Buy Me a Coffee"
 
     private func support() {
@@ -41,6 +42,7 @@ struct SupportAskRow: View {
         SupportAsk.shared.tipped()
     }
     #else
+    static let pitch = "👋 I'm a solo developer keeping Takeup free and open source. A tip helps me keep it that way."
     private static let title = "Leave a Tip"
 
     private func support() { showTips() }
