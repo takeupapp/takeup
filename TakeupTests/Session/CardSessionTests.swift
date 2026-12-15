@@ -243,6 +243,20 @@ struct CardSessionTests {
         #expect(session.fullScreenID == order[2])
     }
 
+    @Test func pickingAShotInTheFilmstripSetsWhichWayCullingMovesOn() async throws {
+        let (session, order) = try await makeSession()
+        session.setAutoAdvances(true, saving: false)
+        session.highlightOnly(order[2])
+        session.openFullScreenAtOnce()
+        session.moveFocus(.left)
+        session.pickInFullScreen(order[3])
+        session.keepInFullScreen()
+        #expect(session.fullScreenID == order[4])
+        session.pickInFullScreen(order[2])
+        session.keepInFullScreen()
+        #expect(session.fullScreenID == order[1])
+    }
+
     /// In the grid too, X on the first shot after coming back to it moves on to the second.
     @Test func cullingBackToTheFirstShotTurnsAround() async throws {
         let (session, order) = try await makeSession()

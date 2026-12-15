@@ -54,7 +54,7 @@ struct Filmstrip: View {
                             .equatable()
                             .frame(width: layout.widths[index], height: Self.height)
                             .offset(x: width / 2 + layout.starts[index])
-                            .onTapGesture { session.showInFullScreen(shot.id) }
+                            .onTapGesture { session.pickInFullScreen(shot.id) }
                     }
                 }
                 .frame(width: layout.length + width, height: Self.height, alignment: .leading)
@@ -79,7 +79,7 @@ struct Filmstrip: View {
                 // Only the user's scrolling picks the shot; scrolling to follow a step doesn't.
                 guard phase == .interacting || phase == .decelerating, let index = layout.index(at: x) else { return }
                 let id = strip.shots[index].id
-                if id != session.fullScreenID { session.showInFullScreen(id, animated: false) }
+                if id != session.fullScreenID { session.pickInFullScreen(id, animated: false) }
             }
             // The shot's place moves too when one before it turns out a different shape, as a clip
             // does once its video is read, and when the window changes width.

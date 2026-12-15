@@ -66,7 +66,15 @@ extension CardSession {
         showInFullScreen(fullScreenOrder[index + step], animated: animated)
     }
 
-    /// Jumps full screen to a shot, e.g. one clicked in the filmstrip.
+    /// The user picking a shot in the filmstrip: culling carries on the way they jumped.
+    func pickInFullScreen(_ id: MediaItem.ID, animated: Bool = true) {
+        if let from = fullScreenIndex(of: fullScreenID), let to = fullScreenIndex(of: id), from != to {
+            stepDirection = to > from ? 1 : -1
+        }
+        showInFullScreen(id, animated: animated)
+    }
+
+    /// Shows a shot in full screen, leaving which way culling moves on as it was.
     func showInFullScreen(_ id: MediaItem.ID, animated: Bool = true) {
         // Not while closing: the filmstrip can still land a tap or a scroll then.
         guard viewedID != nil, fullScreenOrder.contains(id) else { return }
