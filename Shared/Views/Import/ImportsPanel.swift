@@ -65,9 +65,12 @@ struct ImportsPanel: View {
             }
         }
         #if os(iOS)
-        // Each row is its own tile, rather than joined into one rounded box per section.
-        .listStyle(.plain)
+        // Each row is its own tile, rather than joined into one rounded box per section. Grouped
+        // rather than plain, whose headers stay pinned at the top and sat over the rows scrolling
+        // under the bar.
+        .listStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         #else
         .listStyle(.sidebar)
         #endif
