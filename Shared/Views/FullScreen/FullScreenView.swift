@@ -84,8 +84,8 @@ struct FullScreenView: View {
     /// Where the last shot decided went, shown for a moment over the next one auto-advance brings.
     @State private var sent: SentShot?
     @State private var decisions = 0
-    /// In the burst view, how far the photo is zoomed in, kept from frame to frame so focus can be
-    /// compared at the same spot; and where it's panned to.
+    /// How far the photo is zoomed in, and where it's panned to. In the burst view, kept from frame
+    /// to frame so focus can be compared at the same spot.
     @State private var zoom: CGFloat = 1
     @State private var zoomBase: CGFloat = 1
     @State private var pan: CGSize = .zero
@@ -96,6 +96,14 @@ struct FullScreenView: View {
         return max(closing, min(max((1 - pinch) / 0.5, 0), 1))
     }
     private var isBurstView: Bool { session.openBurst != nil }
+    /// A stack pinches out into its frames instead, and a clip has its own controls to touch.
+    private var isZoomable: Bool {
+        #if os(iOS)
+        isBurstView || (stack == nil && item.kind == .photo)
+        #else
+        isBurstView
+        #endif
+    }
     /// The stacked burst on screen, outside the burst view, which stands for all its frames.
     private var stack: CardSession.Stack? { isBurstView ? nil : session.stack(of: item.id) }
     /// What's on screen: a stack's frame on top.
@@ -227,9 +235,9 @@ struct FullScreenView: View {
             #if os(iOS)
             .contentShape(Rectangle())
             .gesture(swipe)
-            .simultaneousGesture(isBurstView ? nil : pinchToClose)
-            .simultaneousGesture(isBurstView ? zoomGesture : nil)
-            .simultaneousGesture(isBurstView ? TapGesture(count: 2).onEnded { toggleZoom() } : nil)
+            .simultaneousGesture(isZoomable ? nil : pinchToClose)
+            .simultaneousGesture(isZoomable ? zoomGesture : nil)
+            .simultaneousGesture(isZoomable ? TapGesture(count: 2).onEnded { toggleZoom() } : nil)
             .gesture(TrackpadSwipe(moved: swipeMoved, ended: swipeEnded))
             #else
             .simultaneousGesture(isBurstView ? zoomGesture : nil)
@@ -242,11 +250,9 @@ struct FullScreenView: View {
             // On its way back, touches go to the grid under it: a tap on another shot opens that one.
             .allowsHitTesting(phase != .closing)
             .onChange(of: session.burstZoomToggles) { toggleZoom() }
-            .onChange(of: isBurstView) {
-                zoom = 1
-                zoomBase = 1
-                pan = .zero
-                panBase = .zero
+            .onChange(of: isBurstView) { resetZoom() }
+            .onChange(of: item.id) {
+                if !isBurstView { resetZoom() }
             }
             .onChange(of: presented) { _, presented in
                 // Closing has already let go of these (see the photo's offset), so the next opening
@@ -273,8 +279,9 @@ struct FullScreenView: View {
         FullScreenImage(session: session, item: shown, rounded: !presented)
             .environment(\.clipControlsOpacity, 1 - min(pullProgress * 4, 1))
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-            .scaleEffect(isBurstView ? zoom : 1)
-            .offset(isBurstView ? pan : .zero)
+            // Let go of as it closes, so it lands on its tile as the tile shows it.
+            .scaleEffect(isZoomable && presented ? zoom : 1)
+            .offset(isZoomable && presented ? pan : .zero)
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .clipped()
             .contentShape(Rectangle())
@@ -388,26 +395,48 @@ struct FullScreenView: View {
     }
     #endif
 
-    /// Pinching in the burst view zooms, up to 4×, to judge focus; pinching in when it isn't zoomed
-    /// goes back out to the stack.
+    /// Pinching out zooms, up to 4×, to judge focus. Pinching in when it isn't zoomed goes back out
+    /// to the stack from the burst view, and otherwise closes, as `pinchToClose` does.
     private var zoomGesture: some Gesture {
         MagnifyGesture()
             .onChanged { value in
                 guard isOpen else { return }
+                #if os(iOS)
+                if !isBurstView, zoomBase == 1, value.magnification < 1 {
+                    pinch = value.magnification
+                    zoom = 1
+                    return
+                }
+                pinch = 1
+                #endif
                 zoom = min(max(zoomBase * value.magnification, 1), 4)
             }
             .onEnded { value in
                 guard isOpen else { return }
                 if zoomBase == 1, value.magnification < 0.8 {
                     #if os(iOS)
+                    if !isBurstView {
+                        session.closeFullScreen()
+                        return
+                    }
                     burstGestures += 1
                     #endif
                     session.closeBurstView()
                     return
                 }
+                #if os(iOS)
+                if pinch < 1 { withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { pinch = 1 } }
+                #endif
                 if zoom < 1.1 { toggleZoom(to: 1) }
                 zoomBase = zoom
             }
+    }
+
+    private func resetZoom() {
+        zoom = 1
+        zoomBase = 1
+        pan = .zero
+        panBase = .zero
     }
 
     private func openBurst(byGesture: Bool) {
@@ -446,7 +475,7 @@ struct FullScreenView: View {
     private func swipeMoved(_ translation: CGSize) {
         guard isOpen else { return }
         let x = translation.width, y = translation.height
-        if isBurstView, zoom > 1 {
+        if zoom > 1 {
             pan = CGSize(width: panBase.width + x, height: panBase.height + y)
             return
         }
@@ -470,7 +499,7 @@ struct FullScreenView: View {
             }
             return
         }
-        if isBurstView, zoom > 1 {
+        if zoom > 1 {
             panBase = pan
             return
         }
