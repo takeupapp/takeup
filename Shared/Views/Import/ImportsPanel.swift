@@ -19,6 +19,9 @@ struct ImportsPanel: View {
     /// The import whose shots left on the card are listed.
     @State private var listingKept: ImportRecord?
     @State private var rescue = ImportRescue()
+    @State private var showingTips = false
+
+    private let support = SupportAsk.shared
 
     var body: some View {
         List {
@@ -61,6 +64,10 @@ struct ImportsPanel: View {
                     ForEach(jobs) { job in
                         row(job)
                     }
+                    if asksForTip(under: jobs, of: day) {
+                        SupportAskRow { showingTips = true }
+                            .panelRow()
+                    }
                 }
             }
         }
@@ -75,8 +82,24 @@ struct ImportsPanel: View {
         .listStyle(.sidebar)
         #endif
         .task { await importer.refreshKeptCopies() }
+        #if os(iOS)
+        .task(id: support.state.askedUnder) {
+            if days.contains(where: { support.asksUnder($0.jobs.map(\.id), of: $0.day) }) { await TipJar.shared.load() }
+        }
+        .sheet(isPresented: $showingTips) { TipJarSheet() }
+        #endif
         .sheet(item: $listingKept) { KeptShotsView(job: $0) }
         .importRescue(rescue, importer: importer)
+    }
+
+    private func asksForTip(under jobs: [ImportRecord], of day: Date) -> Bool {
+        guard support.asksUnder(jobs.map(\.id), of: day) else { return false }
+        #if os(iOS)
+        // Not offline, say, when there'd be none to show.
+        return !TipJar.shared.tips.isEmpty
+        #else
+        return true
+        #endif
     }
 
     private func row(_ job: ImportRecord) -> some View {

@@ -49,6 +49,16 @@ final class TipJar {
         updates = nil
     }
 
+    /// For asking for a tip only where there are tips to show.
+    func load() async {
+        guard tips.isEmpty else { return }
+        do {
+            tips = try await Product.products(for: Self.productIDs).sorted { $0.price < $1.price }
+        } catch {
+            ActivityLog.note("tips", "Couldn't load the tips: \(localized: error)")
+        }
+    }
+
     func loaded(_ state: Product.CollectionTaskState) {
         switch state {
         case .success(let products, let unavailable):
@@ -80,7 +90,10 @@ final class TipJar {
         }
         await transaction.finish()
         // A refund arrives the same way.
-        if transaction.revocationDate == nil { outcome = .thanks }
+        if transaction.revocationDate == nil {
+            outcome = .thanks
+            SupportAsk.shared.tipped()
+        }
     }
 }
 
@@ -108,6 +121,25 @@ struct TipJarSection: View {
                 Text("Takeup is free and made by one person. If it saves you time, you can leave a tip. Tips unlock nothing: you already have all of Takeup.")
             }
             .onInAppPurchaseCompletion { _, result in await jar.purchased(result) }
+        }
+    }
+}
+
+/// The tips by themselves, as opened from the ask under a finished import.
+struct TipJarSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            BrandForm { TipJarSection() }
+                .loadsTips()
+                .navigationTitle("Support Takeup")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
         }
     }
 }

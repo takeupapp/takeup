@@ -517,6 +517,7 @@ extension Importer {
     private func finishUploaded() {
         for job in pendingJobs where !job.hasStaged && !job.waitsForPhotos {
             try? update(job.id) { $0.finished = .now }
+            if job.recoveredFrom == nil, !Sandbox.isOn, !SampleShots.isOn { SupportAsk.shared.importFinished(job.id) }
             for path in job.recoveredFiles ?? [] {
                 try? FileManager.default.removeItem(at: RejectedBin.root.appending(path: path))
                 Self.note("Recovered and on the NAS, so removed from the Rejected bin: \(path)")

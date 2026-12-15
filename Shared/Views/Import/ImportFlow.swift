@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+#if os(iOS)
+import StoreKit
+#endif
 import SwiftUI
 
 extension View {
@@ -79,8 +82,36 @@ private struct ImportFlow: ViewModifier {
             .onChange(of: model.isPastOutOfDate, initial: true) { _, isOutOfDate in
                 if isOutOfDate { model.updatePast() }
             }
+            #if os(iOS)
+            .modifier(RatingAsk(model: model))
+            #endif
     }
 }
+
+#if os(iOS)
+/// Asks for a rating once `SupportAsk` wants one, with Takeup in front and no import being planned or copied.
+private struct RatingAsk: ViewModifier {
+    let model: AppModel
+
+    @Environment(\.requestReview) private var requestReview
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isDue: Bool {
+        SupportAsk.shared.state.wantsRating && scenePhase == .active && model.plan == nil && !model.importer.isBusy
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: isDue) {
+            guard isDue else { return }
+            // A moment after the import's row appears, rather than on top of it.
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            SupportAsk.shared.ratingAsked()
+            requestReview()
+        }
+    }
+}
+#endif
 
 extension AppModel {
     /// Whether the past import shown has been removed, or its recovered shots aren't where they were
