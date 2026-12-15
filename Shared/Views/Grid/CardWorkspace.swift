@@ -123,9 +123,11 @@ struct TabPicker: View {
             .foregroundStyle(.primary)
             .padding(.horizontal, 16)
             .frame(minHeight: 44)
-            .background(.fill.tertiary, in: Capsule())
             .contentShape(Capsule())
         }
+        // Behind the menu rather than in its label, which the toolbar clips to its own shorter
+        // height while the menu closes.
+        .background(.fill.tertiary, in: Capsule())
         .fixedSize()
         .disabled(session.showsFullScreen || session.isScanning)
         .accessibilityLabel("Show")
