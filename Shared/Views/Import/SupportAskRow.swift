@@ -19,7 +19,11 @@ struct SupportAskRow: View {
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: support) {
-                Label(Self.title, systemImage: "cup.and.saucer")
+                // A label's icon stands a list row's width from its title here.
+                HStack(spacing: 5) {
+                    Image(systemName: "cup.and.saucer").accessibilityHidden(true)
+                    Text(Self.title)
+                }
             }
             .buttonStyle(.borderless)
             .foregroundStyle(Color.accentColor)
