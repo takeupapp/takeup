@@ -9,3 +9,7 @@ Every Xcode derived-data folder is 5–9 GB, and agents working in parallel work
 - Use the existing simulators (iPad Pro 11-inch and 13-inch (M5), iPhone 17) rather than creating new ones.
 - Put test cards, disk images and other generated media in `build/`, never in `~/Pictures`, `~/Downloads` or the repo. Eject and delete them when you finish.
 - Before you finish, delete anything you created outside `build/` and the test script's caches, and say in your summary what you left behind and how big it is.
+
+## Getting a build onto the iPhone or iPad
+
+`Tools/install-ios.sh` needs the device on the Mac's Wi-Fi or cable. When it isn't, as when the owner is away, run `Tools/share-ios.sh` and send them the address it prints: they install from Safari over Tailscale. `Tools/testflight-ios.sh` uploads a Release build to TestFlight instead.
