@@ -90,6 +90,8 @@ struct FullScreenView: View {
     @State private var zoomBase: CGFloat = 1
     @State private var pan: CGSize = .zero
     @State private var panBase: CGSize = .zero
+    /// The photo's size fitted on screen, which panning keeps it covering.
+    @State private var fittedSize: CGSize = .zero
     /// Pulling down closes, as in Photos.
     private var pullProgress: CGFloat {
         let closing = min(max(pull.height / 500, 0), 1)
@@ -250,6 +252,7 @@ struct FullScreenView: View {
             // On its way back, touches go to the grid under it: a tap on another shot opens that one.
             .allowsHitTesting(phase != .closing)
             .onChange(of: session.burstZoomToggles) { toggleZoom() }
+            .onChange(of: target.size, initial: true) { _, size in fittedSize = size }
             .onChange(of: isBurstView) { resetZoom() }
             .onChange(of: item.id) {
                 if !isBurstView { resetZoom() }
@@ -279,10 +282,6 @@ struct FullScreenView: View {
         FullScreenImage(session: session, item: shown, rounded: !presented)
             .environment(\.clipControlsOpacity, 1 - min(pullProgress * 4, 1))
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-            // Let go of as it closes, so it lands on its tile as the tile shows it.
-            .scaleEffect(isZoomable && presented ? zoom : 1)
-            .offset(isZoomable && presented ? pan : .zero)
-            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .clipped()
             .contentShape(Rectangle())
             .simultaneousGesture(stack != nil ? TapGesture().onEnded { openBurst(byGesture: true) } : nil)
@@ -290,9 +289,10 @@ struct FullScreenView: View {
                 // Rejected shots keep their true colour so the decision can be judged
                 // fairly; the outline marks them instead.
                 if shownBucket == .rejected {
-                    RoundedRectangle(cornerRadius: presented ? 3 : 7)
-                        .strokeBorder(Color.tomato, lineWidth: 3)
-                        .padding(presented ? -3 : 0)
+                    // Drawn smaller by as much as the zoom enlarges it, so it stays 3 points.
+                    RoundedRectangle(cornerRadius: (presented ? 3 : 7) / zoomScale(presented))
+                        .strokeBorder(Color.tomato, lineWidth: 3 / zoomScale(presented))
+                        .padding(presented ? -3 / zoomScale(presented) : 0)
                         // Full screen's dark tomato, as on its Reject button.
                         .environment(\.colorScheme, .dark)
                         .opacity(presented ? 1 : 0)
@@ -304,6 +304,10 @@ struct FullScreenView: View {
                     }
                 }
             }
+            // Zoomed past its frame, under the controls, rather than cropped to it. Let go of as it
+            // closes, so it lands on its tile as the tile shows it.
+            .scaleEffect(zoomScale(presented))
+            .offset(isZoomable && presented ? pan : .zero)
             // Fades off the tile as one picture: faded layer by layer, the shade over a reject
             // thinned out faster than the photo under it, and the tile lightened through it.
             .compositingGroup()
@@ -316,6 +320,14 @@ struct FullScreenView: View {
             }
             .id(item.id)
             .transition(.identity)
+    }
+
+    private func zoomScale(_ presented: Bool) -> CGFloat { isZoomable && presented ? zoom : 1 }
+
+    /// As far as the zoomed photo can go with its edges still outside its fitted frame.
+    private func clampedPan(_ offset: CGSize) -> CGSize {
+        let x = fittedSize.width * (zoom - 1) / 2, y = fittedSize.height * (zoom - 1) / 2
+        return CGSize(width: min(max(offset.width, -x), x), height: min(max(offset.height, -y), y))
     }
 
     /// The filmstrip, the buttons and the close button.
@@ -410,6 +422,7 @@ struct FullScreenView: View {
                 pinch = 1
                 #endif
                 zoom = min(max(zoomBase * value.magnification, 1), 4)
+                pan = clampedPan(panBase)
             }
             .onEnded { value in
                 guard isOpen else { return }
@@ -429,6 +442,7 @@ struct FullScreenView: View {
                 #endif
                 if zoom < 1.1 { toggleZoom(to: 1) }
                 zoomBase = zoom
+                panBase = pan
             }
     }
 
@@ -476,7 +490,7 @@ struct FullScreenView: View {
         guard isOpen else { return }
         let x = translation.width, y = translation.height
         if zoom > 1 {
-            pan = CGSize(width: panBase.width + x, height: panBase.height + y)
+            pan = clampedPan(CGSize(width: panBase.width + x, height: panBase.height + y))
             return
         }
         if swipeAxis == nil {
