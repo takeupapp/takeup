@@ -61,11 +61,13 @@ struct BurstButton: View {
                        help: "Keep \(count > 1 ? "these" : "this") and reject the rest of the burst (B)", action: perform) {
                 Image(systemName: "checkmark.rectangle.stack")
             }
+            .modifier(KeyHint(key: "B"))
         case .open(let frames, let kept):
             // As the stack's badge in the grid says it.
             CullButton(kept == 0 || kept == frames ? "\(frames) Frames" : "\(kept) of \(frames) Kept", isOn: false, tint: .white, isCompact: isCompact, help: "See the burst's frames (Return)", action: perform) {
                 Image(systemName: "square.stack")
             }
+            .modifier(KeyHint(key: "↩"))
         }
     }
 }
@@ -85,15 +87,15 @@ struct DecisionButtons: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            segment(.nowhere, "Reject", tint: .tomato, help: "Reject: don't import it (X)") {
+            segment(.nowhere, "Reject", key: "X", tint: .tomato, help: "Reject: don't import it (X)") {
                 Image(systemName: "xmark")
             }
-            segment(.destination, "Keep", tint: .white, help: offersPhotos ? "Keep it, without adding it to Photos (C)" : "Keep it (C)") {
+            segment(.destination, "Keep", key: "C", tint: .white, help: offersPhotos ? "Keep it, without adding it to Photos (C)" : "Keep it (C)") {
                 Image(systemName: "checkmark")
             }
             if offersPhotos {
                 // Short where the three share an iPhone's width.
-                segment(.destinationAndPhotos, fills ? "+ Photos" : "Keep + Photos", tint: .white, help: "Keep it and add it to Photos as well (V)") {
+                segment(.destinationAndPhotos, fills ? "+ Photos" : "Keep + Photos", key: "V", tint: .white, help: "Keep it and add it to Photos as well (V)") {
                     PhotosGlyph(isOn: route == .destinationAndPhotos)
                 }
                 .accessibilityLabel("Keep and add to Photos")
@@ -107,8 +109,10 @@ struct DecisionButtons: View {
         .accessibilityLabel("Verdict")
     }
 
-    private func segment<Icon: View>(_ choice: CardSession.Route, _ title: String, tint: Color, help: String, @ViewBuilder icon: () -> Icon) -> some View {
+    private func segment<Icon: View>(_ choice: CardSession.Route, _ title: String, key: String, tint: Color, help: String, @ViewBuilder icon: () -> Icon) -> some View {
         CullButton(title, isOn: route == choice, tint: tint, fills: fills, isSegment: true, help: help, action: { decide(choice) }, icon: icon)
+            // Under the track the segment sits in.
+            .modifier(KeyHint(key: key, gap: 8))
     }
 }
 
@@ -292,45 +296,51 @@ struct PhotosGlyph: View {
     }
 }
 
-/// The keys full screen and the Select bar take, in one faint line, until they've been used
-/// enough to be known. With a keyboard: always on the Mac, on the iPad once one is attached.
-struct ShortcutLegend: View {
-    let items: [(key: String, label: String)]
+/// A button's key, shown under it where `showsKeyHints` is set. Drawn outside the button's own
+/// frame, so the row of buttons is laid out the same with it or without; whoever sets
+/// `showsKeyHints` leaves `KeyHint.height` under the row.
+struct KeyHint: ViewModifier {
+    let key: String?
+    /// How far under the button, as when it sits inside a track.
+    var gap: CGFloat = 5
+    @Environment(\.showsKeyHints) private var shows
 
-    static let usesKey = "cullingKeyUses"
-    /// How many times the keys are used before the line goes.
-    static let learnedAfter = 25
+    /// The room a row of hints takes under its buttons.
+    static let height: CGFloat = 24
 
-    @AppStorage(usesKey) private var uses = 0
-    @Environment(\.hasKeyboard) private var hasKeyboard
-
-    var body: some View {
-        if uses < Self.learnedAfter, hasKeyboard {
-            HStack(spacing: 12) {
-                ForEach(items, id: \.key) { item in
-                    HStack(spacing: 4) {
-                        Text(item.key)
-                            .font(.caption2.weight(.semibold).monospaced())
-                            .foregroundStyle(.white.opacity(0.75))
-                        Text(item.label)
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                }
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if shows, let key {
+                Text(key)
+                    .font(.caption2.weight(.semibold).monospaced())
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.3), lineWidth: 1) }
+                    .fixedSize()
+                    .frame(height: 16)
+                    .offset(y: 16 + gap)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
             }
-            .font(.caption)
-            .lineLimit(1)
-            .accessibilityHidden(true)
         }
-    }
-
-    /// Counts a key culling took, toward the line going.
-    static func used() {
-        let defaults = Sandbox.defaults
-        defaults.set(defaults.integer(forKey: usesKey) + 1, forKey: usesKey)
     }
 }
 
 enum Keyboard {
+    static let inUseKey = "keyboardInUse"
+
+    /// A key was pressed, so the buttons' keys are worth showing.
+    static func used() {
+        if !Sandbox.defaults.bool(forKey: inUseKey) { Sandbox.defaults.set(true, forKey: inUseKey) }
+    }
+
+    /// A button was tapped where a key would have done, so the user is working by touch.
+    static func touched() {
+        if Sandbox.defaults.bool(forKey: inUseKey) { Sandbox.defaults.set(false, forKey: inUseKey) }
+    }
+
     /// Whether keys can be pressed: on the iPad, once a keyboard is attached.
     static var isAttached: Bool {
         #if os(iOS)
@@ -344,4 +354,6 @@ enum Keyboard {
 extension EnvironmentValues {
     /// `Keyboard.isAttached`, kept up to date by the iPad's window as keyboards come and go.
     @Entry var hasKeyboard = Keyboard.isAttached
+    /// Whether buttons show their keys under them: see `KeyHint`.
+    @Entry var showsKeyHints = false
 }

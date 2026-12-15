@@ -109,8 +109,8 @@ struct FullScreenTopBar: View, @MainActor Equatable {
     }
 }
 
-/// The shot's name and verdicts, with the keys under them unless they sit beside the close button on
-/// an iPhone on its side. Its own view, so pulling or pinching the photo, which redraws full screen
+/// The shot's name and verdicts, each button with its key under it unless they sit beside the close
+/// button on an iPhone on its side. Its own view, so pulling or pinching the photo, which redraws full screen
 /// every frame, leaves it be.
 struct FullScreenHUD: View, @MainActor Equatable {
     let session: CardSession
@@ -136,33 +136,25 @@ struct FullScreenHUD: View, @MainActor Equatable {
     /// A past import's reject that's still in the Rejected bin.
     private var canRecover: Bool { bucket == .rejected && session.past?.bin != nil }
 
-    var body: some View {
-        if showsKeys {
-            VStack(spacing: 4) {
-                culledHUD
-                ShortcutLegend(items: shortcuts)
-            }
-            .padding(.bottom, 6)
-        } else {
-            culledHUD
-        }
+    @AppStorage(Keyboard.inUseKey) private var keyboardInUse = false
+    @Environment(\.hasKeyboard) private var hasKeyboard
+
+    /// Whether the buttons show their keys under them: always on the Mac; on the iPad while a
+    /// keyboard is attached and was what the user last decided with, not a tap.
+    private var showsKeyHints: Bool {
+        guard showsKeys, route != nil else { return false }
+        #if os(macOS)
+        return true
+        #else
+        return hasKeyboard && keyboardInUse
+        #endif
     }
 
-    /// What `ShortcutLegend` lists for the shot on screen.
-    private var shortcuts: [(key: String, label: String)] {
-        guard route != nil else { return [("← →", "step"), ("Esc", "close")] }
-        var keys: [(key: String, label: String)] = [("X", "reject"), ("C", "keep")]
-        if session.offersPhotos { keys.append(("V", "keep + Photos")) }
-        if !session.autoAdvances { keys.append(("⇧X", "reject and next")) }
-        if stack != nil {
-            keys.append(("↩", "frames"))
-        } else if burst != nil {
-            keys.append(("B", "keep only this"))
-        }
-        if item.kind == .video { keys.append(("K", "play")) }
-        keys.append(("← →", "step"))
-        keys.append(("Esc", isBurstView ? "back to the stack" : "close"))
-        return keys
+    var body: some View {
+        culledHUD
+            .padding(.bottom, showsKeyHints ? KeyHint.height : 0)
+            .environment(\.showsKeyHints, showsKeyHints)
+            .animation(.easeOut(duration: 0.2), value: showsKeyHints)
     }
 
     /// The verdicts stay put from shot to shot, so the thumb learns them: along the bottom of an
@@ -203,6 +195,7 @@ struct FullScreenHUD: View, @MainActor Equatable {
     @ViewBuilder private var burstControl: some View {
         if route != nil, let action = stack.map({ CullControls.BurstAction.open(frames: $0.frames.count, kept: $0.kept) }) ?? (burst != nil ? .keepOnly(count: 1) : nil) {
             BurstButton(action: action) {
+                Keyboard.touched()
                 if stack != nil { session.openBurstView(item.id) } else { session.keepOnlyThis() }
             }
             .font(.callout.weight(.semibold))
@@ -212,7 +205,10 @@ struct FullScreenHUD: View, @MainActor Equatable {
     /// The decision buttons, or for a shot that can't be decided here, what became of it.
     @ViewBuilder private func verdicts(fills: Bool) -> some View {
         if let route {
-            DecisionButtons(route: route, offersPhotos: session.offersPhotos, fills: fills) { session.decide($0) }
+            DecisionButtons(route: route, offersPhotos: session.offersPhotos, fills: fills) {
+                Keyboard.touched()
+                session.decide($0)
+            }
         } else {
             PastVerdict(outcome: outcome, upload: canRecover ? (
                 title: "Upload to \(session.library.destination.displayName)",

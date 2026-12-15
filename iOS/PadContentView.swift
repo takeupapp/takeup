@@ -459,6 +459,7 @@ struct PadContentView: View {
             let extend = press.modifiers.contains(.shift)
             switch press.phase {
             case .down:
+                Keyboard.used()
                 session.moveFocus(direction, extend: extend)
                 stopArrowRepeat()
                 let key = press.key
@@ -487,6 +488,7 @@ struct PadContentView: View {
     /// through the key command itself.
     private func fallbackKey(_ key: KeyEquivalent, _ modifiers: UIKeyModifierFlags) {
         if let direction = CardSession.Direction(key) {
+            Keyboard.used()
             session.moveFocus(direction, extend: modifiers.contains(.shift))
         } else {
             _ = session.perform(key, command: modifiers.contains(.command), shift: modifiers.contains(.shift))

@@ -25,7 +25,7 @@ extension CardSession {
     /// meaning in the grid, full screen and a burst. Whether the key did anything.
     func perform(_ key: KeyEquivalent, command: Bool, shift: Bool = false) -> Bool {
         let done = performKey(key, command: command, shift: shift)
-        if done, !command, ["x", "X", "c", "v", "b", "B", .return].contains(key) { ShortcutLegend.used() }
+        if done { Keyboard.used() }
         return done
     }
 
