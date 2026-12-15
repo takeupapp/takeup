@@ -188,7 +188,11 @@ struct PadContentView: View {
         .tabBarMinimizeBehavior(.never)
         .modifier(BottomAccessory(isEnabled: !session.isPicking && (session.past != nil || phoneStatus.hasNews)) {
             if let past = session.past {
-                PastImportAccessory(past: past) { Task { await session.closePast() } }
+                // Past imports are opened from the Imports tab, so Done goes back there.
+                PastImportAccessory(past: past) {
+                    phoneTab = .imports
+                    Task { await session.closePast() }
+                }
             } else {
                 phoneStatus
             }
@@ -196,9 +200,8 @@ struct PadContentView: View {
     }
 
     private var phoneStatus: StatusBar {
-        StatusBar(session: session, library: model.library, importer: model.importer, isCompact: true) {
-            phoneTab = .imports
-        }
+        StatusBar(session: session, library: model.library, importer: model.importer, isCompact: true,
+                  showImports: { phoneTab = .imports }, showSettings: { phoneTab = .settings })
     }
 
     private var workspace: some View {
