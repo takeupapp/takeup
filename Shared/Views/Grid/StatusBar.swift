@@ -13,32 +13,63 @@ struct StatusBar: View {
     var isCompact = false
     /// Shows imports, where they're a tab rather than a panel.
     var showImports: (() -> Void)?
+    /// Shows settings, where they're a tab rather than a sheet.
+    var showSettings: (() -> Void)?
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
 
     var body: some View {
         if isCompact { compactBar } else { fullBar }
     }
 
+    @ViewBuilder
     private var compactBar: some View {
-        Button { showImports?() } label: {
-            HStack(spacing: 10) {
-                mostPressingLabel
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if case .uploading = importer.activity {
-                    ProgressView(value: importer.uploadProgress)
-                        .frame(width: 70)
-                } else if case .copying = CopyAhead.shared.state, importer.activity == .idle {
-                    ProgressView(value: CopyAhead.shared.progress)
-                        .frame(width: 70)
-                }
-            }
-            .font(.footnote.weight(.medium))
-            .lineLimit(1)
-            .padding(.horizontal, 16)
-            .contentShape(Rectangle())
+        if let link = compactLink {
+            Button(action: link.go) { compactLine(isLink: true) }
+                .buttonStyle(.plain)
+                .accessibilityHint(link.hint)
+        } else {
+            compactLine(isLink: false)
+                .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("Shows imports")
+    }
+
+    /// A chevron, as on a list row, marks the line as going somewhere when tapped.
+    private func compactLine(isLink: Bool) -> some View {
+        HStack(spacing: 10) {
+            mostPressingLabel
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if case .uploading = importer.activity {
+                ProgressView(value: importer.uploadProgress)
+                    .frame(width: 70)
+            } else if case .copying = CopyAhead.shared.state, importer.activity == .idle {
+                ProgressView(value: CopyAhead.shared.progress)
+                    .frame(width: 70)
+            }
+            if isLink {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.footnote.weight(.medium))
+        .lineLimit(1)
+        .padding(.horizontal, 16)
+        .contentShape(Rectangle())
+    }
+
+    /// Where tapping the compact line goes: only where there's more to see about what it says.
+    private var compactLink: (go: () -> Void, hint: String)? {
+        switch mostPressing {
+        case .upload:
+            showImports.map { ($0, "Shows imports") }
+        case .card(let card) where importer.erasesWhenUploaded(card) || importer.pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }):
+            showImports.map { ($0, "Shows imports") }
+        case .destination where library.status == .notConnected:
+            showSettings.map { ($0, "Shows settings") }
+        case .card, .copyAhead, .destination:
+            nil
+        }
     }
 
     private enum Subject {
