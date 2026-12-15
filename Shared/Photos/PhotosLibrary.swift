@@ -6,33 +6,16 @@ import Foundation
 import Photos
 import Synchronization
 
-/// Settings → Destination → Photos: whether shots are added to the Photos library as well as imported, whether a
-/// keeper goes there unless the user says otherwise, and what of each goes. Off unless the user
-/// turns it on.
+/// Settings → Destination → Photos: whether shots the user sends there are added to the Photos
+/// library as well as imported, and what of each goes. Off unless the user turns it on.
 nonisolated enum PhotosOption {
     static let key = "addsToPhotos"
     static let rawKey = "photosIncludesRaw"
-    /// Set for every keeper to go to Photos unless the user takes it off, rather than only those they choose.
-    static let everyKey = "photosAddsEveryKeeper"
 
-    /// Which keepers go to Photos when the user hasn't said.
-    enum Shots: Sendable {
-        /// None: only those the user sends there.
-        case marked
-        /// All of them, except those the user takes off.
-        case every
-    }
-
-    /// Which shots imported to `destination` are added to Photos as well, when the user hasn't said;
-    /// nil when none can be, as when Photos is the destination itself.
-    static func shots(to destination: Destination = NAS.destination, in defaults: UserDefaults = Sandbox.defaults) -> Shots? {
-        guard isAvailable, destination.kind != .photos, defaults.bool(forKey: key) else { return nil }
-        return defaults.bool(forKey: everyKey) ? .every : .marked
-    }
-
-    /// Whether shots can be sent to Photos as well as to the destination.
-    static func isOn(in defaults: UserDefaults = Sandbox.defaults) -> Bool {
-        shots(in: defaults) != nil
+    /// Whether shots imported to `destination` can be sent to Photos as well: never when Photos is
+    /// the destination itself.
+    static func isOn(to destination: Destination = NAS.destination, in defaults: UserDefaults = Sandbox.defaults) -> Bool {
+        isAvailable && destination.kind != .photos && defaults.bool(forKey: key)
     }
 
     /// On unless turned off: without its RAW file, a RAW and JPEG shot is never wholly copied, so

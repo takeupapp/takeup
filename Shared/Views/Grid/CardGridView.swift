@@ -201,9 +201,8 @@ private struct ScrollRequest: View {
 private struct GridRows: View {
     let session: CardSession
 
-    /// Read for the tiles through the session; here so changing them in Settings redraws them.
+    /// Read for the tiles through the session; here so changing it in Settings redraws them.
     @AppStorage(PhotosOption.key) private var addsToPhotos = false
-    @AppStorage(PhotosOption.everyKey) private var addsEvery = false
 
     @AccessibilityFocusState private var spokenShot: MediaItem.ID?
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
@@ -418,7 +417,7 @@ extension CardSession {
             return past == nil ? "Every shot is rejected" : "Nothing imported"
         case .photos:
             #if os(macOS)
-            return "Nothing is going to Photos yet. Click the Photos button on a shot, or press P, to add it."
+            return "Nothing is going to Photos yet. Click the Photos button on a shot, or press V, to add it."
             #else
             return "Nothing is going to Photos yet. Tap the Photos button on a shot to add it."
             #endif

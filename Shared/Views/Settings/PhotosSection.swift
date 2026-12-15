@@ -4,14 +4,12 @@
 
 import SwiftUI
 
-/// In Destination, below where imports go: whether shots go to the Photos library as well, and
-/// whether a keeper goes there unless taken off or only once sent. Turning it on asks for access to
-/// add to Photos. With Photos as the destination, Destination shows only `PhotosRawToggle`.
+/// In Destination, below where imports go: whether shots can be sent to the Photos library as
+/// well. Turning it on asks for access to add to Photos. With Photos as the destination, Destination shows only `PhotosRawToggle`.
 struct PhotosSection: View {
     let destination: Destination
 
     @AppStorage(PhotosOption.key) private var isOn = false
-    @AppStorage(PhotosOption.everyKey) private var addsEvery = false
     @State private var refused = false
 
     var body: some View {
@@ -19,10 +17,6 @@ struct PhotosSection: View {
             Toggle("Also add to Photos", isOn: Binding(get: { isOn && PhotosOption.isAvailable }, set: turn))
                 .disabled(!PhotosOption.isAvailable)
             if isOn, PhotosOption.isAvailable {
-                Picker("New keepers", selection: $addsEvery) {
-                    Text("Go to Photos too").tag(true)
-                    Text("Stay off Photos").tag(false)
-                }
                 PhotosRawToggle()
                 #if TEST_MODE
                 if Sandbox.isTestMode, !TestPhotos.shared.usesRealLibrary {
@@ -46,11 +40,11 @@ struct PhotosSection: View {
         guard PhotosOption.isAvailable else { return "Shots aren't added to Photos with the sample shots." }
         guard isOn else { return "Add shots to your Photos library too, to edit and share them on your other devices." }
         #if os(macOS)
-        let how = "Click a shot's Photos button or press P"
+        let how = "Click a shot's Photos button or press V"
         #else
         let how = "Tap a shot's Photos button"
         #endif
-        return addsEvery ? "Every keeper goes to Photos too. \(how) to keep one off." : "\(how) to add it to Photos."
+        return "\(how) to add it to Photos."
     }
 
     private func turn(_ on: Bool) {

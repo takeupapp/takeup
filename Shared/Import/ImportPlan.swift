@@ -47,8 +47,6 @@ struct ImportPlan: Identifiable {
     let photosShots: Set<String>
     /// Shots sent to Photos that aren't added, as everything of them is at the destination already.
     let photosSkipped: Int
-    /// Whether every keeper imported is added to Photos, as Settings has them go unless taken off.
-    let photosTakesEvery: Bool
     let photosIncludesRaw: Bool
     /// Files of the selected shots that aren't imported to Photos as the destination, so stay on the
     /// card, and so do their shots when it's erased: what Photos doesn't take, and the rest of a shot
@@ -174,15 +172,12 @@ struct ImportPlan: Identifiable {
         nasFiles = onNAS.flatMap(\.files)
         cardShots = (selected + rejected + onNAS).map(\.files)
         nasCopies = session.nasCopies
-        let alsoToPhotos = PhotosOption.shots(to: target.destination)
-        let forPhotos = alsoToPhotos == nil ? [] : selected.filter(session.isForPhotos)
+        let forPhotos = PhotosOption.isOn(to: target.destination) ? selected.filter(session.isForPhotos) : []
         // Those of which only an edit or a clip's extras are imported have nothing for Photos.
         let photosTransfers = transfers.filter { !CardScanner.isSideFile($0.file.ext) }
         photosShots = Set(forPhotos.map(\.shotPath)).intersection(photosTransfers.map(\.shot))
-        // Only those already wholly there, which with every keeper going is nothing to mention.
         let importing = Set(transfers.map(\.shot))
-        photosSkipped = alsoToPhotos == .every ? 0 : forPhotos.count { !importing.contains($0.shotPath) }
-        photosTakesEvery = alsoToPhotos == .every && forPhotos.count == selected.count
+        photosSkipped = forPhotos.count { !importing.contains($0.shotPath) }
         photosIncludesRaw = includesRaw
         copiedAheadBytes = CopyAhead.shared.copiedBytes(of: transfers.map(\.file) + rejected.flatMap(\.files))
         let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])

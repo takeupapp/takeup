@@ -17,16 +17,15 @@ extension CardSession {
     }
 
     /// Whether shots can go to Photos as well as to the destination.
-    var offersPhotos: Bool { past == nil && PhotosOption.shots(to: destination) != nil }
+    var offersPhotos: Bool { past == nil && PhotosOption.isOn(to: destination) }
 
-    /// Whether `item` is to be added to Photos once it's imported: a keeper the user sent there, or
-    /// didn't take off when every keeper goes.
+    /// Whether `item` is to be added to Photos once it's imported: a keeper the user sent there.
     func isForPhotos(_ item: MediaItem) -> Bool { forPhotos(item) }
 
     /// `isForPhotos` for many shots, with Settings read once for them all.
     var forPhotos: (MediaItem) -> Bool {
-        guard past == nil, let shots = PhotosOption.shots(to: destination) else { return { _ in false } }
-        return { self.bucket(of: $0) == .selected && self.photos.decision(for: $0) ?? (shots == .every) }
+        guard offersPhotos else { return { _ in false } }
+        return { self.bucket(of: $0) == .selected && self.photos.decision(for: $0) == true }
     }
 
     /// Nil for a shot whose route can't change: one already at the destination, or in a past import.

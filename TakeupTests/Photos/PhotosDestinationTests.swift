@@ -48,13 +48,11 @@ struct PhotosDestinationTests {
 
     @Test func shotsAreAddedAsWellOnlyAsChosen() throws {
         let defaults = try UserDefaults.forTesting()
-        #expect(PhotosOption.shots(to: nas, in: defaults) == nil)
+        #expect(!PhotosOption.isOn(to: nas, in: defaults))
         defaults.set(true, forKey: PhotosOption.key)
-        #expect(PhotosOption.shots(to: nas, in: defaults) == .marked)
-        defaults.set(true, forKey: PhotosOption.everyKey)
-        #expect(PhotosOption.shots(to: nas, in: defaults) == .every)
+        #expect(PhotosOption.isOn(to: nas, in: defaults))
         // Photos as the destination has every keeper already.
-        #expect(PhotosOption.shots(to: photos, in: defaults) == nil)
+        #expect(!PhotosOption.isOn(to: photos, in: defaults))
     }
 
     @Test func rawFilesGoToPhotosUnlessTurnedOff() throws {
@@ -171,7 +169,7 @@ nonisolated final class AddedAssets: Sendable {
 
 /// Imports to Photos as the destination, and every keeper added as well as uploaded.
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(2)), .restoringDefaults(PhotosOption.key, PhotosOption.rawKey, PhotosOption.everyKey))
+@Suite(.serialized, .timeLimit(.minutes(2)), .restoringDefaults(PhotosOption.key, PhotosOption.rawKey))
 struct PhotosDestinationImportTests {
     let base: URL
     let card: URL
@@ -310,21 +308,15 @@ struct PhotosDestinationImportTests {
         if nas.fileExists { try FileManager.default.removeItem(at: nas) }
         try FileManager.default.createDirectory(at: nas.appending(path: NAS.importFolder), withIntermediateDirectories: true)
         Sandbox.defaults.set(true, forKey: PhotosOption.key)
-        Sandbox.defaults.set(true, forKey: PhotosOption.everyKey)
         Sandbox.defaults.set(false, forKey: PhotosOption.rawKey)
-        defer {
-            Sandbox.defaults.removeObject(forKey: PhotosOption.key)
-            Sandbox.defaults.removeObject(forKey: PhotosOption.everyKey)
-        }
+        defer { Sandbox.defaults.removeObject(forKey: PhotosOption.key) }
         let session = CardSession(library: NASIndex(), rejects: rejects)
         await session.open(card)
-        // Every keeper goes unless it's taken off.
-        #expect(PhotosOption.shots() == .every)
+        session.send(session.items.map(\.id), to: .destinationAndPhotos)
         #expect(session.items.allSatisfy(session.isForPhotos))
         rejects.set(session.items.filter { $0.stem == "DSCF0002" }, rejected: true)
         var plan = ImportPlan(session: session)
         plan.macFreeBytes = 100_000_000_000
-        #expect(plan.photosTakesEvery)
         #expect(plan.photosShots.map { ($0 as NSString).lastPathComponent } == ["DSCF0001"])
 
         let added = AddedAssets()

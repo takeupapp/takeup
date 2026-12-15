@@ -36,7 +36,7 @@ struct PhotosAssetTests {
 
 /// Imports with shots marked for Photos, against the sandbox's NAS folder.
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(2)), .restoringDefaults(PhotosOption.key, PhotosOption.rawKey, PhotosOption.everyKey))
+@Suite(.serialized, .timeLimit(.minutes(2)), .restoringDefaults(PhotosOption.key, PhotosOption.rawKey))
 struct PhotosImportTests {
     let base: URL
     let card: URL
@@ -202,23 +202,6 @@ struct PhotosImportTests {
         #expect(session.route(of: shots[2]) == .destination)
         session.redo()
         #expect(shots.allSatisfy { session.route(of: $0) == .destination })
-    }
-
-    @Test func everyKeeperGoesUnlessTakenOff() async throws {
-        defer {
-            Sandbox.defaults.removeObject(forKey: PhotosOption.key)
-            Sandbox.defaults.removeObject(forKey: PhotosOption.everyKey)
-        }
-        Sandbox.defaults.set(true, forKey: PhotosOption.everyKey)
-        let session = CardSession(library: NASIndex(), rejects: rejects, photos: picks)
-        await session.open(card)
-        let off = try #require(session.items.first { $0.stem == "DSCF0003" })
-        #expect(session.items.allSatisfy(session.isForPhotos))
-        session.togglePhotos([off.id])
-        #expect(session.route(of: off) == .destination)
-        let plan = ImportPlan(session: session)
-        #expect(plan.photosShots.map { ($0 as NSString).lastPathComponent }.sorted() == ["DSCF0001", "DSCF0002"])
-        #expect(!plan.photosTakesEvery)
     }
 
     @Test func thePhotosTabKeepsItsShotsUntilRefreshed() async throws {

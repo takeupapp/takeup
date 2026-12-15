@@ -187,16 +187,13 @@ struct ImportPlanView: View {
     }
 
     #if os(macOS)
-    static let photosHow = "Click the Photos button on a shot, or press P, to add it to Photos as well"
+    static let photosHow = "Click the Photos button on a shot, or press V, to add it to Photos as well"
     #else
     static let photosHow = "Tap the Photos button on a shot to add it to Photos as well"
     #endif
 
     private var photosDetails: [String] {
         var details: [String] = []
-        if plan.photosTakesEvery {
-            details.append("Every keeper, as set in Settings → Destination")
-        }
         if !plan.photosShots.isEmpty {
             details.append("Once \(plan.photosShots.count == 1 ? "it's" : "they're") \(plan.destination.located)\(plan.photosIncludesRaw ? ", with RAW files paired" : "")")
         }
