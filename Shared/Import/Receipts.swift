@@ -27,8 +27,10 @@ nonisolated struct CardReceipt: Equatable, Sendable {
     var outcome: ImportRecord.CardOutcome?
     /// Shots erasing left on the card, as they couldn't be confirmed elsewhere.
     var keptOnCard = 0
-    /// Every file of its import has arrived.
-    var hasArrived = false
+    /// Where its import's files are, once every one has arrived.
+    var arrival: UploadReceipt.Arrival?
+
+    var hasArrived: Bool { arrival != nil }
 }
 
 /// Imports whose every file has arrived, newest first, with what can honestly be said of them.
@@ -39,6 +41,25 @@ nonisolated struct UploadReceipt: Equatable, Sendable {
         let importID: ImportRecord.ID
         let cardName: String
         let shots: Int
+        /// Every destination its files went to, more than one when part of it was sent elsewhere.
+        let places: [Place]
+        /// Files that couldn't be read off the card, so are only on it.
+        var unread = 0
+
+        init(importID: ImportRecord.ID, cardName: String, shots: Int, places: [Place], unread: Int = 0) {
+            self.importID = importID
+            self.cardName = cardName
+            self.shots = shots
+            self.places = places
+            self.unread = unread
+        }
+
+        init(importID: ImportRecord.ID, cardName: String, shots: Int, destination: Destination, claim: Claim, unread: Int = 0) {
+            self.init(importID: importID, cardName: cardName, shots: shots, places: [Place(destination: destination, claim: claim)], unread: unread)
+        }
+    }
+
+    struct Place: Equatable, Sendable {
         let destination: Destination
         let claim: Claim
     }
@@ -65,7 +86,7 @@ extension Importer {
             importID: job.id, card: choice.card, volume: choice.volume, cardName: job.cardName, shots: job.shots,
             rejectsSetAside: job.rejectedShots, unread: job.unread ?? [],
             destination: target(job.destination).destination, readsCard: job.readsCard != nil, safety: safety(of: choice.card),
-            outcome: job.card, keptOnCard: job.keptOnCard ?? 0, hasArrived: job.isFinished
+            outcome: job.card, keptOnCard: job.keptOnCard ?? 0, arrival: job.isFinished ? arrival(of: job) : nil
         )
     }
 
@@ -80,26 +101,41 @@ extension Importer {
             cardReceipt?.outcome = job.card
             cardReceipt?.keptOnCard = job.keptOnCard ?? 0
         }
+        // Erasing after the upload ejects the card only after its import has let go of it.
+        if receipt.safety == .safeToRemove(isEjected: false), let doneCard, doneCard.isEjected, doneCard.card.isSameCard(as: receipt.card) {
+            cardReceipt?.safety = .safeToRemove(isEjected: true)
+        }
         guard !receipt.safety.isSafeToRemove else { return }
         var safety = safety(of: receipt.card)
         if safety == .notImported { safety = .safeToRemove(isEjected: false) }
         if safety != receipt.safety { cardReceipt?.safety = safety }
     }
 
+    /// Where `job`'s files are, each place claimed only as far as it can be known.
+    func arrival(of job: ImportRecord) -> UploadReceipt.Arrival {
+        // nil is the NAS, where an import with no destination of its own goes.
+        var destinations: [Destination?] = []
+        for entry in job.entries where !destinations.contains(job.destination(of: entry)) { destinations.append(job.destination(of: entry)) }
+        let places = (destinations.isEmpty ? [job.destination] : destinations).map { destination in
+            let target = target(destination)
+            let destination = target.destination
+            let claim: UploadReceipt.Claim = if destination.kind == .photos {
+                .addedToPhotos
+            } else if let service = destination.cloudService {
+                .inCloudFolder(service)
+            } else {
+                target.store.canReadBack ? .checked : .unchecked
+            }
+            return UploadReceipt.Place(destination: destination, claim: claim)
+        }
+        return UploadReceipt.Arrival(importID: job.id, cardName: job.cardName, shots: job.shots, places: places, unread: job.unread?.count ?? 0)
+    }
+
     @discardableResult
     func noteArrived(_ job: ImportRecord) -> UploadReceipt.Arrival {
-        let target = target(job.destination)
-        let destination = target.destination
-        let claim: UploadReceipt.Claim = if destination.kind == .photos {
-            .addedToPhotos
-        } else if let service = destination.cloudService {
-            .inCloudFolder(service)
-        } else {
-            target.store.canReadBack ? .checked : .unchecked
-        }
-        let arrival = UploadReceipt.Arrival(importID: job.id, cardName: job.cardName, shots: job.shots, destination: destination, claim: claim)
+        let arrival = arrival(of: job)
         uploadReceipt = UploadReceipt(arrivals: [arrival] + (uploadReceipt?.arrivals ?? []).filter { $0.importID != job.id })
-        if cardReceipt?.importID == job.id { cardReceipt?.hasArrived = true }
+        if cardReceipt?.importID == job.id { cardReceipt?.arrival = arrival }
         return arrival
     }
 }

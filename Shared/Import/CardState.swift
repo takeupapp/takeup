@@ -36,6 +36,12 @@ nonisolated struct CardState: Equatable, Sendable {
             self.init(.keep, "Keep \(name) in", "until it's uploaded")
         case .neededUntilErased:
             self.init(.keep, "Keep \(name) in", "until it's erased")
+        case .eraseStopped:
+            #if os(macOS)
+            self.init(.safe, "Safe to eject \(name)", "It won't be erased then.")
+            #else
+            self.init(.safe, "\(name) can come out", "It won't be erased then.")
+            #endif
         case .safeToRemove(isEjected: true):
             self.init(.safe, "\(name) is ejected", "You can take it out.")
         case .safeToRemove(isEjected: false):

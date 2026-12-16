@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import Foundation
+import Synchronization
 import Testing
 @testable import Takeup
 
@@ -56,7 +57,7 @@ extension ImporterEraseTests {
         importer.startWorking()
         try await until("the import arrives") { importer.uploadReceipt != nil }
         let arrival = try #require(importer.uploadReceipt?.arrivals.first)
-        #expect(arrival.claim == .checked)
+        #expect(arrival.places.first?.claim == .checked)
         #expect(arrival.shots == 2)
         #expect(importer.uploadReceipt?.title == "All 2 shots from SANDCARD are \(NAS.destination.located)")
         #expect(importer.uploadReceipt?.shortTitle == "All 2 shots \(NAS.destination.located)")
@@ -97,6 +98,22 @@ extension ImporterEraseTests {
         importer.dismissCardReceipt()
         #expect(importer.cardReceipt == nil)
     }
+
+    /// Its sheet said the rest, so Done has no receipt follow it, but VoiceOver still hears that the card stays in.
+    @Test func doneWithACardReadFromSaysToLeaveItIn() async throws {
+        let importer = importer(setting: { .never })
+        try await copyCard(importer, .never)
+        let id = try #require(importer.jobs.first?.id)
+        try importer.update(id) { $0.readsCard = card }
+        importer.readsCard = true
+        let speak = Announcer.speak
+        defer { Announcer.speak = speak }
+        let said = Mutex<[String]>([])
+        Announcer.speak = { message, _ in if message.contains("SANDCARD") { said.withLock { $0.append(message) } } }
+        importer.finishReadingCard()
+        #expect(importer.cardReceipt == nil)
+        #expect(said.withLock { $0 } == ["Keep SANDCARD in until it's uploaded."])
+    }
 }
 
 /// What an upload receipt claims of each kind of destination.
@@ -116,18 +133,54 @@ struct UploadReceiptTests {
     }
 
     @Test func eachDestinationIsClaimedOnlyAsFarAsItCanBeKnown() throws {
-        #expect(arrival(at: NAS.destination)?.claim == .checked)
-        #expect(arrival(at: Destination(kind: .photos))?.claim == .addedToPhotos)
-        #expect(arrival(at: NAS.destination, store: Unreadable(base: MountedNAS(root: URL.testFolder)))?.claim == .unchecked)
+        #expect(arrival(at: NAS.destination)?.places.first?.claim == .checked)
+        #expect(arrival(at: Destination(kind: .photos))?.places.first?.claim == .addedToPhotos)
+        #expect(arrival(at: NAS.destination, store: Unreadable(base: MountedNAS(root: URL.testFolder)))?.places.first?.claim == .unchecked)
         let dropbox = CloudService(name: "Dropbox")
         let place = try FolderBench().place().stored(.cloud, service: dropbox, name: "Dropbox", named: .service)
         let cloud = Destination(kind: .folder, folder: place)
         let copied = try #require(arrival(at: cloud))
-        #expect(copied.claim == .inCloudFolder(dropbox))
+        #expect(copied.places.first?.claim == .inCloudFolder(dropbox))
         let receipt = UploadReceipt(arrivals: [copied])
         #expect(receipt.title == "All 4 shots from SANDCARD are copied to Dropbox")
         #expect(receipt.shortTitle == "All 4 shots copied to Dropbox")
         #expect(receipt.detail.contains("Takeup can't tell when that's done"))
+    }
+
+    @Test func anImportSentElsewherePartwayIsClaimedAtEveryPlace() throws {
+        let drive = Destination(kind: .folder, folder: try FolderBench().place())
+        let importer = Importer(target: { destination in
+            let destination = destination ?? NAS.destination
+            let store: any NASStore = destination == drive ? Unreadable(base: MountedNAS(root: URL.testFolder)) : MountedNAS(root: URL.testFolder)
+            return NAS.Target(destination: destination, key: destination.summary, store: store)
+        }, eraseSetting: { .never }) { _, _ in }
+        var record = ImportRecord(id: UUID(), started: .now, cardName: "SANDCARD", shots: 2, rejectedShots: 0, entries: [
+            ImportRecord.Entry(shot: "/CARD/A", folder: "", originalName: "A.JPG", size: 1, hash: "a", state: .uploaded),
+            ImportRecord.Entry(shot: "/CARD/B", folder: "", originalName: "B.JPG", size: 1, hash: "b", state: .uploaded),
+        ])
+        record.entries[0].sentTo = 0
+        record.earlierDestinations = [drive]
+        record.destination = NAS.destination
+        let arrival = importer.noteArrived(record)
+        #expect(arrival.places.map(\.destination) == [drive, NAS.destination])
+        #expect(arrival.places.map(\.claim) == [.unchecked, .checked])
+        let receipt = try #require(importer.uploadReceipt)
+        #expect(receipt.title == "All 2 shots from SANDCARD are \(drive.located) or \(NAS.destination.located)")
+        #expect(receipt.detail.contains(UploadReceipt.Claim.unchecked.detail(at: drive)))
+        #expect(receipt.detail.contains(UploadReceipt.Claim.checked.detail(at: NAS.destination)))
+    }
+
+    @Test func filesLeftOnTheCardAreNeverCountedAsAll() {
+        let importer = Importer(eraseSetting: { .never }) { _, _ in }
+        var record = ImportRecord(id: UUID(), started: .now, cardName: "SANDCARD", shots: 40, rejectedShots: 0, entries: [])
+        record.unread = ["DCIM/A.JPG", "DCIM/B.JPG"]
+        importer.noteArrived(record)
+        let receipt = importer.uploadReceipt
+        #expect(receipt?.title == "40 shots from SANDCARD are \(NAS.destination.located)")
+        #expect(receipt?.shortTitle == "40 shots \(NAS.destination.located), 2 only on the card")
+        #expect(receipt?.detail.hasSuffix("2 files are still only on the card, as they couldn't be read.") == true)
+        #expect(record.unreadNote == "2 files are still only on the card, as they couldn't be read")
+        #expect(record.summary(rejectsExpire: nil).headline == record.unreadNote)
     }
 
     @Test func theLatestArrivalComesFirst() {

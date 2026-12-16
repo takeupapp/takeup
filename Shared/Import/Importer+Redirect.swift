@@ -37,7 +37,7 @@ extension Importer {
         unsaved.remove(id)
         troubled[id] = nil
         Self.note("Import from \(record.cardName) (\(id)): \(record.stagedCount) files now go to \(target(new).key) instead of \(target(old).key), where \(record.entries.filter { $0.sentTo != nil }.count) have gone\(record.notErased == .sentElsewhere ? "; its card won't be erased" : "")")
-        retryAll()
+        retry(id)
     }
 
     /// Every card that's open, being imported or waiting to be erased.

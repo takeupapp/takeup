@@ -11,6 +11,15 @@ import UIKit
 extension Importer {
     // MARK: The card
 
+    /// Leaves a card whose shots are uploaded straight from it. Its sheet said all a receipt would
+    /// but the card's state, which VoiceOver hears instead.
+    func finishReadingCard() {
+        finish(.leave)
+        guard let receipt = cardReceipt else { return }
+        Announcer.say(receipt.cardState.spoken, .important)
+        dismissCardReceipt()
+    }
+
     /// Leaves the card, or erases what's safe to, or leaves it in the reader to be erased once the
     /// upload is done, as the user chose. A card that's left, or erased with nothing left on it, is
     /// ejected if `ejectsCard`.
@@ -319,7 +328,15 @@ extension Importer {
     /// uploaded no longer will be, until it's opened and chosen again. True if it was waiting.
     @discardableResult
     func cardClosed(_ card: URL) -> Bool {
-        cancelErasing(card, because: .cardClosed)
+        cardLetGo(card)
+        return cancelErasing(card, because: .cardClosed)
+    }
+
+    /// `card` was let go of: closed, or another picked where it was. One without a volume ID can't be
+    /// told from whatever is there next, so what was said of it isn't said again.
+    func cardLetGo(_ card: URL) {
+        if let doneCard, doneCard.volume == nil, doneCard.card.isSameCard(as: card) { self.doneCard?.hasLeftReader = true }
+        if let cardReceipt, cardReceipt.volume == nil, cardReceipt.card.isSameCard(as: card) { dismissCardReceipt() }
     }
 
     /// The card, or a folder on it, went with `volume`, even if it's mounted again at once.
@@ -365,6 +382,7 @@ extension Importer {
     /// called off by the user, leaves the card undecided, so `offerCardChoice` asks about it again.
     func skipErasing(_ job: ImportRecord, because reason: ImportRecord.NotErased) {
         unansweredChecks.forget(job.id)
+        if troubles[job.id]?.isErasing == true { troubles[job.id] = nil }
         stampsSinceCopied[job.id] = nil
         // Cut short earlier, as by a crash.
         let partly = job.eraseStarted == true
@@ -479,7 +497,7 @@ extension Importer {
     /// waits; `done()` comes back to it.
     var cardsToErase: [ImportRecord] {
         history.filter { job in
-            guard job.erasesWhenUploaded, let card = job.pendingErase?.card else { return false }
+            guard job.erasesWhenUploaded, !hasGivenUp(on: job.id), let card = job.pendingErase?.card else { return false }
             return step == .idle || choice?.card.isSameCard(as: card) != true
         }
     }
@@ -512,6 +530,27 @@ extension Importer {
         mutating func forget(_ id: ImportRecord.ID) { rows[id] = nil }
     }
 
+    /// Notes that erasing `job`'s card after its upload couldn't go ahead. Something only the user can
+    /// put right gets as many rounds as an upload, and is then left, card untouched, until they try
+    /// again; a destination that's away is waited for. True once it's given up on.
+    private func noteEraseTrouble(_ job: ImportRecord, _ problem: UploadProblem) -> Bool {
+        var trouble = troubles[job.id] ?? UploadTrouble(problem: problem)
+        trouble.problem = problem
+        trouble.isErasing = true
+        trouble.attempt = problem.needsUser ? trouble.attempt + 1 : 0
+        trouble.hasGivenUp = problem.needsUser && trouble.attempt >= Self.roundsBeforeGivingUp
+        if troubles[job.id] != trouble { troubles[job.id] = trouble }
+        guard trouble.hasGivenUp else { return false }
+        Self.problem("Stopped trying to erase \(job.cardName) after its import (\(job.id)) after \(Self.roundsBeforeGivingUp) rounds, until it's asked for: \(problem.message)")
+        tell("\(job.cardName) wasn't erased", "\(problem.message) \(Self.eraseGivenUpNote(cardName: job.cardName))")
+        return true
+    }
+
+    /// What's said once erasing a card after its upload is no longer tried by itself.
+    nonisolated static func eraseGivenUpNote(cardName: String) -> String {
+        "Nothing on \(cardName) was deleted, and it can come out. Choose Try Again in Imports once it's put right."
+    }
+
     /// Erases each card that waited for its import to be uploaded, if it's still in the reader:
     /// the shots whose files are all confirmed at the destination, and the rejects. Returns why any
     /// destination couldn't be reached to confirm them, to try again like an upload.
@@ -524,11 +563,12 @@ extension Importer {
             // Called off, or the card taken up again, meanwhile.
             guard cardsToErase.contains(where: { $0.id == job.id }) else { return }
             noteStopped(problem, error)
-            problems.append(problem)
+            if !noteEraseTrouble(job, problem) { problems.append(problem) }
         }
         func waitToSave(_ job: ImportRecord) {
             waiting.insert(job.id)
-            problems.append(.needsAttention("\(job.cardName) isn't being erased, as Takeup couldn't save that first. Check that this \(Device.name) has free space."))
+            let problem = UploadProblem.needsAttention("\(job.cardName) isn't being erased, as Takeup couldn't save that first. Check that this \(Device.name) has free space.")
+            if !noteEraseTrouble(job, problem) { problems.append(problem) }
         }
         // Looked up afresh each time, as any may be called off while another is erased.
         while let job = cardsToErase.first(where: { !waiting.contains($0.id) }), let erase = job.pendingErase {
@@ -607,6 +647,7 @@ extension Importer {
                 continue
             }
             let report = EraseReport(erasedShots: deletion.erasedShots, kept: verdict.kept + deletion.kept, failed: deletion.failed, interrupted: deletion.interrupted)
+            troubles[job.id] = nil
             saveErased(job.id, report)
             Self.note("\(job.cardName) after its upload: \(report.erasedShots) shots erased, \(report.kept.count) left on it, \(report.failed.count) files couldn't be deleted\(report.interrupted ? ", and it was removed partway" : "")")
             let isEjected = !report.interrupted && report.failed.isEmpty && report.kept.isEmpty && ejectErased(erase.card, of: job)

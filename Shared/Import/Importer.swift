@@ -100,7 +100,7 @@ final class Importer {
         var hasLeftReader = false
 
         func isCard(_ card: URL, volume: String?) -> Bool {
-            self.card.isSameCard(as: card) && self.volume == volume
+            self.card.isSameCard(as: card) && self.volume == volume && (volume != nil || !hasLeftReader)
         }
     }
 
@@ -216,6 +216,9 @@ final class Importer {
     /// The wait for the destination VoiceOver has been told of, as each retry ends in it again.
     @ObservationIgnored private var announcedWait: UploadProblem?
     @ObservationIgnored let network = NWPathMonitor()
+    /// Counts each time the system may have cut an upload short: the Mac sleeping or waking, the app
+    /// leaving or coming back to the foreground, or the network changing.
+    @ObservationIgnored private(set) var interruptions = 0
     /// The imports whose cards are having files deleted from them, or are about to, which can't be
     /// called off, and whether each card has left the reader since. One can be erased after its upload
     /// while another is erased now.
@@ -482,8 +485,11 @@ final class Importer {
     /// share is mounted.
     func watchForNAS() {
         network.pathUpdateHandler = { [weak self] path in
-            guard path.status == .satisfied else { return }
-            Task { @MainActor in self?.retrySoon() }
+            let isSatisfied = path.status == .satisfied
+            Task { @MainActor in
+                self?.noteInterruption()
+                if isSatisfied { self?.retrySoon() }
+            }
         }
         network.start(queue: .global(qos: .utility))
         #if os(macOS)
@@ -505,7 +511,19 @@ final class Importer {
                 Task { @MainActor in self?.retrySoon() }
             })
         }
+        #if os(macOS)
+        let interrupting = [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification]
+        #else
+        let interrupting = [UIApplication.didEnterBackgroundNotification, UIApplication.willEnterForegroundNotification]
+        #endif
+        for name in interrupting {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.noteInterruption() }
+            })
+        }
     }
+
+    func noteInterruption() { interruptions += 1 }
 
     /// Waiting for a destination is cut short, and for a card, but not for something the user has to
     /// put right, which a network change says nothing of. Nothing given up on is tried again.
@@ -531,6 +549,11 @@ final class Importer {
     func tryAgain(_ id: ImportRecord.ID) {
         guard troubles[id] != nil else { return nudge() }
         Self.note("Trying the import \(id) again, as asked")
+        retry(id)
+    }
+
+    /// Tries `id` again now, leaving any other import given up on as it is.
+    func retry(_ id: ImportRecord.ID) {
         troubles[id] = nil
         failures = 0
         nudge()
