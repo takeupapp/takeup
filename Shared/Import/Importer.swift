@@ -45,7 +45,9 @@ final class Importer {
         case eraseWhenUploaded
     }
 
-    var step: Step = .idle
+    var step: Step = .idle {
+        didSet { refreshCardReceipt() }
+    }
     /// The import in hand is uploaded straight from the card, as this device had no room to copy it.
     var readsCard = false
     var copiedBytes: Int64 = 0
@@ -79,7 +81,14 @@ final class Importer {
 
     /// The card Takeup is done with last: copied and left, or erased. Nothing it holds is needed any
     /// more, so it can be removed, if it isn't ejected already.
-    var doneCard: DoneCard?
+    var doneCard: DoneCard? {
+        didSet { refreshCardReceipt() }
+    }
+    /// The last card an import finished with or copied from, while it's shown; see `CardReceipt`.
+    /// Only in memory, and nothing waits on it.
+    var cardReceipt: CardReceipt?
+    /// The latest imports to arrive, while they're shown.
+    var uploadReceipt: UploadReceipt?
 
     struct DoneCard: Equatable {
         let card: URL
@@ -93,6 +102,7 @@ final class Importer {
         didSet {
             lookUpRejectBins()
             countShotsOnlyHere()
+            refreshCardReceipt()
         }
     }
     /// Earlier imports whose records are missing or can't be read. Their copies here may be the only
@@ -201,7 +211,9 @@ final class Importer {
     /// The imports whose cards are having files deleted from them, or are about to, which can't be
     /// called off, and whether each card has left the reader since. One can be erased after its upload
     /// while another is erased now.
-    var deleting: [ImportRecord.ID: (card: URL, gone: Flag)] = [:]
+    var deleting: [ImportRecord.ID: (card: URL, gone: Flag)] = [:] {
+        didSet { refreshCardReceipt() }
+    }
     @ObservationIgnored let eraseSetting: () -> EraseMode
     /// `NAS.target(for:)`, except in tests.
     @ObservationIgnored let target: (Destination?) -> NAS.Target
@@ -423,6 +435,7 @@ final class Importer {
         guard activity != self.activity else { return }
         self.activity = activity
         updateKeepAwake()
+        refreshCardReceipt()
         switch activity {
         case .stopped(let problem):
             // What needs the user is told of where it's found: see `runUploads()`.
