@@ -15,15 +15,20 @@
 #   Tools/test-destinations.sh --keep mac    # leaves the server, mounts and clone up to look at
 #   Tools/test-destinations.sh --clean       # removes what a kept or stopped run left
 #
-# It needs Docker Desktop, which it starts if it isn't running and stops again after, and pulls the
-# server's image if it isn't here, which it then removes again. The tests run through Tools/test.sh,
-# so they queue behind other checkouts' tests.
+# It needs Docker Desktop, which it starts if it isn't running, and pulls the server's image if it
+# isn't here. The last run to finish removes the image and quits Docker Desktop again, unless other
+# containers are running by then. Runs from other checkouts can overlap: each keeps to its own
+# folder, container and clone, and --clean leaves a run that's still going alone. The tests run
+# through Tools/test.sh, so they queue behind other checkouts' tests.
+#
+# TAKEUP_DESTINATIONS_BASE moves the runs' folder elsewhere under /tmp, to try the script itself.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=$PWD
 
 image=dockurr/samba:4.23.10@sha256:2a0452a12b7a244a22f18d0f233101bb8d4952b5500ae263905e3b9dad3bf2ae
-base=/tmp/takeup-destinations
+base=${TAKEUP_DESTINATIONS_BASE:-/tmp/takeup-destinations}
+[[ $base == /tmp/* ]] || { echo "TAKEUP_DESTINATIONS_BASE must be under /tmp" >&2; exit 2; }
 label=takeup-destinations
 clone_prefix="Takeup Destinations"
 bundle=com.keeganjones.Takeup
@@ -62,6 +67,30 @@ for devices in json.load(sys.stdin)["devices"].values():
         if device["name"].startswith(sys.argv[1] + " "): print(device["udid"])' "$clone_prefix"
 }
 
+# A run's process, by pid and start time, so a pid reused since doesn't pass for it.
+process_id() {
+    local started
+    started=$(ps -p $1 -o lstart= 2>/dev/null) || true
+    print -r -- "$1 ${(j: :)${=started}}"
+}
+
+# Whether the run with this folder is still going.
+live() {
+    [[ -f $1/pid ]] || return 1
+    local pid started
+    read -r pid started < $1/pid || true
+    [[ -n $pid ]] && kill -0 $pid 2>/dev/null && [[ $(process_id $pid) == "$pid $started" ]]
+}
+
+# The runs still going, other than this one, by name.
+live_runs() {
+    local other
+    for other in $base/*(N/); do
+        [[ ${other:t} != ${run:-} ]] && live $other && print -r -- ${other:t}
+    done
+    return 0
+}
+
 # Everything a run made, by what it recorded in its folder; and with --clean, anything else of
 # this script's, found by its label, name or folder.
 clean_run() {
@@ -91,37 +120,86 @@ clean_run() {
     rm -rf $dir
 }
 
+# The image and Docker Desktop are shared: a run that's still going leaves them to whichever run
+# finishes last, and a container that isn't a run's keeps Docker Desktop up.
 finish_docker() {
+    local others=(${(f)"$(live_runs)"})
+    if (( ${#others} )); then
+        [[ -f $base/remove-image || -f $base/stop-docker ]] && echo "Left the image and Docker Desktop to the run still going: ${others[*]}"
+        return
+    fi
     if [[ -f $base/remove-image ]] && docker_up; then
         docker rmi "$image" >/dev/null 2>&1 || echo "Couldn't remove $image" >&2
     fi
     rm -f $base/remove-image
     if [[ -f $base/stop-docker ]]; then
-        docker desktop stop >/dev/null 2>&1 || echo "Couldn't stop Docker Desktop" >&2
+        local running=()
+        docker_up && running=(${(f)"$(docker ps --format '{{.Names}}' || true)"})
+        if (( ${#running} )); then
+            echo "Left Docker Desktop running, which this script started, for the containers running in it: ${running[*]}"
+        else
+            docker desktop stop >/dev/null 2>&1 || echo "Couldn't stop Docker Desktop" >&2
+        fi
     fi
     rm -f $base/stop-docker
     rmdir $base 2>/dev/null || true
 }
 
+# The proxies of runs that are still going, by pid.
+live_proxies() {
+    local other pid
+    for other in ${(f)"$(live_runs)"}; do
+        for pid in $base/$other/{proxy,card-proxy}.pid(N); do print -r -- $(<$pid); done
+    done
+    return 0
+}
+
+# What's left, other than what the runs still going are using.
 leftovers() {
-    local real=${base:A} found=()
-    docker_up && found+=(${(f)"$(docker ps -aq --filter label=$label | sed 's/^/container /' || true)"})
+    local real=${base:A} found=() others=(${(f)"$(live_runs)"}) other skip proxies=(${(f)"$(live_proxies)"})
+    docker_up && found+=(${(f)"$(docker ps -a --filter label=$label --format '{{.Names}}' | sed 's/^/container /' || true)"})
     found+=(${(f)"$(mount | grep " on $real/" | sed 's/^/mount /' || true)"})
     found+=(${(f)"$(attached_under $real/ | sed 's/^/disk image /' || true)"})
     found+=(${(f)"$(clones | sed 's/^/simulator /' || true)"})
-    found+=(${(f)"$(pgrep -fl "$repo/Tools/fault-proxy.py" | sed 's/^/proxy /' || true)"})
-    [[ -e $base ]] && found+=("folder $base")
+    found+=(${(f)"$(pgrep -f "/Tools/fault-proxy.py --listen" | grep -vxF -e "${(F)proxies}" -e '' | sed 's/^/proxy /' || true)"})
+    for other in $others; do
+        for skip in $other ${(f)"$(cat $base/$other/clone 2>/dev/null || true)"} ${(f)"$(attached_under ${base:A}/$other/)"}; do
+            [[ -n $skip ]] && found=(${found:#*$skip*})
+        done
+    done
+    (( ${#others} )) || { [[ -e $base ]] && found+=("folder $base") }
     found=(${found:#})
+    (( ${#others} )) && echo "Still going, and left alone: ${others[*]}"
     echo "Left behind:"
     if (( ${#found} )); then printf '  %s\n' "${found[@]}"; else echo "  nothing (containers, mounts, disk images, simulator clones, proxies, $base)"; fi
     if docker_up; then echo "  Docker Desktop is running"; else echo "  Docker Desktop is stopped"; fi
 }
 
 if (( clean )); then
-    for dir in $base/*(N/); do clean_run $dir; done
-    docker_up && for id in ${(f)"$(docker ps -aq --filter label=$label)"}; do docker rm -f $id >/dev/null; done
-    for udid in ${(f)"$(clones)"}; do xcrun simctl shutdown $udid >/dev/null 2>&1 || true; xcrun simctl delete $udid; done
-    pkill -f "$repo/Tools/fault-proxy.py" 2>/dev/null || true
+    others=(${(f)"$(live_runs)"})
+    for dir in $base/*(N/); do
+        if (( ${others[(Ie)${dir:t}]} )); then
+            echo "Skipped ${dir:t}, which is still going (pid $(cut -d' ' -f1 $dir/pid))"
+        else
+            clean_run $dir
+        fi
+    done
+    # Anything left whose run's folder is gone, so whose run isn't going.
+    docker_up && for name in ${(f)"$(docker ps -a --filter label=$label --format '{{.Names}}')"}; do
+        (( ${others[(Ie)${name#$label-}]} )) || docker rm -f $name >/dev/null
+    done
+    for udid in ${(f)"$(clones)"}; do
+        name=$(xcrun simctl list devices -j | python3 -I -c '
+import json, sys
+print(next(d["name"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["udid"] == sys.argv[1]))' $udid)
+        (( ${others[(Ie)${name#$clone_prefix }]} )) && continue
+        xcrun simctl shutdown $udid >/dev/null 2>&1 || true
+        xcrun simctl delete $udid
+    done
+    proxies=(${(f)"$(live_proxies)"})
+    for pid in ${(f)"$(pgrep -f "/Tools/fault-proxy.py --listen" || true)"}; do
+        (( ${proxies[(Ie)$pid]} )) || kill $pid 2>/dev/null || true
+    done
     finish_docker
     leftovers
     exit 0
@@ -130,6 +208,7 @@ fi
 run=$(date +%Y%m%d-%H%M%S)-$$
 dir=$base/$run
 mkdir -p $dir
+process_id $$ > $dir/pid
 started=$SECONDS
 
 finish() {

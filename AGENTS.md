@@ -20,5 +20,5 @@ Every Xcode derived-data folder is 5–9 GB, and agents working in parallel work
 `Tools/test-destinations.sh [mac] [ipad] [photos]` runs whole imports through the app's own code against an SMB server in a throwaway container (with `Tools/fault-proxy.py` in front of it for dropped, cut and slow links), disk images standing in for drives, and the Photos library of a cloned simulator. Everything is on 127.0.0.1 and in `/tmp/takeup-destinations`, and it's all removed at the end, which prints what's left. It starts Docker Desktop if it has to and stops it again after.
 
 - Run it after changing uploads, erasing or a destination's store. A full run takes about a quarter of an hour; CI doesn't run it.
-- `--keep` leaves everything up to look at, and `--clean` removes what a kept or stopped run left.
+- `--keep` leaves everything up to look at, and `--clean` removes what a kept or stopped run left. Runs from other checkouts can overlap: `--clean` skips a run that is still going, and Docker Desktop is quit only by the last run to finish, and only if no other container is running.
 - The suites are in `TakeupTests/RealDestinations`, and run only with the variables the script sets.
