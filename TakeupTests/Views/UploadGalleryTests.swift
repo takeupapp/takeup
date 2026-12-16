@@ -290,11 +290,13 @@ struct UploadGalleryTests {
             stage.model.session.close()
             try await stage.save("17-ejected-receipt", "Card ejected: its receipt, with the upload going on behind")
             stage.importer.dismissCardReceipt()
-            try await stage.save("17a-ejected-uploading", "Card ejected, no card open, upload at 30%")
+            // The window says how the upload goes only while Imports is closed.
+            Sandbox.defaults.set(false, forKey: ImportsPanel.isShownKey)
+            try await stage.save("17a-ejected-uploading", "Card ejected, no card open, Imports closed, upload at 30%")
             stage.store.release()
             try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
             stage.pinStartTimes()
-            try await stage.save("17b-ejected-finished", "Card ejected, no card open, upload finished")
+            try await stage.save("17b-ejected-finished", "Card ejected, no card open, Imports closed, upload finished")
         }
     }
     #endif

@@ -217,15 +217,21 @@ private struct NoCardView: View {
         } description: {
             Text(ejected.map { "\($0.reason ?? "") Takeup opens the next card as soon as it's in." } ?? "Takeup opens it as soon as it's in.")
         } actions: {
-            if destination == nil {
-                Button("Choose Where Imports Go…", action: setUp)
-                    .buttonStyle(.borderedProminent)
-                    .onAccentLabel()
+            VStack(spacing: 32) {
+                HStack {
+                    if destination == nil {
+                        Button("Choose Where Imports Go…", action: setUp)
+                            .buttonStyle(.borderedProminent)
+                            .onAccentLabel()
+                    }
+                    Button("Open Folder…", action: chooseFolder)
+                }
+                // Imports, when it's open, already says all this.
+                if !showsImports {
+                    UploadSummary(importer: importer)
+                        .frame(maxWidth: 380)
+                }
             }
-            Button("Open Folder…", action: chooseFolder)
-            UploadSummary(importer: importer, showsBar: !showsImports)
-                .frame(maxWidth: 380)
-                .padding(.top, 20)
         }
     }
 }
@@ -233,8 +239,6 @@ private struct NoCardView: View {
 /// What's on screen once a card is ejected: how its upload goes, and then that it all arrived.
 private struct UploadSummary: View {
     let importer: Importer
-    /// Off while Imports shows the same bar.
-    let showsBar: Bool
 
     var body: some View {
         if case .idle = importer.activity, let receipt = importer.uploadReceipt {
@@ -258,19 +262,17 @@ private struct UploadSummary: View {
                 Label(status.text, systemImage: status.symbol)
                     .foregroundStyle(status.tone.color)
                     .font(.headline)
-                if showsBar, !importer.pendingJobs.isEmpty {
+                if !importer.pendingJobs.isEmpty {
                     ProgressView(value: importer.uploadProgress)
                     Text(importer.pendingJobs.map(\.cardName).formatted(.list(type: .and)))
                         .font(.callout).foregroundStyle(.secondary)
-                } else if !importer.pendingJobs.isEmpty {
-                    Text("Follow it in Imports.").font(.callout).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
             .accessibilityElement(children: .combine)
-            .accessibilityValue(showsBar ? importer.uploadProgress.formatted(.percent.precision(.fractionLength(0))) : "")
+            .accessibilityValue(importer.uploadProgress.formatted(.percent.precision(.fractionLength(0))))
         }
     }
 }
