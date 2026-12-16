@@ -36,15 +36,23 @@ struct StatusBar: View {
     /// A chevron, as on a list row, marks the line as going somewhere when tapped.
     private func compactLine(isLink: Bool) -> some View {
         HStack(spacing: 10) {
-            mostPressingLabel
-                .frame(maxWidth: .infinity, alignment: .leading)
             // Beside the words, which leave out the percentage it shows.
             if case .upload = mostPressing, case .uploading = importer.activity {
-                ProgressView(value: importer.uploadProgress)
-                    .frame(width: 70)
-            } else if case .copyAhead = mostPressing, CopyAhead.shared.state == .copying {
-                ProgressView(value: CopyAhead.shared.progress)
-                    .frame(width: 70)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        compactUploadLabel.frame(maxWidth: .infinity, alignment: .leading)
+                        ProgressView(value: importer.uploadProgress)
+                            .frame(width: 70)
+                    }
+                    compactUploadLabel.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                mostPressingLabel
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if case .copyAhead = mostPressing, CopyAhead.shared.state == .copying {
+                    ProgressView(value: CopyAhead.shared.progress)
+                        .frame(width: 70)
+                }
             }
             if isLink {
                 Image(systemName: "chevron.right")
@@ -95,9 +103,26 @@ struct StatusBar: View {
     private var mostPressingLabel: some View {
         switch mostPressing {
         case .upload, .arrived: uploadLabel(showsPercent: false, onGlass: Self.isOnGlass)
-        case .card(let state): CardStateView(state: state, style: Self.isOnGlass ? .onGlass : .inline)
+        case .card(let state): cardLabel(state)
         case .copyAhead: copyAheadLabel(showsPercent: false)
         case .destination: nasStatus
+        }
+    }
+
+    /// An upload under way, and in a few words whether the card it came from can come out yet, e.g.
+    /// "Uploading · safe to remove SANDCARD".
+    @ViewBuilder
+    private var compactUploadLabel: some View {
+        if let card = shownCardState {
+            let words = card.title.hasPrefix("Safe") ? card.sentence.lowercasedFirst : card.sentence
+            Label {
+                Text("Uploading · \(words)")
+            } icon: {
+                Image(systemName: card.symbol).foregroundStyle(card.tone.color)
+            }
+            .accessibilityLabel("\(importer.uploadStatus(showsPercent: true)?.text ?? "Uploading"). \(card.spoken)")
+        } else {
+            uploadLabel(showsPercent: false, onGlass: Self.isOnGlass)
         }
     }
 
@@ -129,11 +154,24 @@ struct StatusBar: View {
                     .help("Data, log and destination are in \(Sandbox.root?.path(percentEncoded: false) ?? "")")
             }
             #endif
-            // Fewer things rather than cut-off ones, down to the one that matters most.
+            // Fewer things rather than cut-off ones, down to the one that matters most. While a card
+            // is in that an import has dealt with, whether it can come out is among them.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { statusItems(countingShots: true) }
                 HStack(spacing: 14) { statusItems(countingShots: false) }
-                mostPressingLabel
+                if showsUploadStatus, let card = shownCardState {
+                    HStack(spacing: 14) {
+                        if showsImports { cardLabel(card) }
+                        uploadStatus
+                        if !showsImports { cardLabel(card) }
+                    }
+                }
+                if showsImports, let card = shownCardState {
+                    // Imports shows the upload beside it.
+                    cardLabel(card)
+                } else {
+                    mostPressingLabel
+                }
             }
             Spacer()
             if session.source != nil { hint }
@@ -153,8 +191,15 @@ struct StatusBar: View {
         #endif
     }
 
+    private func cardLabel(_ state: CardState) -> some View {
+        CardStateView(state: state, style: Self.isOnGlass ? .onGlass : .inline)
+    }
+
     @ViewBuilder
     private func statusItems(countingShots: Bool) -> some View {
+        // With Imports open beside it showing the upload, the card comes first.
+        let cardFirst = showsImports && shownCardState != nil && session.loading == nil
+        if cardFirst, let state = shownCardState { cardLabel(state) }
         // An upload's status says enough about the destination.
         if showsUploadStatus { uploadStatus } else { nasStatus }
         #if TEST_MODE
@@ -165,7 +210,7 @@ struct StatusBar: View {
                 Text("\(session.items.count) \(session.items.count == 1 ? "shot" : "shots") on card")
             }
             if let state = shownCardState {
-                CardStateView(state: state, style: Self.isOnGlass ? .onGlass : .inline)
+                if !cardFirst { cardLabel(state) }
             } else {
                 // The Imports panel has no bar for it, so the percentage stays.
                 copyAheadLabel(showsPercent: true)
