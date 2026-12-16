@@ -28,7 +28,8 @@ private struct ImportFlow: ViewModifier {
                 ImportPlanView(plan: plan) { model.confirm(plan) }
                     .fittedSheet()
             }
-            .sheet(isPresented: Binding(get: { importer.isBusy }, set: { _ in })) {
+            // Once the card is dealt with, its receipt stays until it's dismissed or another card is opened.
+            .sheet(isPresented: Binding(get: { importer.isBusy || importer.cardReceipt != nil }, set: { if !$0 { importer.dismissCardReceipt() } })) {
                 ImportProgressView(importer: importer)
                     .fittedSheet()
             }
@@ -60,8 +61,7 @@ private struct ImportFlow: ViewModifier {
             }
             .onChange(of: session.card) { _, card in
                 importer.cardAvailable()
-                if let card, importer.doneCard?.card.isSameCard(as: card) == false { importer.forgetDoneCard() }
-                if let card, importer.cardReceipt?.card.isSameCard(as: card) == false { importer.dismissCardReceipt() }
+                if let card { importer.cardOpened(card, volume: session.visit.volume) }
             }
             .onChange(of: model.canOfferCardChoice) { _, can in
                 if can { model.offerCardChoice() }
@@ -98,7 +98,7 @@ private struct RatingAsk: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     private var isDue: Bool {
-        SupportAsk.shared.state.wantsRating && scenePhase == .active && model.plan == nil && !model.importer.isBusy
+        SupportAsk.shared.state.wantsRating && scenePhase == .active && model.plan == nil && !model.importer.isBusy && model.importer.cardReceipt == nil
     }
 
     func body(content: Content) -> some View {

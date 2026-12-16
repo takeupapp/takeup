@@ -90,11 +90,8 @@ final class BackgroundImport {
         case (.copying, _):
             subtitle = "Copying to this \(Device.name)"
             progress.moved(importer.copyProgress * importer.copyShare, erasesNext: importer.mayErase)
-        case (_, .uploading):
-            subtitle = importer.uploadingTo?.sending ?? "Uploading"
-            noteUploaded(by: importer)
-        case (_, .stopped(let problem)):
-            subtitle = problem.message
+        case (_, .uploading), (_, .stopped):
+            subtitle = importer.headline
             noteUploaded(by: importer)
         case (_, .idle) where !importer.pendingJobs.isEmpty:
             subtitle = importer.nextDestination.sending
@@ -102,10 +99,10 @@ final class BackgroundImport {
         case (_, .idle) where importer.isRemovingTestFiles:
             subtitle = "Removing test files"
         case (_, .erasing), (.cleaning, _):
-            subtitle = "Checking and erasing the card"
+            subtitle = importer.step == .cleaning ? "Erasing \(importer.cardName)" : importer.headline
             progress.erased(Double(importer.filesChecked) / Double(max(importer.filesToCheck, 1)))
         case (_, .idle):
-            subtitle = "Checking and erasing the card"
+            subtitle = "Erasing the card"
         }
         task.updateTitle(task.title, subtitle: "\(subtitle) · \(Int(progress.fraction * 100))%")
         task.progress.completedUnitCount = Int64(progress.fraction * 1000)

@@ -590,7 +590,7 @@ extension Importer {
     private func finishUploaded() {
         for job in pendingJobs where !job.hasStaged && !job.waitsForPhotos {
             try? update(job.id) { $0.finished = .now }
-            noteArrived(job)
+            let arrival = noteArrived(job)
             if job.recoveredFrom == nil, !Sandbox.isOn, !SampleShots.isOn { SupportAsk.shared.importFinished(job.id) }
             for path in job.recoveredFiles ?? [] {
                 try? FileManager.default.removeItem(at: RejectedBin.root.appending(path: path))
@@ -598,9 +598,10 @@ extension Importer {
             }
             Self.note("Import from \(job.cardName) (\(job.id)) finished: every file is on the NAS and checked; copies on this \(Device.name) kept for \(Self.keptDays) days")
             // Uploading from the card was all that kept it in, unless it's to be erased.
-            let removable = job.readsCard != nil && !job.erasesWhenUploaded ? "You can remove \(job.cardName) now." : nil
-            if removable != nil, let card = job.readsCard { doneCard = DoneCard(card: card, name: job.cardName, isEjected: false) }
-            tell("Import from \(job.cardName) finished", ["\(job.shots) \(job.shots == 1 ? "shot is" : "shots are") \(job.located).", job.photosNote, job.unreadNote.map { "\($0)." }, removable].compactMap(\.self).joined(separator: " "), onlyWhenAway: removable == nil && job.photos == nil)
+            let removable = job.readsCard != nil && !job.erasesWhenUploaded ? CardState(.safeToRemove(isEjected: false), cardName: job.cardName).spoken : nil
+            if removable != nil, let card = job.readsCard { doneCard = DoneCard(card: card, name: job.cardName, isEjected: false, volume: job.volume) }
+            let receipt = UploadReceipt(arrivals: [arrival])
+            tell(receipt.title, [receipt.detail, job.photosNote, job.unreadNote.map { "\($0)." }, removable].compactMap(\.self).joined(separator: " "), onlyWhenAway: removable == nil && job.photos == nil)
         }
     }
 

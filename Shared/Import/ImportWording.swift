@@ -1,0 +1,280 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+
+/// A few words on how importing goes, for the status bar, the iPhone's line and the menu bar.
+nonisolated struct StatusLine: Equatable, Sendable {
+    enum Tone: Equatable, Sendable {
+        case plain
+        /// Waits for the user.
+        case attention
+        /// Everything arrived.
+        case done
+    }
+
+    let text: String
+    let symbol: String
+    let tone: Tone
+}
+
+/// A card Takeup is working on: see `Importer.cardAtWork`.
+nonisolated struct CardWork: Equatable {
+    static let erasing = "Checking each shot against its copy, then erasing it"
+
+    let job: ImportRecord.ID?
+    let cardName: String
+    let doing: String
+    let state: CardState
+}
+
+/// One of the steps the import sheet lists.
+nonisolated struct ImportStep: Equatable, Sendable {
+    enum State: Equatable, Sendable {
+        case done
+        /// What the sheet's bar shows, or what it waits on.
+        case now
+        /// Going on behind the sheet, and followed in Imports.
+        case behind
+        case toCome
+    }
+
+    let title: String
+    let state: State
+}
+
+/// Why an import isn't uploading just now, on its row in Imports.
+nonisolated struct TroubleNote: Equatable, Sendable {
+    let title: String
+    let detail: String?
+    /// Left until the user tries again, so the row offers that and the other ways out.
+    let hasGivenUp: Bool
+}
+
+/// What a finished import's row in Imports says.
+nonisolated struct ImportSummary: Equatable, Sendable {
+    /// e.g. "42 shots on the NAS", or what needs attention.
+    let headline: String
+    let needsAttention: Bool
+    /// What became of the card, its rejects and its shots in Photos, in one sentence.
+    let details: String?
+    /// The rejects are about to leave the bin.
+    let detailsAreUrgent: Bool
+}
+
+extension Importer {
+    /// The steps of the import in hand: only those it has, the upload going on behind.
+    var steps: [ImportStep] {
+        let isUploaded = currentJob.map { uploadProgress(of: $0) >= 1 } ?? false
+        return Self.steps(for: step, readsCard: readsCard, eraseMode: eraseMode, destination: destination, isUploaded: isUploaded)
+    }
+
+    static func steps(for step: Step, readsCard: Bool, eraseMode: EraseMode, destination: Destination, isUploaded: Bool) -> [ImportStep] {
+        let isCopied = step != .copying
+        var steps = [ImportStep(
+            title: readsCard ? (isCopied ? "Read and checked" : "Reading the card") : (isCopied ? "Copied to this \(Device.name) and checked" : "Copying to this \(Device.name)"),
+            state: isCopied ? .done : .now
+        )]
+        if eraseMode == .now {
+            steps.append(step == .cleaning ? ImportStep(title: "Checking the card, then erasing it", state: .now) : ImportStep(title: "Erase the card", state: .toCome))
+        }
+        steps.append(
+            !isCopied ? ImportStep(title: destination.sendTo, state: .toCome)
+                : isUploaded ? ImportStep(title: destination.sent, state: .done)
+                : ImportStep(title: destination.sending, state: .behind)
+        )
+        if eraseMode == .afterUpload { steps.append(ImportStep(title: "Erase the card", state: .toCome)) }
+        // What's done reads first, so a check never shows under something already behind it.
+        return steps.filter { $0.state == .done } + steps.filter { $0.state != .done }
+    }
+
+    /// The card being copied or erased, which Imports lists with the uploads in progress.
+    var cardAtWork: CardWork? {
+        switch (step, activity) {
+        case (.copying, _):
+            return CardWork(job: currentJobID, cardName: cardName, doing: "Copying to this \(Device.name)", state: CardState(.reading, cardName: cardName))
+        case (.cleaning, _):
+            return CardWork(job: currentJobID, cardName: cardName, doing: CardWork.erasing, state: CardState(.erasing, cardName: cardName))
+        case (_, .erasing(let id)):
+            let name = job(id)?.cardName ?? "The card"
+            return CardWork(job: id, cardName: name, doing: CardWork.erasing, state: CardState(.erasing, cardName: name))
+        default:
+            return nil
+        }
+    }
+
+    /// How uploading goes, or that it all arrived; nil when there's nothing to say. `showsPercent` is
+    /// off where Imports shows the same upload's bar.
+    func uploadStatus(showsPercent: Bool) -> StatusLine? {
+        switch activity {
+        case .uploading:
+            let sending = uploadingTo?.sending ?? "Uploading"
+            return StatusLine(text: showsPercent ? "\(sending) \(Int(uploadProgress * 100))%" : sending, symbol: "arrow.up.circle", tone: .plain)
+        case .erasing(let id):
+            return StatusLine(text: "Erasing \(job(id)?.cardName ?? "a card")", symbol: "sdcard", tone: .plain)
+        case .stopped(let problem):
+            if let stuck = givenUp.first.flatMap(job) {
+                return StatusLine(text: "Stopped \(target(stuck.destination).destination.sending.lowercasedFirst)", symbol: "exclamationmark.triangle.fill", tone: .attention)
+            }
+            if problem.needsUser {
+                return StatusLine(text: "Having trouble \(nextDestination.sending.lowercasedFirst)", symbol: "arrow.clockwise", tone: .plain)
+            }
+            return StatusLine(text: problem.title, symbol: problem.symbol, tone: .plain)
+        case .idle:
+            return uploadReceipt.map { StatusLine(text: $0.shortTitle, symbol: "checkmark.circle.fill", tone: .done) }
+        }
+    }
+
+    /// Why `job` isn't uploading, if it isn't for a reason worth showing.
+    func troubleNote(for job: ImportRecord) -> TroubleNote? {
+        let destination = target(job.destination).destination
+        guard let trouble = trouble(with: job.id) else {
+            // Left this round, as its destination didn't answer for another import.
+            if job.hasStaged, case .stopped(.waiting(let away)) = activity, away == destination {
+                return Self.troubleNote(UploadTrouble(problem: .waiting(for: away)), destination: destination, cardName: job.cardName,
+                                        arrived: 0, files: 0, readsCard: false)
+            }
+            return nil
+        }
+        return Self.troubleNote(trouble, destination: destination, cardName: job.cardName,
+                                arrived: job.entries.count { $0.state != .staged }, files: job.entries.count, readsCard: job.readsCard != nil)
+    }
+
+    nonisolated static func troubleNote(_ trouble: UploadTrouble, destination: Destination, cardName: String, arrived: Int, files: Int, readsCard: Bool) -> TroubleNote {
+        if trouble.hasGivenUp {
+            let safe = readsCard ? "Its shots are safe on \(cardName)." : "The copies are safe on this \(Device.name)."
+            let progress = arrived == 0 ? "None of its \(files) files have arrived yet." : "\(arrived) of \(files) files have arrived."
+            return TroubleNote(title: "Stopped \(destination.sending.lowercasedFirst)", detail: "\(trouble.problem.message) \(safe) \(progress)", hasGivenUp: true)
+        }
+        if trouble.waitsForCard {
+            return TroubleNote(title: "Waiting for \(cardName)", detail: "Put it back in to carry on.", hasGivenUp: false)
+        }
+        if trouble.problem.needsUser {
+            return TroubleNote(title: "Having trouble. Trying again (\(min(trouble.attempt + 1, trouble.attempts)) of \(trouble.attempts))",
+                               detail: trouble.problem.message, hasGivenUp: false)
+        }
+        return TroubleNote(title: "Waiting for \(destination.phrase)", detail: "Carries on by itself when it's back.", hasGivenUp: false)
+    }
+
+    /// How far `job`'s upload has got, under its bar.
+    func uploadDetail(of job: ImportRecord) -> String {
+        let destination = target(job.destination).destination
+        if !job.hasStaged { return job.waitsForPhotos ? "Adding to Photos" : destination.sent }
+        let sent = uploadedBytes(of: job).formatted(.byteCount(style: .file, spellsOutZero: false))
+        let total = job.totalBytes.formatted(.byteCount(style: .file))
+        if activity == .uploading(job.id) { return "\(destination.sendingVerb) \(sent) of \(total)" }
+        if troubleNote(for: job) != nil { return "\(sent) of \(total) sent" }
+        return "Waiting its turn, \(total) to send"
+    }
+
+    /// Where `job` still needs its card, so its row says whether it can come out.
+    func cardState(of job: ImportRecord) -> CardState? {
+        guard let card = job.pendingErase?.card ?? (job.isFinished ? nil : job.readsCard) else { return nil }
+        let safety = safety(of: card)
+        return safety == .notImported ? nil : CardState(safety, cardName: job.cardName)
+    }
+
+    /// What the menu bar's window and the iPad's background task say is going on.
+    var headline: String {
+        if let status = uploadStatus(showsPercent: false), status.tone != .done { return status.text }
+        if step == .copying { return "Copying \(cardName) to this \(Device.name)" }
+        if !pendingJobs.isEmpty { return nextDestination.sending }
+        if isRemovingTestFiles { return "Removing test files" }
+        if hasTestFilesToRemove { return "Test files still to be removed" }
+        return uploadReceipt?.shortTitle ?? "Uploads finished"
+    }
+}
+
+nonisolated extension CopyAhead {
+    /// Copying ahead isn't importing, which the status bar mustn't let it look like.
+    static func status(of state: State, progress: Double, totalBytes: Int64, showsPercent: Bool = true) -> StatusLine? {
+        switch state {
+        case .copying: StatusLine(text: "Copying ahead\(showsPercent ? " \(Int(progress * 100))%" : ""), not imported yet", symbol: "arrow.down.circle", tone: .plain)
+        case .done where totalBytes > 0: StatusLine(text: "Copied ahead, not imported yet", symbol: "arrow.down.circle", tone: .plain)
+        case .outOfRoom: StatusLine(text: "Low on space, copying ahead stopped", symbol: "exclamationmark.triangle.fill", tone: .attention)
+        case .idle, .done: nil
+        }
+    }
+}
+
+nonisolated extension ImportRecord {
+    /// What its row says once it has finished uploading. `rejectsExpire` is when its rejects leave
+    /// the bin, nil once they have or if there were none.
+    func summary(rejectsExpire: Date?) -> ImportSummary {
+        let shots = "\(self.shots) \(recoveredFrom != nil ? (self.shots == 1 ? "recovered reject" : "recovered rejects") : (self.shots == 1 ? "shot" : "shots")) \(located)"
+        if recoveredFrom != nil { return ImportSummary(headline: shots, needsAttention: false, details: nil, detailsAreUrgent: false) }
+        var attention: [String] = []
+        var details: [String] = []
+        if let unreadNote { attention.append(unreadNote) }
+        let kept = keptOnCard ?? 0
+        switch card {
+        case .erased:
+            details.append(kept > 0 ? "card erased except \(kept) unconfirmed" : "card erased")
+        case .partlyErased:
+            let failed = eraseReport?.failed.count ?? 0
+            attention.append(eraseReport?.interrupted == true ? "Card only partly erased, as it was removed"
+                : failed > 0 ? "Card only partly erased: \(failed) \(failed == 1 ? "file" : "files") couldn't be deleted" : "Card only partly erased")
+        case .notErased:
+            if notErased == .cancelled || notErased == .sentElsewhere {
+                details.append(notErased?.explanation.lowercasedFirst ?? "")
+            } else {
+                attention.append(notErased?.explanation ?? "Card not erased: \(kept) unconfirmed")
+            }
+        case .left:
+            details.append("card left as is")
+        case nil:
+            // Waiting to erase it: the row says so with the card's state.
+            if !erasesWhenUploaded, let notErased {
+                attention.append(eraseStarted == true ? "Card only partly erased" : notErased.explanation)
+            }
+        }
+        if let photos, destination?.kind != .photos {
+            if !photos.failed.isEmpty {
+                attention.append("\(photos.failed.count) not added to Photos")
+            } else if !photos.added.isEmpty {
+                details.append("\(photos.added.count) added to \(photos.addedTo)")
+            }
+        }
+        var urgent = false
+        if rejectedShots > 0 {
+            let count = "\(rejectedShots) \(rejectedShots == 1 ? "reject" : "rejects")"
+            if let rejectsExpire {
+                let days = PastImport.days(until: rejectsExpire)
+                details.append(days == 0 ? "\(count) deleted today" : "\(count) kept \(days) more \(days == 1 ? "day" : "days")")
+                urgent = days <= 7
+            } else {
+                details.append("\(count) emptied")
+            }
+        }
+        guard attention.isEmpty else {
+            let rest = ([shots] + details).formatted(.list(type: .and))
+            return ImportSummary(headline: attention.joined(separator: ". "), needsAttention: true, details: "\(rest).", detailsAreUrgent: urgent)
+        }
+        return ImportSummary(headline: shots, needsAttention: false,
+                             details: details.isEmpty ? nil : "\(details.formatted(.list(type: .and)).capitalizedFirst).", detailsAreUrgent: urgent)
+    }
+}
+
+nonisolated extension ImportRecord.NotErased {
+    var explanation: String {
+        switch self {
+        case .cardRemoved: "Card not erased: it was removed first"
+        case .cardClosed: "Card not erased: it was closed first"
+        case .interrupted: "Card not erased: Takeup was closed first"
+        case .cancelled: "Card left as is"
+        case .sentElsewhere: "Card not erased: the import was sent elsewhere"
+        }
+    }
+}
+
+nonisolated extension Destination {
+    /// As a step still to come, e.g. "Upload to the NAS" or "Add to Photos".
+    var sendTo: String {
+        switch kind {
+        case .smb: "Upload to \(phrase)"
+        case .folder: "Copy to \(phrase)"
+        case .photos: "Add to \(phrase)"
+        }
+    }
+}

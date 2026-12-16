@@ -64,18 +64,29 @@ struct UploadsMenu: View {
                     .accessibilityLabel(headline)
             }
             #endif
-            if case .stopped(let problem) = importer.activity {
-                Text(problem.message).font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(importer.pendingJobs) { job in
-                HStack {
-                    Text(job.cardName)
-                    Spacer()
-                    Text("\(Int(importer.uploadProgress(of: job) * 100))%").monospacedDigit().foregroundStyle(.secondary)
+            ForEach(importer.pendingJobs.reversed()) { job in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(job.cardName)
+                        Spacer()
+                        Text("\(Int(importer.uploadProgress(of: job) * 100))%")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    if let trouble = importer.troubleNote(for: job) {
+                        Text(trouble.hasGivenUp ? "Stopped. Try again from Imports." : trouble.title)
+                            .foregroundStyle(trouble.hasGivenUp ? Color.marigold : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let state = importer.cardState(of: job) {
+                        CardStateView(state: state, style: .inline)
+                    }
                 }
                 .font(.callout)
-                .accessibilityElement(children: .combine)
+            }
+            if importer.pendingJobs.isEmpty, let receipt = importer.uploadReceipt {
+                Text(receipt.detail).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Divider()
             HStack {
@@ -111,20 +122,6 @@ struct MenuBarLabel: View {
 }
 
 extension Importer {
-    /// What's going on, in a few words.
-    var headline: String {
-        switch activity {
-        case .uploading: uploadingTo?.sending ?? "Uploading"
-        case .erasing(let id): "Erasing \(job(id)?.cardName ?? "a card")"
-        case .stopped(let problem): problem.title
-        case .idle where step == .copying: "Copying a card"
-        case .idle where !pendingJobs.isEmpty: nextDestination.sending
-        case .idle where isRemovingTestFiles: "Removing test files"
-        case .idle where hasTestFilesToRemove: "Test files still to be removed"
-        case .idle: "Uploads finished"
-        }
-    }
-
     /// Whether there's anything for the menu bar icon to show.
     var showsInMenuBar: Bool { step == .copying || !pendingJobs.isEmpty || waitsToErase || hasTestFilesToRemove }
 

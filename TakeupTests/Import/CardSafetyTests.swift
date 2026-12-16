@@ -41,7 +41,7 @@ struct CardSafetyTests {
         choosing(importer, .copying)
         #expect(importer.safety(of: card) == .reading)
         // Even when Takeup was done with it before.
-        importer.doneCard = Importer.DoneCard(card: card, name: "SANDCARD", isEjected: false)
+        importer.doneCard = Importer.DoneCard(card: card, name: "SANDCARD", isEjected: false, volume: nil)
         #expect(importer.safety(of: card) == .reading)
     }
 
@@ -100,7 +100,7 @@ struct CardSafetyTests {
 
     @Test(arguments: [true, false]) func aCardDoneWithIsSafeToRemove(isEjected: Bool) {
         let importer = importer()
-        importer.doneCard = Importer.DoneCard(card: card, name: "SANDCARD", isEjected: isEjected)
+        importer.doneCard = Importer.DoneCard(card: card, name: "SANDCARD", isEjected: isEjected, volume: nil)
         #expect(importer.safety(of: card) == .safeToRemove(isEjected: isEjected))
         #expect(importer.safety(of: other) == .notImported)
         // A new import of it relies on it again.
@@ -124,7 +124,7 @@ struct CardSafetyTests {
         for step in steps {
             for reliance in 0..<3 {
                 let importer = importer()
-                importer.doneCard = Importer.DoneCard(card: card, name: "SANDCARD", isEjected: true)
+                importer.doneCard = Importer.DoneCard(card: card, name: "SANDCARD", isEjected: true, volume: nil)
                 let job = switch reliance {
                 case 0: record(readsCard: card)
                 case 1: record(erases: card)

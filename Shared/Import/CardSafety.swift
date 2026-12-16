@@ -41,7 +41,7 @@ extension Importer {
         }
         if pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }) { return .neededUntilUploaded }
         if isCurrent, step == .choosing { return .choosing }
-        if let doneCard, doneCard.card.isSameCard(as: card) { return .safeToRemove(isEjected: doneCard.isEjected) }
+        if let doneCard, !doneCard.hasLeftReader, doneCard.card.isSameCard(as: card) { return .safeToRemove(isEjected: doneCard.isEjected) }
         // Copied, and then something went wrong with erasing or ejecting it, which leaves it alone.
         if isCurrent, case .failed = step, currentJobID != nil { return .safeToRemove(isEjected: false) }
         return .notImported

@@ -38,10 +38,11 @@ struct StatusBar: View {
         HStack(spacing: 10) {
             mostPressingLabel
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if case .uploading = importer.activity {
+            // Beside the words, which leave out the percentage it shows.
+            if case .upload = mostPressing, case .uploading = importer.activity {
                 ProgressView(value: importer.uploadProgress)
                     .frame(width: 70)
-            } else if case .copying = CopyAhead.shared.state, importer.activity == .idle {
+            } else if case .copyAhead = mostPressing, CopyAhead.shared.state == .copying {
                 ProgressView(value: CopyAhead.shared.progress)
                     .frame(width: 70)
             }
@@ -61,9 +62,9 @@ struct StatusBar: View {
     /// Where tapping the compact line goes: only where there's more to see about what it says.
     private var compactLink: (go: () -> Void, hint: String)? {
         switch mostPressing {
-        case .upload:
+        case .upload, .arrived:
             showImports.map { ($0, "Shows imports") }
-        case .card(let card) where importer.erasesWhenUploaded(card) || importer.pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }):
+        case .card(let state) where state.tone == .keep && importer.step == .idle:
             showImports.map { ($0, "Shows imports") }
         case .destination where library.status == .notConnected:
             showSettings.map { ($0, "Shows settings") }
@@ -73,23 +74,29 @@ struct StatusBar: View {
     }
 
     private enum Subject {
-        case upload, card(URL), copyAhead, destination
+        case upload, card(CardState), arrived, copyAhead, destination
     }
 
-    /// An import under way, then what to do with the card, then copying ahead, then the destination.
+    /// An upload that needs looking at, then a card that has to stay in, then an upload under way,
+    /// then everything having arrived, then a card that can come out, then copying ahead, then the
+    /// destination.
     private var mostPressing: Subject {
+        if importer.uploadStatus(showsPercent: false)?.tone == .attention { return .upload }
+        let card = shownCardState
+        if let card, card.tone == .keep { return .card(card) }
         if importer.activity != .idle { return .upload }
-        if let card = session.card, session.past == nil, saysSomething(about: card) { return .card(card) }
-        if session.source != nil, session.past == nil, [.copying, .outOfRoom].contains(CopyAhead.shared.state) { return .copyAhead }
+        if importer.uploadReceipt != nil { return .arrived }
+        if let card, card.tone == .safe { return .card(card) }
+        if session.source != nil, session.past == nil, copyAheadStatus(showsPercent: false) != nil { return .copyAhead }
         return .destination
     }
 
     @ViewBuilder
     private var mostPressingLabel: some View {
         switch mostPressing {
-        case .upload: uploadLabel
-        case .card(let card): cardStatus(card)
-        case .copyAhead: copyAheadStatus
+        case .upload, .arrived: uploadLabel(showsPercent: false, onGlass: Self.isOnGlass)
+        case .card(let state): CardStateView(state: state, style: Self.isOnGlass ? .onGlass : .inline)
+        case .copyAhead: copyAheadLabel(showsPercent: false)
         case .destination: nasStatus
         }
     }
@@ -101,12 +108,12 @@ struct StatusBar: View {
         return true
     }
 
-    private func saysSomething(about card: URL) -> Bool {
-        switch importer.safety(of: card) {
-        case .erasing, .neededUntilErased, .neededUntilUploaded: true
-        case .safeToRemove(let isEjected): importer.step == .idle && !isEjected
-        case .notImported, .reading, .choosing: false
-        }
+    /// Whether the open card may come out, once that's worth saying: nothing while it hasn't been
+    /// imported, where copying ahead says so, and nothing once it's ejected, when it isn't open.
+    private var shownCardState: CardState? {
+        guard let card = session.card, session.past == nil else { return nil }
+        let state = CardState(importer.safety(of: card), cardName: CardScanner.name(of: card))
+        return state.tone == .quiet ? nil : state
     }
 
     private var fullBar: some View {
@@ -122,19 +129,11 @@ struct StatusBar: View {
                     .help("Data, log and destination are in \(Sandbox.root?.path(percentEncoded: false) ?? "")")
             }
             #endif
-            nasStatus
-            uploadStatus
-            #if TEST_MODE
-            testFilesStatus
-            #endif
-            if session.source != nil, session.loading == nil, session.past == nil {
-                ViewThatFits(in: .horizontal) {
-                    Text("\(session.items.count) \(session.items.count == 1 ? "shot" : "shots") on card")
-                    Color.clear.frame(width: 0, height: 0)
-                }
-                .layoutPriority(-0.5)
-                copyAheadStatus
-                if let card = session.card { cardStatus(card) }
+            // Fewer things rather than cut-off ones, down to the one that matters most.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { statusItems(countingShots: true) }
+                HStack(spacing: 14) { statusItems(countingShots: false) }
+                mostPressingLabel
             }
             Spacer()
             if session.source != nil { hint }
@@ -151,6 +150,35 @@ struct StatusBar: View {
         #else
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+        #endif
+    }
+
+    @ViewBuilder
+    private func statusItems(countingShots: Bool) -> some View {
+        // An upload's status says enough about the destination.
+        if showsUploadStatus { uploadStatus } else { nasStatus }
+        #if TEST_MODE
+        testFilesStatus
+        #endif
+        if session.source != nil, session.loading == nil, session.past == nil {
+            if countingShots {
+                Text("\(session.items.count) \(session.items.count == 1 ? "shot" : "shots") on card")
+            }
+            if let state = shownCardState {
+                CardStateView(state: state, style: Self.isOnGlass ? .onGlass : .inline)
+            } else {
+                // The Imports panel has no bar for it, so the percentage stays.
+                copyAheadLabel(showsPercent: true)
+            }
+        }
+    }
+
+    /// The iPad's and iPhone's float in glass over the shots.
+    private static var isOnGlass: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
         #endif
     }
 
@@ -211,64 +239,49 @@ struct StatusBar: View {
         }
     }
 
-    @ViewBuilder
-    private var copyAheadStatus: some View {
+    private func copyAheadStatus(showsPercent: Bool) -> StatusLine? {
+        guard shownCardState == nil else { return nil }
         let copyAhead = CopyAhead.shared
-        switch copyAhead.state {
-        case .copying:
-            Label("Copying to this \(Device.name) \(Int(copyAhead.progress * 100))%", systemImage: "arrow.down.circle")
-                .help("Copied while you sort, so Import doesn't have to wait for the card. Leave the card in until it's imported.")
-        case .done where copyAhead.totalBytes > 0:
-            Label("Copied to this \(Device.name)", systemImage: "checkmark.circle")
-                .help("Import won't have to wait for the card. Leave the card in until it's imported.")
-        case .outOfRoom:
-            Label("Low on space, copying stopped", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.marigold)
-                .help("Copying ahead stops with \(CopyAhead.freeSpaceFloor.formatted(.byteCount(style: .file))) left free on this \(Device.name). Import copies the rest, if there's room.")
-        case .idle, .done:
-            EmptyView()
-        }
-    }
-
-    /// Whether the card has to stay in, or can come out, once an import is done with it.
-    @ViewBuilder
-    private func cardStatus(_ card: URL) -> some View {
-        let name = CardScanner.name(of: card)
-        switch importer.safety(of: card) {
-        case .erasing, .neededUntilErased:
-            Label("Leave \(name) in until it's erased", systemImage: "sdcard")
-        case .neededUntilUploaded:
-            Label("Leave \(name) in until it's uploaded", systemImage: "sdcard")
-        case .safeToRemove(isEjected: false) where importer.step == .idle:
-            #if os(iOS)
-            Label("You can remove \(name)", systemImage: "checkmark.circle").foregroundStyle(.fern)
-            #endif
-        default:
-            EmptyView()
-        }
+        return CopyAhead.status(of: copyAhead.state, progress: copyAhead.progress, totalBytes: copyAhead.totalBytes, showsPercent: showsPercent)
     }
 
     @ViewBuilder
+    private func copyAheadLabel(showsPercent: Bool) -> some View {
+        if let status = copyAheadStatus(showsPercent: showsPercent) {
+            Label(status.text, systemImage: status.symbol)
+                .foregroundStyle(status.tone.color)
+                .help(CopyAhead.shared.state == .outOfRoom
+                      ? "Copying ahead stops with \(CopyAhead.freeSpaceFloor.formatted(.byteCount(style: .file))) left free on this \(Device.name). Import copies the rest, if there's room."
+                      : "Copied while you sort, so Import doesn't have to wait for the card. Nothing counts as imported until you choose Import.")
+        }
+    }
+
+    /// Not while the card's state already says it's being erased.
+    private var showsUploadStatus: Bool {
+        guard importer.uploadStatus(showsPercent: false) != nil else { return false }
+        if case .erasing = importer.activity, shownCardState != nil { return false }
+        return true
+    }
+
+    /// Opens Imports, which has more to say about it. The percentage is left out while Imports is
+    /// open, as its bar shows it.
     private var uploadStatus: some View {
-        if importer.activity != .idle {
-            Button { showsImports = true } label: { uploadLabel }
-                .buttonStyle(.plain)
-                .help("Show imports")
-        }
+        Button { showsImports = true } label: { uploadLabel(showsPercent: !showsImports, onGlass: Self.isOnGlass) }
+            .buttonStyle(.plain)
+            .help("Show imports")
     }
 
     @ViewBuilder
-    private var uploadLabel: some View {
-        switch importer.activity {
-        case .uploading:
-            Label("\(importer.uploadingTo?.sendingVerb ?? "Uploading") \(Int(importer.uploadProgress * 100))%", systemImage: "arrow.up.circle")
-        case .erasing:
-            Label("Erasing a card", systemImage: "sdcard")
-        case .stopped(let problem):
-            Label(problem.title, systemImage: problem.symbol)
-                .foregroundStyle(problem.needsUser ? .marigold : .primary)
-        case .idle:
-            EmptyView()
+    private func uploadLabel(showsPercent: Bool, onGlass: Bool = false) -> some View {
+        if let status = importer.uploadStatus(showsPercent: showsPercent) {
+            // Over glass, only the icon takes the colour, so the words stay legible.
+            Label {
+                Text(status.text)
+            } icon: {
+                Image(systemName: status.symbol).foregroundStyle(status.tone.color)
+            }
+            .foregroundStyle(onGlass ? AnyShapeStyle(.primary) : AnyShapeStyle(status.tone.color))
+            .monospacedDigit()
         }
     }
 

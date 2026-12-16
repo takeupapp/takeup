@@ -8,16 +8,27 @@ import Foundation
 nonisolated struct CardReceipt: Equatable, Sendable {
     let importID: ImportRecord.ID
     let card: URL
+    /// `CardErase.volumeID(of:)` the card, to tell it from another put in its place.
+    let volume: String?
     let cardName: String
     let shots: Int
     /// Rejected shots set aside in the Rejected bin.
     let rejectsSetAside: Int
     /// Files left on the card as they couldn't be read.
-    let unread: Int
+    let unread: [String]
     /// Where the shots go.
     let destination: Destination
-    /// Kept up to date while the receipt is shown.
+    /// Its shots are uploaded straight from the card, rather than copied here first.
+    let readsCard: Bool
+    /// Kept up to date while the receipt is shown, until it's safe to remove, which nothing undoes:
+    /// the card may then leave the reader, and another take its place.
     var safety: CardSafety
+    /// What erasing did to the card, once it's done.
+    var outcome: ImportRecord.CardOutcome?
+    /// Shots erasing left on the card, as they couldn't be confirmed elsewhere.
+    var keptOnCard = 0
+    /// Every file of its import has arrived.
+    var hasArrived = false
 }
 
 /// Imports whose every file has arrived, newest first, with what can honestly be said of them.
@@ -51,9 +62,10 @@ extension Importer {
     func issueCardReceipt() {
         guard let choice, let job = currentJob else { return }
         cardReceipt = CardReceipt(
-            importID: job.id, card: choice.card, cardName: job.cardName, shots: job.shots,
-            rejectsSetAside: job.rejectedShots, unread: job.unread?.count ?? 0,
-            destination: target(job.destination).destination, safety: safety(of: choice.card)
+            importID: job.id, card: choice.card, volume: choice.volume, cardName: job.cardName, shots: job.shots,
+            rejectsSetAside: job.rejectedShots, unread: job.unread ?? [],
+            destination: target(job.destination).destination, readsCard: job.readsCard != nil, safety: safety(of: choice.card),
+            outcome: job.card, keptOnCard: job.keptOnCard ?? 0, hasArrived: job.isFinished
         )
     }
 
@@ -64,12 +76,18 @@ extension Importer {
     /// called that off left it as it was.
     func refreshCardReceipt() {
         guard let receipt = cardReceipt else { return }
+        if let job = job(receipt.importID), job.card != receipt.outcome {
+            cardReceipt?.outcome = job.card
+            cardReceipt?.keptOnCard = job.keptOnCard ?? 0
+        }
+        guard !receipt.safety.isSafeToRemove else { return }
         var safety = safety(of: receipt.card)
         if safety == .notImported { safety = .safeToRemove(isEjected: false) }
         if safety != receipt.safety { cardReceipt?.safety = safety }
     }
 
-    func noteArrived(_ job: ImportRecord) {
+    @discardableResult
+    func noteArrived(_ job: ImportRecord) -> UploadReceipt.Arrival {
         let target = target(job.destination)
         let destination = target.destination
         let claim: UploadReceipt.Claim = if destination.kind == .photos {
@@ -81,5 +99,7 @@ extension Importer {
         }
         let arrival = UploadReceipt.Arrival(importID: job.id, cardName: job.cardName, shots: job.shots, destination: destination, claim: claim)
         uploadReceipt = UploadReceipt(arrivals: [arrival] + (uploadReceipt?.arrivals ?? []).filter { $0.importID != job.id })
+        if cardReceipt?.importID == job.id { cardReceipt?.hasArrived = true }
+        return arrival
     }
 }

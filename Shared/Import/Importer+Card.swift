@@ -35,7 +35,7 @@ extension Importer {
         case .leave where currentJob?.readsCard != nil:
             Self.note("Leaving \(CardScanner.name(of: card)) in, as its shots are uploaded from it")
             record(.left, kept: nil)
-            Announcer.say("Leave \(cardName) in until its shots are \(destination.located).", .important)
+            // The receipt says what's to become of the card, and VoiceOver hears it there.
             issueCardReceipt()
             done()
             nudge()
@@ -66,7 +66,6 @@ extension Importer {
             if !choice.offeredAgain, choice.volume != nil { stampsSinceCopied[id] = choice.copied }
             #endif
             Self.note("\(cardName) will be erased once its import is uploaded and checked (import \(id)); it stays in the reader until then")
-            Announcer.say("Leave \(cardName) in. It's erased once its shots are confirmed \(destination.located).", .important)
             issueCardReceipt()
             done()
             nudge()
@@ -251,7 +250,7 @@ extension Importer {
     /// Ends the card's part of the import. It's ejected if `ejectsCard`, unless erasing left shots on
     /// it, which it's then opened again to show.
     private func eject(_ card: URL, after report: EraseReport? = nil) {
-        var news = report.map { "\(Self.outcome(of: $0, on: cardName, startedBefore: currentJob?.eraseStarted == true).title). " } ?? ""
+        let news = report.map { "\(Self.outcome(of: $0, on: cardName, startedBefore: currentJob?.eraseStarted == true).title). " } ?? ""
         let keepsShots = report.map { !$0.kept.isEmpty } ?? false
         var isEjected = false
         if !keepsShots, ejectsCard() {
@@ -265,15 +264,11 @@ extension Importer {
         }
         if isEjected {
             Self.note("Ejected \(CardScanner.name(of: card))")
-            news += "\(cardName) is ejected. You can remove it now."
         } else {
             Self.note("Done with \(CardScanner.name(of: card)), which is left in\(keepsShots ? " with shots still on it" : "")")
-            #if os(iOS)
-            news += "You can remove \(cardName) now."
-            #endif
         }
-        doneCard = DoneCard(card: card, name: cardName, isEjected: isEjected)
-        Announcer.say(news, .important)
+        doneCard = DoneCard(card: card, name: cardName, isEjected: isEjected, volume: choice?.volume)
+        // The receipt says what became of the card, and VoiceOver hears it there.
         issueCardReceipt()
         done()
     }
@@ -292,6 +287,13 @@ extension Importer {
 
     /// Takeup is done with no card now, as one has been opened since.
     func forgetDoneCard() { doneCard = nil }
+
+    /// A card was opened, which may be another put where the last one was under the same name, as
+    /// "Untitled" often is: what was said of the last one isn't said of it.
+    func cardOpened(_ card: URL, volume: String?) {
+        if let doneCard, !doneCard.isCard(card, volume: volume) { forgetDoneCard() }
+        if let cardReceipt, !(cardReceipt.card.isSameCard(as: card) && cardReceipt.volume == volume) { dismissCardReceipt() }
+    }
 
     /// Closes the card's part of the import; the upload carries on.
     func dismiss() { done() }
@@ -322,6 +324,7 @@ extension Importer {
 
     /// The card, or a folder on it, went with `volume`, even if it's mounted again at once.
     func volumeUnmounted(_ volume: URL) {
+        if doneCard?.card.isOnVolume(volume) == true { doneCard?.hasLeftReader = true }
         let gone = ([choice?.card] + deleting.values.map(\.card) + jobs.filter(\.erasesWhenUploaded).map { $0.pendingErase?.card }).compactMap(\.self)
         for card in gone where card.isOnVolume(volume) {
             cardRemoved(card)
@@ -609,7 +612,7 @@ extension Importer {
             let isEjected = !report.interrupted && report.failed.isEmpty && report.kept.isEmpty && ejectErased(erase.card, of: job)
             // What's left is shown while it's still in.
             if !isEjected { erasedCard = ErasedCard(card: erase.card) }
-            if !report.interrupted { doneCard = DoneCard(card: erase.card, name: job.cardName, isEjected: isEjected) }
+            if !report.interrupted { doneCard = DoneCard(card: erase.card, name: job.cardName, isEjected: isEjected, volume: erase.volume) }
             announce(report, for: job, isEjected: isEjected)
         }
         return problems
@@ -630,18 +633,14 @@ extension Importer {
     }
 
     private func announce(_ report: EraseReport, for job: ImportRecord, isEjected: Bool) {
-        #if os(macOS)
-        let removable: String? = isEjected ? "You can remove it now." : nil
-        #else
-        let removable: String? = "You can remove \(job.cardName) now."
-        #endif
+        let removable = CardState(.safeToRemove(isEjected: isEjected), cardName: job.cardName).spoken
         if report.interrupted {
             tell("\(job.cardName) was only partly erased", "It was removed partway through. The shots deleted from it are safe \(target(job.destination).destination.located) or in the Rejected bin.")
         } else if !report.failed.isEmpty {
             tell("\(job.cardName) was only partly erased", "\(report.failed.count) \(report.failed.count == 1 ? "file" : "files") couldn't be deleted from it.", spoken: removable)
         } else {
             let outcome = Self.outcome(of: report, on: job.cardName, startedBefore: self.job(job.id)?.eraseStarted == true)
-            tell(outcome.title, isEjected ? "\(outcome.detail) It's ejected." : outcome.detail, onlyWhenAway: report.kept.isEmpty, spoken: removable)
+            tell(outcome.title, "\(outcome.detail) \(removable)", onlyWhenAway: report.kept.isEmpty)
         }
     }
 

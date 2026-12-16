@@ -4,7 +4,8 @@
 
 import SwiftUI
 
-/// Shown from the moment Import is confirmed until the card is ejected (or left alone).
+/// Shown from the moment Import is confirmed until the card is dealt with, and then, until it's
+/// dismissed, what became of it: see `CardReceipt`.
 struct ImportProgressView: View {
     let importer: Importer
 
@@ -14,13 +15,24 @@ struct ImportProgressView: View {
     @AppStorage(EjectOption.key) private var ejects = EjectOption.default
     #endif
 
+    #if os(iOS)
+    private static let minHeight: CGFloat = 560
+    #else
+    private static let minHeight: CGFloat = 360
+    #endif
+
+    /// Once the card is dealt with, what became of it.
+    private var receipt: CardReceipt? { importer.isBusy ? nil : importer.cardReceipt }
+
     var body: some View {
         VStack(spacing: 0) {
             #if os(iOS)
             if Device.isPhone {
                 // The standard iPhone sheet: the buttons float in glass over what's under them.
-                ScrollView { status }
+                ScrollView { content }
                     .scrollBounceBehavior(.basedOnSize)
+                    // The receipt sits in the middle of the sheet, rather than atop an empty one.
+                    .defaultScrollAnchor(receipt == nil ? .top : .center, for: .alignment)
                     .safeAreaBar(edge: .bottom) {
                         buttons
                             .controlSize(.large)
@@ -28,20 +40,25 @@ struct ImportProgressView: View {
                             .padding(.bottom, 8)
                     }
             } else {
-                // With large text, it can be taller than the screen.
-                ScrollView { status }
-                    .scrollBounceBehavior(.basedOnSize)
+                // It scrolls only where it's taller than the sheet, as with large text.
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }
+                }
+                .frame(maxHeight: .infinity)
                 bar
             }
             #else
-            status
+            content
+                .frame(maxHeight: .infinity)
             bar
             #endif
         }
-        // Grows to fit the explanation rather than cutting it off.
+        // The Mac's sheet grows to fit the explanation. The iPad's keeps the size it opened at,
+        // copying, so it starts as tall as the most an import goes on to show.
         .frame(width: Device.isPhone ? nil : 460)
-        .frame(minHeight: Device.isPhone ? nil : 400)
-        .interactiveDismissDisabled()
+        .frame(minHeight: Device.isPhone ? nil : Self.minHeight)
+        .interactiveDismissDisabled(importer.isBusy)
         .alert(question, isPresented: $confirming) {
             Button("Cancel", role: .cancel) {}
             Button(importer.eraseMode == .now ? "Erase Now" : "Erase When Uploaded", role: .destructive) {
@@ -62,6 +79,15 @@ struct ImportProgressView: View {
         }
     }
 
+    @ViewBuilder
+    private var content: some View {
+        if let receipt {
+            ReceiptContent(receipt: receipt)
+        } else {
+            status
+        }
+    }
+
     private var stepProgress: Double {
         switch importer.step {
         case .copying: importer.copyProgress
@@ -72,90 +98,108 @@ struct ImportProgressView: View {
 
     private var cleaningProgress: Double { Double(importer.filesChecked) / Double(max(importer.filesToCheck, 1)) }
 
+    /// What the bar of the step under way says.
+    private var progressDetail: String? {
+        switch importer.step {
+        case .copying: "\(importer.copiedBytes.formatted(.byteCount(style: .file, spellsOutZero: false))) of \(importer.copyTotal.formatted(.byteCount(style: .file)))"
+        case .cleaning: "\(importer.filesChecked) of \(importer.filesToCheck) files checked"
+        default: nil
+        }
+    }
+
+    /// The card's state, once there's anything to say of it.
+    private var cardState: CardState? {
+        guard let card = importer.choice?.card else { return nil }
+        let state = CardState(importer.safety(of: card), cardName: importer.cardName)
+        return state.tone == .quiet ? nil : state
+    }
+
     private var status: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 34))
-                    .foregroundStyle(iconTint)
-                    .accessibilityHidden(true)
-                    .padding(.bottom, 4)
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 4) {
+                if case .failed = importer.step {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(.marigold)
+                        .accessibilityHidden(true)
+                        .padding(.bottom, 6)
+                }
                 Text(title).font(.title2.weight(.semibold))
                 if let subtitle {
                     Text(subtitle)
                         .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            .padding(.top, 26)
-            .padding(.horizontal, 28)
-            .padding(.bottom, 20)
 
-            VStack(alignment: .leading, spacing: 16) {
-                switch importer.step {
-                case .copying:
-                    ProgressRow(title: importer.readsCard ? "Reading the card" : "Copying to this \(Device.name)", value: importer.copyProgress,
-                                detail: "\(importer.copiedBytes.formatted(.byteCount(style: .file, spellsOutZero: false))) of \(importer.copyTotal.formatted(.byteCount(style: .file)))")
-                case .choosing, .cleaning:
-                    if importer.step == .choosing, let unread = importer.currentJob?.unread { UnreadNotice(files: unread, cardName: importer.cardName) }
-                    ProgressRow(title: importer.readsCard ? "Read from the card" : "Copied to this \(Device.name) and checked", value: 1, detail: nil)
-                    if importer.step == .cleaning {
-                        ProgressRow(title: "Checking the card against its copies",
-                                    value: cleaningProgress,
-                                    detail: "\(importer.filesChecked) of \(importer.filesToCheck) files")
-                    }
-                    uploadRow
-                default:
-                    EmptyView()
+            if let progressDetail {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: stepProgress)
+                    Text(progressDetail).font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 }
+                .accessibilityElement()
+                .accessibilityLabel(title)
+                .accessibilityValue("\(stepProgress.formatted(.percent.precision(.fractionLength(0)))), \(progressDetail)")
+                .accessibilityAddTraits(.updatesFrequently)
             }
-            .padding(.horizontal, 28)
 
-            Spacer(minLength: 20)
+            if importer.step == .choosing, let unread = importer.currentJob?.unread {
+                UnreadNotice(files: unread, cardName: importer.cardName)
+            }
+
+            switch importer.step {
+            case .copying, .choosing, .cleaning: StepList(steps: importer.steps)
+            case .failed, .idle: EmptyView()
+            }
+
+            if let cardState { CardStateView(state: cardState) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 28)
+        .padding(.top, 26)
+        .padding(.bottom, 24)
     }
 
     @ViewBuilder
-    private var uploadRow: some View {
-        if let job = importer.currentJob {
-            let progress = importer.uploadProgress(of: job)
-            ProgressRow(title: job.entries.isEmpty ? "Nothing to upload" : progress >= 1 ? importer.destination.sent : importer.destination.sending,
-                        value: progress,
-                        detail: progress >= 1 ? nil : importer.eraseMode == .afterUpload || importer.readsCard
-                            ? "Carries on in the background. Follow it in Imports."
-                            : "Carries on in the background after the card is \(removed). Follow it in Imports.")
+    private var bar: some View {
+        if hasButtons {
+            buttons
+                .controlSize(.large)
+                .padding(20)
+                .background(.bar)
         }
     }
 
-    private var bar: some View {
-        buttons
-            .controlSize(.large)
-            .padding(20)
-            .background(.bar)
+    private var hasButtons: Bool {
+        switch importer.step {
+        case .copying, .cleaning: false
+        case .choosing, .failed: true
+        case .idle: receipt != nil
+        }
     }
 
     @ViewBuilder
     private var buttons: some View {
         switch importer.step {
         case .copying, .cleaning:
-            HStack {
-                Spacer()
-                ProgressView().controlSize(.small)
-                    // The rows above say how far it's got.
-                    .accessibilityHidden(true)
-            }
+            // The bar above says how far it's got.
+            EmptyView()
         case .choosing:
             HStack {
                 if importer.eraseMode == .never {
                     Spacer()
-                    Button(importer.readsCard ? "Done" : doneTitle) { importer.finish(.leave) }
+                    Button(importer.readsCard ? "Done" : doneTitle) {
+                        let saidAlready = importer.readsCard
+                        importer.finish(.leave)
+                        // This sheet has already said everything its receipt would.
+                        if saidAlready { importer.dismissCardReceipt() }
+                    }
                         .help("Leaves every shot on the card")
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
-                        .foregroundStyle(.onAccent)
+                        .onAccentLabel()
                 } else {
                     Button(leaveTitle) { importer.finish(.leave) }
                         .help("Leaves every shot on the card")
@@ -173,7 +217,18 @@ struct ImportProgressView: View {
                     .keyboardShortcut(.defaultAction)
             }
         case .idle:
-            EmptyView()
+            if receipt != nil {
+                HStack {
+                    Spacer()
+                    Button { importer.dismissCardReceipt() } label: {
+                        Text("Done").frame(minWidth: Device.isPhone ? 200 : 60)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .onAccentLabel()
+                    if Device.isPhone { Spacer() }
+                }
+            }
         }
     }
 
@@ -191,20 +246,15 @@ struct ImportProgressView: View {
 
     private var subtitle: String? {
         switch importer.step {
-        case .copying where importer.readsCard:
-            "Each file is read in full, so its upload can be checked against it. Nothing on the card is changed."
-        case .copying:
-            "Everything is copied to this \(Device.name) and checked. Nothing on the card is changed."
-        case .choosing where importer.readsCard && importer.eraseMode == .never:
-            "Leave \(importer.cardName) in until every shot is \(importer.destination.located): they're uploaded straight from it. If it's removed, uploading waits until it's back."
+        case .copying: "Nothing on the card is changed."
+        case .choosing where importer.readsCard && importer.eraseMode == .never: "Its shots are uploaded straight from the card."
         case .choosing:
             switch importer.eraseMode {
-            case .never: "Every shot is still on \(importer.cardName). It stays as it is."
-            case .afterUpload: "\(importer.cardName) can be erased once every shot on it is \(importer.destination.copiesStayHere ? "copied" : "uploaded") and checked. Leave it in until then; if it's removed sooner, it isn't erased."
-            case .now: onlyCopy.map { "\(importer.cardName) can be erased now. \($0)" } ?? "\(importer.cardName) can be erased now."
+            case .never: "Nothing on \(importer.cardName) was changed."
+            case .afterUpload: "\(importer.cardName) can be erased once every shot on it is \(importer.destination.copiesStayHere ? "copied" : "uploaded") and checked."
+            case .now: "\(importer.cardName) can be erased now."
             }
-        case .cleaning:
-            "Shots already \(importer.destination.located), and rejects, are compared in full with their copies before anything is deleted. This can take a while."
+        case .cleaning: "Nothing is deleted before it's compared with its copy."
         case .failed(let message): message
         default: nil
         }
@@ -251,24 +301,6 @@ struct ImportProgressView: View {
         return lines.joined(separator: "\n\n")
     }
 
-    private var icon: String {
-        switch importer.step {
-        case .failed: "exclamationmark.triangle.fill"
-        case .choosing where importer.currentJob?.unread != nil: "exclamationmark.triangle.fill"
-        case .choosing: "checkmark.circle.fill"
-        default: "sdcard.fill"
-        }
-    }
-
-    private var iconTint: Color {
-        switch importer.step {
-        case .failed: .marigold
-        case .choosing where importer.currentJob?.unread != nil: .marigold
-        case .choosing: .fern
-        default: .accentColor
-        }
-    }
-
     // iPadOS has no ejecting: the card is simply pulled out.
     #if os(macOS)
     private var leaveTitle: String { ejects ? "Eject Only" : "Leave Card as Is" }
@@ -303,28 +335,102 @@ private struct UnreadNotice: View {
     }
 }
 
-private struct ProgressRow: View {
-    let title: String
-    let value: Double
-    let detail: String?
+/// The import's steps, without bars: the sheet has one, for the step under way, and the upload's is in Imports.
+private struct StepList: View {
+    let steps: [ImportStep]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title).font(.body.weight(.medium))
-                Spacer()
-                if value >= 1 {
-                    Image(systemName: "checkmark").foregroundStyle(.fern)
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(steps, id: \.title) { step in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: step.state.symbol)
+                        .foregroundStyle(step.state.tint)
+                        .frame(width: 18)
+                        .accessibilityHidden(true)
+                    Text(step.title)
+                        .fontWeight(step.state == .now ? .semibold : .regular)
+                        .foregroundStyle(step.state == .toCome ? .secondary : .primary)
+                    if step.state == .behind {
+                        Text("in Imports").foregroundStyle(.secondary)
+                    }
                 }
-            }
-            ProgressView(value: value)
-            if let detail {
-                Text(detail).font(.callout).foregroundStyle(.secondary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(step.title)
+                .accessibilityValue(step.state.spoken)
             }
         }
-        .accessibilityElement()
-        .accessibilityLabel(title)
-        .accessibilityValue([value >= 1 ? "Done" : value.formatted(.percent.precision(.fractionLength(0))), detail].compactMap(\.self).joined(separator: ", "))
-        .accessibilityAddTraits(value >= 1 ? [] : .updatesFrequently)
+        .font(.callout)
+    }
+}
+
+private extension ImportStep.State {
+    var symbol: String {
+        switch self {
+        case .done: "checkmark.circle.fill"
+        case .now: "circle.inset.filled"
+        case .behind: "arrow.up.circle"
+        case .toCome: "circle"
+        }
+    }
+
+    var tint: AnyShapeStyle {
+        switch self {
+        case .done: AnyShapeStyle(.fern)
+        case .now: AnyShapeStyle(.tint)
+        case .behind: AnyShapeStyle(.lake)
+        case .toCome: AnyShapeStyle(.tertiary)
+        }
+    }
+
+    var spoken: String {
+        switch self {
+        case .done: "Done"
+        case .now: "Under way"
+        case .behind: "Carries on in Imports"
+        case .toCome: "To come"
+        }
+    }
+}
+
+/// What became of the card: whether it can come out, said as firmly either way, then what was done.
+private struct ReceiptContent: View {
+    let receipt: CardReceipt
+
+    var body: some View {
+        VStack(spacing: 18) {
+            CardStateView(state: receipt.cardState, style: .hero)
+            Text(receipt.detail)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if let warning = receipt.unreadWarning {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .fontWeight(.medium)
+                    Text(receipt.unread.prefix(5).joined(separator: "\n"))
+                        .padding(.leading, 26)
+                        .opacity(0.8)
+                    if receipt.unread.count > 5 {
+                        Text("and \(receipt.unread.count - 5) more, listed in Imports")
+                            .padding(.leading, 26)
+                            .opacity(0.8)
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.marigoldBadgeText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(.marigoldBadge, in: .rect(cornerRadius: 10))
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 28)
+        .padding(.top, 32)
+        .padding(.bottom, 24)
+        .onAppear {
+            Announcer.say([receipt.cardState.sentence, receipt.detail, receipt.unreadWarning].compactMap(\.self).joined(separator: ". "), .important)
+        }
     }
 }

@@ -220,7 +220,7 @@ struct ImportButton: View {
                     }
             }
             .buttonStyle(.borderedProminent)
-            .foregroundStyle(.onAccent)
+            .onAccentLabel()
             .help(showsWait ? "Checking \(model.library.destination.phrase)" : "Shows a summary of the import before anything happens")
             .accessibilityLabel("Import")
             .accessibilityValue(showsWait ? "Checking \(model.library.destination.phrase)" : model.importSummary)

@@ -195,7 +195,8 @@ extension ImporterEraseTests {
         try await until("the second arrives") { importer.job(second)?.isFinished == true }
         #expect(importer.trouble(with: second) == nil)
         #expect(importer.givenUp == [first])
-        #expect(!importer.hasWorkLeft)
+        // The round that finished the second goes on to erase and tidy up before it settles.
+        try await until("nothing is left to do") { !importer.hasWorkLeft }
         await importer.retire()
     }
 

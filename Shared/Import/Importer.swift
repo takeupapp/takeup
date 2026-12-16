@@ -94,6 +94,14 @@ final class Importer {
         let card: URL
         let name: String
         let isEjected: Bool
+        /// `CardErase.volumeID(of:)` the card, to tell it from another put in its place under the same name.
+        let volume: String?
+        /// Whatever is in the reader where it was is another card, or this one put back.
+        var hasLeftReader = false
+
+        func isCard(_ card: URL, volume: String?) -> Bool {
+            self.card.isSameCard(as: card) && self.volume == volume
+        }
     }
 
     private(set) var activity: Activity = .idle

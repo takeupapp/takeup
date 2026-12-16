@@ -58,6 +58,8 @@ struct UploadGalleryTests {
             stage.importer.startWorking()
             stage.start()
             try await stage.untilUploaded(0.3)
+            try await stage.save("05a-card-receipt", "Copied and left as it is: the card's receipt, with the upload going on behind", dark: true)
+            stage.importer.dismissCardReceipt()
             try await stage.save("05-uploading", "Copied, card left as it is, uploading at 30%", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17c-menu-bar-uploading", "Menu bar window while uploading")
@@ -89,6 +91,8 @@ struct UploadGalleryTests {
             stage.start()
             try await stage.untilUploaded(0.3)
             try #require(stage.importer.waitsToErase)
+            try await stage.save("07a-receipt-keep-in", "Copied, to be erased once uploaded: the receipt says to keep the card in")
+            stage.importer.dismissCardReceipt()
             try await stage.save("07-uploading-then-erase", "Copied, uploading at 30%, the card to be erased once it's all uploaded")
         }
     }
@@ -104,7 +108,8 @@ struct UploadGalleryTests {
             try await stage.untilUploaded(0.3)
             try await stage.save("08a-uploading-from-card-sheet", "No room to copy first: the card has been read and is uploading")
             stage.importer.finish(.leave)
-            try await until("the sheet is dismissed") { stage.importer.step == .idle }
+            stage.importer.dismissCardReceipt()
+            try await until("the card's part is done") { stage.importer.step == .idle }
             try await stage.save("08b-uploading-from-card", "Uploading straight from the card, after Done")
         }
     }
@@ -134,6 +139,8 @@ struct UploadGalleryTests {
                 if case .erasing = stage.importer.activity { stage.importer.filesChecked >= 11 } else { false }
             }
             stage.pinStartTimes()
+            try await stage.save("09c-erasing-after-upload-receipt", "Uploaded, and checking the card before erasing it, with the card's receipt still up")
+            stage.importer.dismissCardReceipt()
             try await stage.save("09b-erasing-after-upload", "Uploaded, and checking the card before erasing it")
         }
     }
@@ -150,6 +157,7 @@ struct UploadGalleryTests {
             await stage.model.session.open(second)
             stage.start()
             try await until("the second is queued") { stage.importer.step == .idle && stage.importer.pendingJobs.count == 2 }
+            stage.importer.dismissCardReceipt()
             try await stage.save("10-two-imports", "One card uploading at 30%, the next one copied and queued")
         }
     }
@@ -165,6 +173,7 @@ struct UploadGalleryTests {
             }
             try FileManager.default.removeItem(at: stage.nas)
             await stage.model.refreshLibrary()
+            stage.importer.dismissCardReceipt()
             try await stage.save("11-waiting", "The NAS went away partway through the upload")
             #if os(iOS)
             if Device.isPhone { try await stage.savePhoneTabs("18b-waiting", "waiting for the NAS") }
@@ -181,11 +190,29 @@ struct UploadGalleryTests {
             try await until("it stops") {
                 if case .stopped(let problem) = stage.importer.activity { problem.needsUser } else { false }
             }
-            try await stage.save("12-disk-full", "The NAS filled up partway through the upload", dark: true)
+            stage.importer.dismissCardReceipt()
+            try await stage.save("12-disk-full", "The NAS filled up partway through the upload: trying again", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17d-menu-bar-stopped", "Menu bar window with uploads stopped")
             #else
             if Device.isPhone { try await stage.savePhoneTabs("18c-stopped", "stopped") }
+            #endif
+        }
+    }
+
+    @Test func diskFullGivenUp() async throws {
+        try await Stage.run(backoff: [.milliseconds(50)]) { stage in
+            stage.store.fail(with: POSIXError(.ENOSPC), at: 0.3, of: stage.plan().importBytes)
+            try await stage.show()
+            stage.importer.startWorking()
+            stage.start()
+            try await until("it's given up on", timeout: .seconds(60)) { !stage.importer.givenUp.isEmpty }
+            stage.importer.dismissCardReceipt()
+            try await stage.save("12b-disk-full-given-up", "The NAS stayed full for three rounds: left until the user tries again", dark: true)
+            #if os(macOS)
+            try await stage.saveMenu("17e-menu-bar-given-up", "Menu bar window with an upload given up on")
+            #else
+            if Device.isPhone { try await stage.savePhoneTabs("18e-given-up", "given up") }
             #endif
         }
     }
@@ -199,6 +226,7 @@ struct UploadGalleryTests {
             try await until("all but one arrive") {
                 if case .stopped = stage.importer.activity { stage.importer.pendingJobs.first?.stagedCount == 1 } else { false }
             }
+            stage.importer.dismissCardReceipt()
             try await stage.save("13-one-file-failing", "One file keeps failing; the rest have arrived")
         }
     }
@@ -210,6 +238,8 @@ struct UploadGalleryTests {
             stage.start()
             try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
             stage.pinStartTimes()
+            try await stage.save("14a-uploaded-card-receipt", "Everything uploaded, the card left as it was, its receipt still up")
+            stage.importer.dismissCardReceipt()
             try await stage.save("14-uploaded-card-left", "Everything uploaded, the card left as it was", dark: true)
             #if os(iOS)
             if Device.isPhone { try await stage.savePhoneTabs("18d-finished", "finished") }
@@ -226,6 +256,8 @@ struct UploadGalleryTests {
                 stage.importer.history.first?.card == .erased && stage.importer.activity == .idle
             }
             stage.pinStartTimes()
+            try await stage.save("15a-uploaded-card-erased-receipt", "Everything uploaded and the card erased, its receipt still up")
+            stage.importer.dismissCardReceipt()
             try await stage.save("15-uploaded-card-erased", "Everything uploaded and the card erased")
         }
     }
@@ -256,11 +288,15 @@ struct UploadGalleryTests {
             try await stage.untilUploaded(0.3)
             try await until("the card is ejected") { stage.importer.doneCard?.isEjected == true }
             stage.model.session.close()
-            try await stage.save("17a-ejected-uploading", "Card ejected, no card open, upload at 30%")
+            try await stage.save("17-ejected-receipt", "Card ejected: its receipt, with the upload going on behind")
+            stage.importer.dismissCardReceipt()
+            // The window says how the upload goes only while Imports is closed.
+            Sandbox.defaults.set(false, forKey: ImportsPanel.isShownKey)
+            try await stage.save("17a-ejected-uploading", "Card ejected, no card open, Imports closed, upload at 30%")
             stage.store.release()
             try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
             stage.pinStartTimes()
-            try await stage.save("17b-ejected-finished", "Card ejected, no card open, upload finished")
+            try await stage.save("17b-ejected-finished", "Card ejected, no card open, Imports closed, upload finished")
         }
     }
     #endif
@@ -303,10 +339,10 @@ private final class Stage {
     }
 
     static func run(
-        mode: EraseMode = .never, ejects: Bool = false, copyAheadHeldAt: Double? = nil,
+        mode: EraseMode = .never, ejects: Bool = false, copyAheadHeldAt: Double? = nil, backoff: [Duration] = Importer.backoff,
         _ body: (Stage) async throws -> Void
     ) async throws {
-        let stage = try await Stage(mode: mode, ejects: ejects, copyAheadHeldAt: copyAheadHeldAt)
+        let stage = try await Stage(mode: mode, ejects: ejects, copyAheadHeldAt: copyAheadHeldAt, backoff: backoff)
         do {
             try await body(stage)
         } catch {
@@ -318,7 +354,7 @@ private final class Stage {
 
     private static let samples = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sample Shots/DCIM")
 
-    private init(mode: EraseMode, ejects: Bool, copyAheadHeldAt: Double?) async throws {
+    private init(mode: EraseMode, ejects: Bool, copyAheadHeldAt: Double?, backoff: [Duration]) async throws {
         let sandbox = try #require(Sandbox.root)
         try #require(!Sandbox.isTestMode)
         self.mode = mode
@@ -366,7 +402,7 @@ private final class Stage {
         self.copies = copies
         let target = NAS.Target(destination: destination, key: destination.key(testMode: false), store: store)
         importer = Importer(
-            target: { _ in target }, retryDelay: .milliseconds(20),
+            target: { _ in target }, retryDelay: .milliseconds(20), backoff: backoff,
             copyFile: { try await copies.copy($0, to: $1, progress: $2) },
             eraseSetting: { mode }, copyAhead: ahead, notify: { _, _ in },
             ejectsCard: { ejects }, eject: { _ in true }
@@ -574,9 +610,23 @@ private extension NSWindow {
         return try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
     }
 
+    private static var isScreenLocked: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool == true
+    }
+
     /// As the window server draws it, since glass and materials are missing from a view's own drawing.
     /// Looked up by name as the SDK no longer declares it; a process may capture its own windows.
     private func snapshot() throws -> CGImage {
+        // The window server draws nothing for a capture while the screen is locked: the view's own
+        // drawing then, which lacks glass and materials but shows everything else.
+        if Self.isScreenLocked {
+            let view = try #require(contentView?.superview ?? contentView)
+            view.layoutSubtreeIfNeeded()
+            let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: rep)
+            return try #require(rep.cgImage)
+        }
         typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
         let capture = unsafeBitCast(symbol, to: Capture.self)
