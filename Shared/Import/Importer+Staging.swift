@@ -42,6 +42,8 @@ extension Importer {
         #endif
         couldNotSaveChoice = false
         doneCard = nil
+        cardReceipt = nil
+        uploadReceipt = nil
         choice = CardChoice(card: card, volume: plan.visit.volume, shots: plan.cardShots, filesToConfirm: plan.filesToConfirm, destination: plan.destination)
         readsCard = plan.readsCard
         // Nothing is ever only on this device, so nothing can be erased before it's uploaded.

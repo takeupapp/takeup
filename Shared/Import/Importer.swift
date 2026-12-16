@@ -29,7 +29,8 @@ final class Importer {
     enum Activity: Equatable {
         case idle
         case uploading(ImportRecord.ID)
-        /// Retried automatically: after a while, and whenever the NAS might be back.
+        /// Retried automatically after a while, and whenever the NAS might be back, unless every
+        /// import it's about has given up; see `UploadTrouble`.
         case stopped(UploadProblem)
         /// Erasing a card that waited for this import's upload.
         case erasing(ImportRecord.ID)
@@ -44,7 +45,9 @@ final class Importer {
         case eraseWhenUploaded
     }
 
-    var step: Step = .idle
+    var step: Step = .idle {
+        didSet { refreshCardReceipt() }
+    }
     /// The import in hand is uploaded straight from the card, as this device had no room to copy it.
     var readsCard = false
     var copiedBytes: Int64 = 0
@@ -78,7 +81,14 @@ final class Importer {
 
     /// The card Takeup is done with last: copied and left, or erased. Nothing it holds is needed any
     /// more, so it can be removed, if it isn't ejected already.
-    var doneCard: DoneCard?
+    var doneCard: DoneCard? {
+        didSet { refreshCardReceipt() }
+    }
+    /// The last card an import finished with or copied from, while it's shown; see `CardReceipt`.
+    /// Only in memory, and nothing waits on it.
+    var cardReceipt: CardReceipt?
+    /// The latest imports to arrive, while they're shown.
+    var uploadReceipt: UploadReceipt?
 
     struct DoneCard: Equatable {
         let card: URL
@@ -92,6 +102,7 @@ final class Importer {
         didSet {
             lookUpRejectBins()
             countShotsOnlyHere()
+            refreshCardReceipt()
         }
     }
     /// Earlier imports whose records are missing or can't be read. Their copies here may be the only
@@ -181,9 +192,13 @@ final class Importer {
     @ObservationIgnored var nudged = false
     @ObservationIgnored var alarm: Task<Void, Never>?
     @ObservationIgnored var failures = 0
-    /// Imports stopped by something the user has to put right, each tried again in its own time, so
-    /// that one waiting for a folder, which is looked for often, doesn't send the same files over and over.
-    @ObservationIgnored var held: [ImportRecord.ID: (problem: UploadProblem, until: ContinuousClock.Instant, failures: Int)] = [:]
+    /// Why each import that stopped did, and how far retrying it has got. One stopped by something the
+    /// user has to put right is tried again in its own time, so that one waiting for a folder, which is
+    /// looked for often, doesn't send the same files over and over. Only in memory: a relaunch tries
+    /// everything afresh.
+    var troubles: [ImportRecord.ID: UploadTrouble] = [:]
+    /// Bytes sent of the files of the import in hand this round, which say the destination was reached.
+    @ObservationIgnored var bytesSent: Int64 = 0
     /// Checks in a row, before erasing, that a destination didn't answer though it was connected.
     @ObservationIgnored var unansweredChecks = UnansweredChecks()
     /// The entries whose uploads failed last, sent after the rest from then on.
@@ -196,12 +211,16 @@ final class Importer {
     /// The imports whose cards are having files deleted from them, or are about to, which can't be
     /// called off, and whether each card has left the reader since. One can be erased after its upload
     /// while another is erased now.
-    var deleting: [ImportRecord.ID: (card: URL, gone: Flag)] = [:]
+    var deleting: [ImportRecord.ID: (card: URL, gone: Flag)] = [:] {
+        didSet { refreshCardReceipt() }
+    }
     @ObservationIgnored let eraseSetting: () -> EraseMode
     /// `NAS.target(for:)`, except in tests.
     @ObservationIgnored let target: (Destination?) -> NAS.Target
     /// The wait between quick retries of one file.
     @ObservationIgnored let retryDelay: Duration
+    /// `backoff`, except in tests.
+    @ObservationIgnored let retryWaits: [Duration]
     @ObservationIgnored private let notify: (_ title: String, _ body: String) -> Void
     typealias Deleting = @Sendable (CardEraser.Verdict, _ card: URL, _ volume: String?, _ gone: Flag) async -> CardEraser.Deletion
     typealias Copying = @Sendable (_ source: URL, _ destination: URL, _ progress: @escaping @Sendable (Int64) -> Void) async throws -> String
@@ -227,6 +246,7 @@ final class Importer {
     init(
         target: @escaping (Destination?) -> NAS.Target = { [live = NAS.live] in live.target(for: $0) },
         retryDelay: Duration = .seconds(2),
+        backoff: [Duration] = Importer.backoff,
         copyFile: @escaping Copying = Importer.copyFile(_:to:progress:),
         deleteFiles: @escaping Deleting = CardEraser.delete(_:from:volume:gone:),
         eraseSetting: @escaping () -> EraseMode = { .saved() },
@@ -244,6 +264,7 @@ final class Importer {
         self.eraseSetting = eraseSetting
         self.target = target
         self.retryDelay = retryDelay
+        retryWaits = backoff
         self.copyAhead = copyAhead
         self.notify = notify
         destinationInUse = target(nil).destination
@@ -263,6 +284,9 @@ final class Importer {
     static let unreadableInARow = 10
     /// Waits between rounds of retries after a failure, longest last.
     static let backoff: [Duration] = [.seconds(15), .seconds(30), .seconds(60), .seconds(120), .seconds(300), .seconds(900)]
+    /// Rounds in a row an import may fail in, with nothing arriving, before it's left until the user
+    /// tries again: by something the user has to put right, or by the destination dropping partway.
+    nonisolated static let roundsBeforeGivingUp = 3
 
     static let folderWait: Duration = .seconds(15)
 
@@ -276,13 +300,23 @@ final class Importer {
         }
     }
     var pendingJobs: [ImportRecord] { jobs.filter { !$0.isFinished } }
+    /// Those still tried by themselves.
+    var activeJobs: [ImportRecord] { pendingJobs.filter { !hasGivenUp(on: $0.id) } }
     var history: [ImportRecord] { jobs.filter(\.isFinished) }
     /// Work a quit would interrupt: copying or erasing a card, exporting, or files not on the NAS yet.
     var hasUnsentWork: Bool { step == .copying || step == .cleaning || export != nil || jobs.contains(where: \.hasStaged) || waitsToErase }
     /// Whether there's more to do without the user. `activity` alone doesn't say: it stays idle while
     /// an import that's been copied waits for its destination to be connected to.
+    /// Imports given up on until the user tries again don't count.
     var hasWorkLeft: Bool {
-        step == .copying || step == .cleaning || activity != .idle || !pendingJobs.isEmpty || !cardsToErase.isEmpty || hasTestFilesToRemove
+        step == .copying || step == .cleaning || isMoving || !activeJobs.isEmpty || !cardsToErase.isEmpty || hasTestFilesToRemove
+    }
+
+    private var isMoving: Bool {
+        switch activity {
+        case .uploading, .erasing: true
+        case .idle, .stopped: false
+        }
     }
     /// Never outside Test Mode.
     var hasTestFilesToRemove: Bool {
@@ -401,12 +435,11 @@ final class Importer {
         guard activity != self.activity else { return }
         self.activity = activity
         updateKeepAwake()
+        refreshCardReceipt()
         switch activity {
         case .stopped(let problem):
-            if problem.needsUser, problem != reported {
-                reported = problem
-                tell("Uploads have stopped", problem.message)
-            } else if !problem.needsUser, problem != announcedWait {
+            // What needs the user is told of where it's found: see `runUploads()`.
+            if !problem.needsUser, problem != announcedWait {
                 announcedWait = problem
                 Announcer.say(problem.message)
             }
@@ -427,12 +460,7 @@ final class Importer {
 
     /// Keeps the Mac awake, and App Nap away, while files are moving or a card is being erased.
     func updateKeepAwake() {
-        let moving = step == .copying || step == .cleaning || export != nil || isRemovingTestFiles || {
-            switch activity {
-            case .uploading, .erasing: true
-            case .idle, .stopped: false
-            }
-        }()
+        let moving = step == .copying || step == .cleaning || export != nil || isRemovingTestFiles || isMoving
         if moving, keepAwake == nil {
             keepAwake = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Copying photos")
@@ -471,20 +499,42 @@ final class Importer {
         }
     }
 
+    /// Waiting for a destination is cut short, and for a card, but not for something the user has to
+    /// put right, which a network change says nothing of. Nothing given up on is tried again.
     private func retrySoon() {
         guard case .stopped = activity else {
             if hasTestFilesToRemove { nudge() }
             return
         }
-        retryAll()
-    }
-
-    /// Tries everything again now, as after the user changes something that may have stopped it.
-    func retryAll() {
         failures = 0
-        held = [:]
+        for (id, trouble) in troubles where trouble.waitsForCard && !trouble.hasGivenUp { troubles[id]?.until = nil }
         nudge()
     }
+
+    /// Tries everything again now, given up on or not, as after the user changes something that may
+    /// have stopped it.
+    func retryAll() {
+        failures = 0
+        troubles = [:]
+        nudge()
+    }
+
+    /// Tries `id` again now, from the first of its rounds, as when the user asks to.
+    func tryAgain(_ id: ImportRecord.ID) {
+        guard troubles[id] != nil else { return nudge() }
+        Self.note("Trying the import \(id) again, as asked")
+        troubles[id] = nil
+        failures = 0
+        nudge()
+    }
+
+    /// Why `id` stopped uploading, if it has, and whether it's still tried by itself.
+    func trouble(with id: ImportRecord.ID) -> UploadTrouble? { troubles[id] }
+
+    func hasGivenUp(on id: ImportRecord.ID) -> Bool { troubles[id]?.hasGivenUp == true }
+
+    /// Unfinished imports left until the user tries them again.
+    var givenUp: [ImportRecord.ID] { pendingJobs.map(\.id).filter(hasGivenUp(on:)) }
 
     func isHeaded(_ id: ImportRecord.ID, to destination: Destination?) -> Bool {
         job(id)?.destination == destination

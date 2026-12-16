@@ -66,10 +66,12 @@ final class BackgroundImport {
             }
             // Expired, which the handler below deals with.
             let finished = !Task.isCancelled
-            task.setTaskCompleted(success: finished)
+            // What's left waits for the user, who is told so, rather than running on in the background.
+            let isStuck = self?.importer?.givenUp.isEmpty == false
+            task.setTaskCompleted(success: finished && !isStuck)
             guard finished else { return }
             self?.running = nil
-            ActivityLog.note("import", "Background import finished")
+            ActivityLog.note("import", isStuck ? "Background import stopped, as what's left waits until it's tried again" : "Background import finished")
         }
         task.expirationHandler = { @Sendable [weak self] in
             watcher.cancel()

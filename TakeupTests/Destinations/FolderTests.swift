@@ -306,7 +306,7 @@ struct FolderWordingTests {
         let destination = Destination(kind: .folder, folder: place)
         var said = [
             destination.displayName, destination.phrase, destination.located, destination.locatedShort, destination.summary,
-            destination.waitingMessage, destination.damagedMessage, destination.fullMessage, destination.notAllowedMessage,
+            destination.waitingMessage, destination.damagedMessage, destination.droppingMessage, destination.fullMessage, destination.notAllowedMessage,
             destination.sending, destination.sent, destination.onlyHereNote, place.note ?? "", UploadProblem.waiting(for: destination).title,
         ]
         said += EraseMode.allCases.map { $0.explanation(at: destination) }

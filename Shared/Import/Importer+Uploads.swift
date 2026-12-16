@@ -165,9 +165,14 @@ extension Importer {
             nudged = false
             saveUnsaved()
             recordDestinations()
-            let pending = Array(pendingJobs.reversed())
+            let pending = Array(activeJobs.reversed())
             guard !pending.isEmpty || !cardsToErase.isEmpty else {
-                set(.idle)
+                // What's given up on stays to be seen, without waking for it.
+                if let stuck = pendingJobs.lazy.compactMap({ self.troubles[$0.id] }).first(where: \.hasGivenUp) {
+                    set(.stopped(stuck.problem))
+                } else {
+                    set(.idle)
+                }
                 // Checked now and then too, for a Mac that stays open for days.
                 let wait: Duration = unsaved.isEmpty ? .seconds(6 * 3600) : .seconds(60)
                 await pause(min(wait, await removeTestFiles() ?? wait))
@@ -176,17 +181,20 @@ extension Importer {
             }
             // Each import goes as far as it can, as one may wait for a drive another has no need of.
             var problems: [UploadProblem] = []
+            var toTell: [UploadProblem] = []
             var unreachable: Set<String> = []
             for id in pending.map(\.id) {
                 if isRetired { return }
                 // Read afresh, as it may have been sent elsewhere while another was uploading.
-                guard let job = self.job(id), job.hasStaged || job.waitsForPhotos else { continue }
-                if let held = held[job.id], held.until > .now {
-                    problems.append(held.problem)
+                guard let job = self.job(id), job.hasStaged || job.waitsForPhotos, !hasGivenUp(on: id) else { continue }
+                if let trouble = troubles[id], let until = trouble.until, until > .now {
+                    problems.append(trouble.problem)
                     continue
                 }
                 let target = self.target(job.destination)
                 guard !job.hasStaged || !unreachable.contains(target.key) else { continue }
+                let arrivedBefore = arrived(of: job)
+                bytesSent = 0
                 do {
                     if job.hasStaged {
                         try await target.store.connectInBackground()
@@ -203,40 +211,99 @@ extension Importer {
                         throw CardNeeded(cardName: job.cardName)
                     }
                     reported = nil
-                    held[job.id] = nil
+                    troubles[id] = nil
                 } catch {
                     // Of no interest once it's headed elsewhere, which the nudge for that tries next.
                     guard isHeaded(id, to: job.destination) else { continue }
                     let problem = await UploadProblem.classify(error, at: target)
                     // Asking the destination can take a while.
                     guard isHeaded(id, to: job.destination) else { continue }
-                    problems.append(problem)
-                    if problem.needsUser {
-                        let failures = held[job.id]?.failures ?? 0
-                        held[job.id] = (problem, .now + Self.backoff[min(failures, Self.backoff.count - 1)], failures + 1)
-                    } else {
-                        unreachable.insert(target.key)
-                    }
+                    if !problem.needsUser { unreachable.insert(target.key) }
                     noteStopped(problem, error)
+                    let madeProgress = self.job(id).map(arrived(of:)).map { $0 > arrivedBefore } ?? true
+                    if let trouble = noteTrouble(id, problem, error, at: target.destination, madeProgress: madeProgress) {
+                        problems.append(trouble.problem)
+                        if trouble.waitsForCard { toTell.append(trouble.problem) }
+                    }
                 }
                 await addShotsToPhotos(of: id)
             }
             await NASCheck.saveRemembered()
             finishUploaded()
-            problems += await eraseUploadedCards()
+            let erasing = await eraseUploadedCards()
+            problems += erasing
+            toTell += erasing.filter(\.needsUser)
             if isRetired { return }
             let testFilesWait = await removeTestFiles()
+            if let told = toTell.first, told != reported {
+                reported = told
+                tell("Uploads have stopped", told.message)
+            }
             guard let problem = problems.first(where: \.needsUser) ?? problems.first else {
                 failures = 0
                 continue
             }
             set(.stopped(problem))
-            let wait = min(Self.backoff[min(failures, Self.backoff.count - 1)], testFilesWait ?? .seconds(3600))
+            let wait = min(retryWaits[min(failures, retryWaits.count - 1)], testFilesWait ?? .seconds(3600))
             // Nothing says when a folder is back, and looking for one costs next to nothing.
             let waitsForFolder = problems.contains { if case .waiting(let destination) = $0 { destination.kind == .folder } else { false } }
             await pause(waitsForFolder ? min(wait, Self.folderWait) : wait)
             failures += 1
         }
+    }
+
+    /// Files of `job` that are there, less shots still to add to Photos, to tell whether a round got anywhere.
+    private func arrived(of job: ImportRecord) -> Int {
+        job.entries.count { $0.state != .staged } - (job.photos?.waiting.count ?? 0)
+    }
+
+    /// Notes that a round of `id` ended in `problem`, and when to try it again, if ever. Returns the
+    /// trouble, unless it has just been given up on, which is told of then and only then.
+    private func noteTrouble(_ id: ImportRecord.ID, _ problem: UploadProblem, _ error: any Error, at destination: Destination, madeProgress: Bool) -> UploadTrouble? {
+        var trouble = troubles[id] ?? UploadTrouble(problem: problem)
+        trouble.problem = problem
+        trouble.waitsForCard = error is CardNeeded
+        if let failed = error as? UploadProblem.FilesFailed {
+            trouble.failedFiles = failed.files
+        } else if let job = self.job(id) {
+            trouble.failedFiles = (troubled[id] ?? []).sorted().filter(job.entries.indices.contains).map { job.entries[$0].originalName }
+        }
+        if madeProgress {
+            trouble.attempt = 0
+            trouble.dropped = 0
+        }
+        let wait = { self.retryWaits[min($0, self.retryWaits.count - 1)] }
+        if trouble.waitsForCard {
+            // Putting the card back tries again at once; see `cardAvailable()`.
+            trouble.until = .now + wait(trouble.attempt)
+        } else if problem.needsUser {
+            if !madeProgress { trouble.attempt += 1 }
+            trouble.until = .now + wait(trouble.attempt)
+        } else {
+            trouble.until = nil
+            // A destination that takes some of a file and then drops, every time, isn't simply away.
+            if !madeProgress, bytesSent > 0 {
+                trouble.dropped += 1
+                trouble.attempt += 1
+                if trouble.dropped >= Self.roundsBeforeGivingUp { trouble.problem = .needsAttention(destination.droppingMessage) }
+            }
+        }
+        let givesUp = !trouble.waitsForCard && trouble.problem.needsUser && trouble.attempt >= Self.roundsBeforeGivingUp
+        if givesUp {
+            trouble.hasGivenUp = true
+            trouble.until = nil
+        }
+        if troubles[id] != trouble { troubles[id] = trouble }
+        guard givesUp else { return trouble }
+        let name = job(id)?.cardName ?? ""
+        Self.problem("Stopped retrying the import from \(name) (\(id)) after \(Self.roundsBeforeGivingUp) rounds with nothing arriving, until it's asked for: \(trouble.problem.message)")
+        tell("Uploads have stopped", "\(trouble.problem.message) \(Self.givenUpNote(cardName: name))")
+        return nil
+    }
+
+    /// What's said once an import is no longer tried by itself.
+    nonisolated static func givenUpNote(cardName: String) -> String {
+        "Takeup has stopped trying to send the rest of \(cardName). Nothing is lost, and the card is left as it is. Choose Try Again in Imports once it's put right."
     }
 
     /// Removes test files wherever no import still needs them: not while one is being planned, copied or decided
@@ -476,15 +543,21 @@ extension Importer {
 
     /// A card was opened: any import waiting to upload from it goes on at once.
     func cardAvailable() {
-        let waiting = jobs.filter { $0.readsCard != nil && ($0.hasStaged || $0.waitsForPhotos) && held[$0.id] != nil && $0.isCardPresent }
+        let waiting = jobs.filter { job in
+            guard let trouble = troubles[job.id], !trouble.hasGivenUp else { return false }
+            return job.readsCard != nil && (job.hasStaged || job.waitsForPhotos) && job.isCardPresent
+        }
         guard !waiting.isEmpty else { return }
-        for job in waiting { held[job.id] = nil }
+        for job in waiting { troubles[job.id]?.until = nil }
         nudge()
     }
 
     private func sendFile(_ source: URL, to destination: String, in store: any NASStore, hash: String) async throws {
         fileBytes = 0
-        let progress = ProgressBatch { [weak self] in self?.fileBytes += $0 }
+        let progress = ProgressBatch { [weak self] in
+            self?.fileBytes += $0
+            self?.bytesSent += $0
+        }
         defer {
             progress.flush()
             fileBytes = 0
@@ -517,6 +590,7 @@ extension Importer {
     private func finishUploaded() {
         for job in pendingJobs where !job.hasStaged && !job.waitsForPhotos {
             try? update(job.id) { $0.finished = .now }
+            noteArrived(job)
             if job.recoveredFrom == nil, !Sandbox.isOn, !SampleShots.isOn { SupportAsk.shared.importFinished(job.id) }
             for path in job.recoveredFiles ?? [] {
                 try? FileManager.default.removeItem(at: RejectedBin.root.appending(path: path))
@@ -525,6 +599,7 @@ extension Importer {
             Self.note("Import from \(job.cardName) (\(job.id)) finished: every file is on the NAS and checked; copies on this \(Device.name) kept for \(Self.keptDays) days")
             // Uploading from the card was all that kept it in, unless it's to be erased.
             let removable = job.readsCard != nil && !job.erasesWhenUploaded ? "You can remove \(job.cardName) now." : nil
+            if removable != nil, let card = job.readsCard { doneCard = DoneCard(card: card, name: job.cardName, isEjected: false) }
             tell("Import from \(job.cardName) finished", ["\(job.shots) \(job.shots == 1 ? "shot is" : "shots are") \(job.located).", job.photosNote, job.unreadNote.map { "\($0)." }, removable].compactMap(\.self).joined(separator: " "), onlyWhenAway: removable == nil && job.photos == nil)
         }
     }

@@ -36,6 +36,7 @@ extension Importer {
             Self.note("Leaving \(CardScanner.name(of: card)) in, as its shots are uploaded from it")
             record(.left, kept: nil)
             Announcer.say("Leave \(cardName) in until its shots are \(destination.located).", .important)
+            issueCardReceipt()
             done()
             nudge()
         case .leave:
@@ -66,6 +67,7 @@ extension Importer {
             #endif
             Self.note("\(cardName) will be erased once its import is uploaded and checked (import \(id)); it stays in the reader until then")
             Announcer.say("Leave \(cardName) in. It's erased once its shots are confirmed \(destination.located).", .important)
+            issueCardReceipt()
             done()
             nudge()
         }
@@ -272,6 +274,7 @@ extension Importer {
         }
         doneCard = DoneCard(card: card, name: cardName, isEjected: isEjected)
         Announcer.say(news, .important)
+        issueCardReceipt()
         done()
     }
 
@@ -402,6 +405,7 @@ extension Importer {
         if !cardsToErase.isEmpty || hasUnsaved || hasTestFilesToRemove { nudge() }
         // The uploads may have ended while this step was still going on.
         if activity == .idle { onIdle() }
+        refreshCardReceipt()
     }
 
     /// Asks again what happens to `card` when its last import was interrupted, as by quitting,

@@ -444,10 +444,6 @@ extension CardSession {
     }
 }
 
-private extension String {
-    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
-}
-
 extension CardGridView {
     private func loadingMessage(_ loading: CardSession.Loading) -> String {
         let card = session.source.map(CardScanner.name) ?? "card"

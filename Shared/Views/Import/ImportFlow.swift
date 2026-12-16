@@ -61,6 +61,7 @@ private struct ImportFlow: ViewModifier {
             .onChange(of: session.card) { _, card in
                 importer.cardAvailable()
                 if let card, importer.doneCard?.card.isSameCard(as: card) == false { importer.forgetDoneCard() }
+                if let card, importer.cardReceipt?.card.isSameCard(as: card) == false { importer.dismissCardReceipt() }
             }
             .onChange(of: model.canOfferCardChoice) { _, can in
                 if can { model.offerCardChoice() }

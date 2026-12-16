@@ -27,7 +27,9 @@ struct ImportsPanel: View {
         List {
             if case .stopped(let problem) = importer.activity {
                 Section {
-                    ProblemRow(problem: problem)
+                    ProblemRow(problem: problem, givenUp: importer.givenUp) {
+                        for id in importer.givenUp { importer.tryAgain(id) }
+                    }
                         .tile()
                         .panelRow()
                 }
@@ -419,6 +421,9 @@ private extension KeepReason {
 
 private struct ProblemRow: View {
     let problem: UploadProblem
+    /// Imports no longer tried by themselves.
+    let givenUp: [ImportRecord.ID]
+    let tryAgain: () -> Void
 
     var body: some View {
         Label {
@@ -426,6 +431,10 @@ private struct ProblemRow: View {
                 Text(problem.needsUser ? "Uploads stopped" : "Uploads paused").font(.body.weight(.medium))
                 Text(problem.message).font(.detail).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if !givenUp.isEmpty {
+                    Button("Try Again", action: tryAgain)
+                        .padding(.top, 4)
+                }
             }
         } icon: {
             Image(systemName: problem.symbol)

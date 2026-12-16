@@ -4,8 +4,8 @@
 
 import Foundation
 
-/// Why uploading has stopped for now. Every kind is retried automatically; they differ in
-/// whether the user needs to hear about it.
+/// Why uploading has stopped for now. Waiting is retried automatically for as long as it takes;
+/// the others for a few rounds, after which the import waits for the user: see `UploadTrouble`.
 nonisolated enum UploadProblem: Equatable, Sendable {
     /// The destination can't be reached. Expected of a NAS away from home, and of a drive that isn't
     /// plugged in; it carries on once it's back.
@@ -97,6 +97,28 @@ nonisolated enum UploadProblem: Equatable, Sendable {
         }
         return nil
     }
+}
+
+/// Why an import stopped uploading, and how far retrying it by itself has got.
+nonisolated struct UploadTrouble: Equatable, Sendable {
+    var problem: UploadProblem
+    /// Rounds in a row that ended in something the user has to put right, or in the destination
+    /// dropping partway, with nothing arriving. 0 when the last one got some files there.
+    var attempt = 0
+    /// Not tried again by itself, nor by the network coming back, until the user asks or Takeup is
+    /// opened again. Its copies are kept and its card is left as it is.
+    var hasGivenUp = false
+    /// The files that didn't arrive in the last round, where they're known.
+    var failedFiles: [String] = []
+    /// Not tried again before then; nil to be tried with the rest.
+    var until: ContinuousClock.Instant?
+    /// Rounds in a row the destination took some of a file and then dropped, with nothing arriving.
+    var dropped = 0
+    /// Its card was taken out, which only putting it back puts right.
+    var waitsForCard = false
+
+    /// How many rounds `attempt` goes to before it's given up on.
+    var attempts: Int { Importer.roundsBeforeGivingUp }
 }
 
 /// An error only the user can put right, such as a missing password. Its description says how.

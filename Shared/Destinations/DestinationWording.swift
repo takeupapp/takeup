@@ -108,18 +108,27 @@ nonisolated extension Destination {
     }
 
     var damagedMessage: String {
-        if kind == .photos { return "Some shots keep failing to be added to Photos. Takeup will keep trying." }
+        if kind == .photos { return "Some shots keep failing to be added to Photos." }
         return kind == .smb
-            ? "Files keep arriving damaged \(located). Check its disks and the network cable; uploading will keep trying."
-            : "Files keep arriving damaged \(located). Check the drive and its cable; uploading will keep trying."
+            ? "Files keep arriving damaged \(located). Check its disks and the network cable, then try again."
+            : "Files keep arriving damaged \(located). Check the drive and its cable, then try again."
+    }
+
+    /// Of a destination that's reached, and then lost partway through each file.
+    var droppingMessage: String {
+        switch kind {
+        case .smb: "The connection to \(phrase) keeps dropping partway through sending. Check its network connection and this \(Device.name)'s Wi-Fi, then try again."
+        case .folder: "\(sentenceStart) keeps going away partway through copying. Check its connection, then try again."
+        case .photos: "Photos keeps stopping partway through adding shots. Try again later."
+        }
     }
 
     var fullMessage: String {
         switch folder?.storage {
         case _ where kind == .photos, .device? where kind == .folder, .cloud? where kind == .folder:
-            "There's no room left for \(phrase). Free up space on this \(Device.name) and uploading will carry on."
+            "There's no room left for \(phrase). Free up space on this \(Device.name), then try again."
         default:
-            "\(sentenceStart) is full. Free up space on it and uploading will carry on."
+            "\(sentenceStart) is full. Free up space on it, then try again."
         }
     }
 
@@ -134,6 +143,7 @@ nonisolated extension Destination {
 
 nonisolated extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }
 
 nonisolated extension Destination {
