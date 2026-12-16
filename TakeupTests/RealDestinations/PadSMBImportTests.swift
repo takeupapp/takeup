@@ -59,6 +59,37 @@ struct PadSMBImportTests {
         await run.retire()
     }
 
+    /// The same failure, straight from a card slower to read than the link is to send: the volume of
+    /// a disk image on a share the simulator reaches through the proxy.
+    @Test(.enabled(if: RealDestinations.value("TAKEUP_TEST_SLOW_CARD") != nil))
+    func `a clip read slowly from the card arrives whole`() async throws {
+        let volume = try RealDestinations.folder("TAKEUP_TEST_SLOW_CARD")
+        let made = try await RealCard.make()
+        let dcim = volume.appending(path: "DCIM", directoryHint: .isDirectory)
+        if dcim.fileExists { try FileManager.default.removeItem(at: dcim) }
+        try FileManager.default.copyItem(at: made.url.appending(path: "DCIM"), to: dcim)
+        // Not read back, which would leave it in memory to be read from there.
+        let card = RealCard(url: volume, files: made.files)
+        let folder = try await proxy.freshFolder(in: "/share")
+        let direct = try RealDestinations.local("TAKEUP_TEST_SMB")
+        let cardLink = try FaultProxy("TAKEUP_TEST_CARD_FAULTS")
+        try await cardLink.reset()
+        try await cardLink.send("rate-down 20000000")
+        let read = try await cardLink.sentDown()
+        let run = try RealImport(card, to: smbDestination(share: "Photos", folder: folder)) { destination in
+            SMBNAS(addresses: { [direct] }, share: "Photos", user: "test", importFolder: destination.importFolder, password: "test")
+        }
+        try await run.run(erasing: false, readsCard: true)
+        try await run.untilDone(arrived: arrived(folder))
+        let arrived = try await arrived(folder)()
+        expectArrived(arrived, of: card, all: true)
+        expectNoPartials(arrived)
+        #expect(run.job?.readsCard != nil)
+        #expect(try await cardLink.sentDown() - read > Int64(RealCard.bigClipSize), "The card wasn't read through the slow link")
+        try await cardLink.reset()
+        await run.retire()
+    }
+
     @Test func `a connection dropped partway is picked up again`() async throws {
         let folder = try await proxy.freshFolder(in: "/share")
         try await proxy.send("drop-after 30000000 3")

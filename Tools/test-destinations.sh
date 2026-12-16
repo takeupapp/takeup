@@ -45,10 +45,10 @@ docker_up() { docker info >/dev/null 2>&1 }
 # Disk images attached from under a folder, by device.
 attached_under() {
     hdiutil info -plist | python3 -I -c '
-import plistlib, sys
+import os, plistlib, sys
 prefix = sys.argv[1]
 for image in plistlib.loads(sys.stdin.buffer.read()).get("images", []):
-    if image.get("image-path", "").startswith(prefix):
+    if os.path.realpath(image.get("image-path", "")).startswith(prefix):
         devices = [e["dev-entry"] for e in image.get("system-entities", []) if "dev-entry" in e]
         if devices: print(min(devices, key=len))' "$1"
 }
@@ -66,14 +66,17 @@ for devices in json.load(sys.stdin)["devices"].values():
 # this script's, found by its label, name or folder.
 clean_run() {
     local dir=$1 real=${1:A}
-    if [[ -f $dir/proxy.pid ]] && ps -p "$(<$dir/proxy.pid)" -o command= 2>/dev/null | grep -q fault-proxy.py; then
-        kill "$(<$dir/proxy.pid)" 2>/dev/null || true
-    fi
+    # Images first: the card's is on a share, whose link goes next.
+    for device in ${(f)"$(attached_under $real/)"}; do
+        hdiutil detach -force "$device" -quiet || echo "Couldn't detach $device" >&2
+    done
     for point in ${(f)"$(mount | sed -n "s|.* on \\($real/[^ ]*\\) (.*|\\1|p" || true)"}; do
         umount "$point" 2>/dev/null || diskutil unmount force "$point" >/dev/null 2>&1 || echo "Couldn't unmount $point" >&2
     done
-    for device in ${(f)"$(attached_under $real/)"}; do
-        hdiutil detach -force "$device" -quiet || echo "Couldn't detach $device" >&2
+    for pid in $dir/proxy.pid $dir/card-proxy.pid; do
+        if [[ -f $pid ]] && ps -p "$(<$pid)" -o command= 2>/dev/null | grep -q fault-proxy.py; then
+            kill "$(<$pid)" 2>/dev/null || true
+        fi
     done
     if [[ -f $dir/container ]] && docker_up; then
         docker rm -f "$(<$dir/container)" >/dev/null 2>&1 || true
@@ -147,10 +150,11 @@ trap 'exit 130' INT TERM
 
 ports=(${(f)"$(python3 -I -c '
 import socket
-sockets = [socket.socket() for _ in range(3)]
+sockets = [socket.socket() for _ in range(5)]
 for s in sockets: s.bind(("127.0.0.1", 0))
 for s in sockets: print(s.getsockname()[1])')"})
 smb=127.0.0.1:${ports[1]} proxy=127.0.0.1:${ports[2]} control=127.0.0.1:${ports[3]}
+card_proxy=127.0.0.1:${ports[4]} card_control=127.0.0.1:${ports[5]}
 
 if wants mac || wants ipad; then
     if ! docker_up; then
@@ -163,7 +167,7 @@ if wants mac || wants ipad; then
         docker pull -q $image >/dev/null
     fi
 
-    # A share for imports, a small one that fills up, and one that can't be written to.
+    # A share for imports, a small one that fills up, one that can't be written to, and one for a card.
     cat > $dir/samba.sh <<'EOF'
 set -e
 cat > /etc/samba/smb.conf <<'CONF'
@@ -186,38 +190,49 @@ cat > /etc/samba/smb.conf <<'CONF'
   path = /locked
   read only = yes
   valid users = test
+[Card]
+  path = /card
+  writable = yes
+  valid users = test
 CONF
 adduser -D -H -s /sbin/nologin test
 printf 'test\ntest\n' | smbpasswd -a -s test >/dev/null
 mkdir -p /share/Camera/2026 /small/Camera /locked/Camera
 printf 'mine' > /share/Camera/2026/Mine.JPG
-chown -R test /share /small
+chown -R test /share /small /card
 echo ready
 exec smbd --foreground --no-process-group --debug-stdout
 EOF
     container=$label-$run
     print -r -- $container > $dir/container
     docker run -d --rm --name $container --label $label -p $smb:445 \
-        --tmpfs /share:size=1g,mode=0777 --tmpfs /small:size=40m,mode=0777 --tmpfs /locked:size=1m,mode=0777 \
+        --tmpfs /share:size=1g,mode=0777 --tmpfs /small:size=40m,mode=0777 --tmpfs /locked:size=1m,mode=0777 --tmpfs /card:size=256m,mode=0777 \
         -v $dir/samba.sh:/samba.sh:ro --entrypoint sh $image /samba.sh >/dev/null
     for _ in {1..60}; do docker logs $container 2>&1 | grep -q "smbd version" && break; sleep 0.5; done
     docker logs $container 2>&1 | grep -q "smbd version" || { docker logs $container >&2; exit 1; }
 
+    # The card has a link of its own, so the faults tests put on uploads don't cut the Mac off from the card's image.
     python3 -I $repo/Tools/fault-proxy.py --listen ${proxy#*:} --target ${smb#*:} --control ${control#*:} --container $container > $dir/proxy.log 2>&1 &
     print -r -- $! > $dir/proxy.pid
-    for _ in {1..20}; do print stats | nc 127.0.0.1 ${control#*:} >/dev/null 2>&1 && break; sleep 0.25; done
+    python3 -I $repo/Tools/fault-proxy.py --listen ${card_proxy#*:} --target ${smb#*:} --control ${card_control#*:} > $dir/card-proxy.log 2>&1 &
+    print -r -- $! > $dir/card-proxy.pid
+    for port in ${control#*:} ${card_control#*:}; do
+        for _ in {1..20}; do print stats | nc 127.0.0.1 $port >/dev/null 2>&1 && break; sleep 0.25; done
+    done
     export TEST_RUNNER_TAKEUP_TEST_FAULTS=$control TEST_RUNNER_TAKEUP_TEST_SMB_PROXY=$proxy
 fi
 
+# The mount point can't be written to, so nothing lands in it while its share isn't mounted.
+mount_share() {
+    mkdir -p $2
+    chmod 555 $2
+    mount_smbfs -N -o nobrowse${3:+,$3} //test:test@$1 $2
+}
+
 failed=0
 if wants mac; then
-    # The mount points can't be written to, so nothing lands in one while its share isn't mounted.
-    for share in Photos Small; do
-        mkdir -p $dir/mounts/$share
-        chmod 555 $dir/mounts/$share
-    done
-    mount_smbfs -N -o nobrowse //test:test@$proxy/Photos $dir/mounts/Photos
-    mount_smbfs -N -o nobrowse //test:test@$smb/Small $dir/mounts/Small
+    mount_share $proxy/Photos $dir/mounts/Photos
+    mount_share $smb/Small $dir/mounts/Small
     mkdir -p $dir/drives
     TEST_RUNNER_TAKEUP_TEST_SMB_MOUNTS=$dir/mounts TEST_RUNNER_TAKEUP_TEST_MOUNT=$dir/mounts/Photos TEST_RUNNER_TAKEUP_TEST_DRIVES=$dir/drives \
         Tools/test.sh mac TakeupTests/DriveImportTests TakeupTests/MacSMBImportTests TakeupTests/TestModeDriveTests || failed=1
@@ -242,7 +257,15 @@ print(max(found)[1] if found else "")')
         export TEST_RUNNER_TAKEUP_TEST_PHOTOS_MEDIA=$HOME/Library/Developer/CoreSimulator/Devices/$clone/data/Media
         suites+=(TakeupTests/SimulatorPhotosTests)
     fi
-    wants ipad && export TEST_RUNNER_TAKEUP_TEST_SMB=$smb
+    if wants ipad; then
+        # A card the simulator reads slowly: simulators can't read a share, but can read a disk image's
+        # volume, here one whose image is on a share reached through the proxy, uncached.
+        mount_share $card_proxy/Card $dir/mounts/Card nodatacache
+        hdiutil create -size 200m -fs HFS+ -volname SANDCARD -layout NONE -type SPARSE $dir/mounts/Card/card -quiet
+        mkdir -p $dir/mounts/SANDCARD
+        hdiutil attach -nobrowse -noautoopen -mountpoint $dir/mounts/SANDCARD $dir/mounts/Card/card.sparseimage -quiet
+        export TEST_RUNNER_TAKEUP_TEST_SMB=$smb TEST_RUNNER_TAKEUP_TEST_SLOW_CARD=$dir/mounts/SANDCARD TEST_RUNNER_TAKEUP_TEST_CARD_FAULTS=$card_control
+    fi
     Tools/test.sh ipad $suites || failed=1
 fi
 exit $failed

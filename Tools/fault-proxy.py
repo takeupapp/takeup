@@ -8,6 +8,7 @@ Tools/test-destinations.sh. Tests tell it what to do over its control port, one 
 connection, and read its answer until it closes:
 
     rate <bytes/s>         throttle each direction (0: unlimited)
+    rate-down <bytes/s>    throttle only what the server sends, as reads from it
     cut <bytes>            close every connection once it has carried that many bytes up (0: never)
     drop-after <bytes> <s> once that many more bytes have gone up, close every connection and
                            stop listening for <s> seconds
@@ -16,7 +17,7 @@ connection, and read its answer until it closes:
     stats                  bytes up and down, and connections made, since the last reset
     files <folder>         sha256, size and path of every file under the server's folder, read
                            in its container, hidden ones included
-    mkdir <folder>/<name>  a folder for one test, owned by the share's user
+    mkdir /share/<name>    a folder for one test, owned by the share's user
     clear                  removes every test's folders, and what's in /small
 """
 
@@ -27,7 +28,7 @@ import subprocess
 import time
 
 LOCAL = "127.0.0.1"
-FOLDERS = {"/share", "/small", "/locked"}
+FOLDERS = {"/share", "/small", "/locked", "/card"}
 
 
 class State:
@@ -38,6 +39,7 @@ class State:
 
     def reset(self):
         self.rate = 0
+        self.down_rate = 0
         self.cut = 0
         self.drop_at = None
         self.down_for = 0.0
@@ -96,8 +98,9 @@ async def pipe(state, reader, writer, upward, carried, ends):
                 state.up_bytes += len(data)
             else:
                 state.down_bytes += len(data)
-            if state.rate:
-                await asyncio.sleep(len(data) / state.rate)
+            rate = state.rate if upward else state.down_rate or state.rate
+            if rate:
+                await asyncio.sleep(len(data) / rate)
     except (ConnectionError, OSError):
         pass
     finally:
@@ -148,6 +151,8 @@ async def control(state, container, reader, writer):
         answer = "ok\n"
         if command == "rate":
             state.rate = int(arguments[0])
+        elif command == "rate-down":
+            state.down_rate = int(arguments[0])
         elif command == "cut":
             state.cut = int(arguments[0])
         elif command == "drop-after":
@@ -165,10 +170,10 @@ async def control(state, container, reader, writer):
             answer = f"up {state.up_bytes} down {state.down_bytes} made {state.made} open {len(state.connections) // 2}\n"
         elif command == "files" and container:
             answer = await asyncio.to_thread(files, container, arguments[0] if arguments else "")
-        elif command == "mkdir" and container and re.fullmatch(r"/(share|small|locked)/Run-[A-Za-z0-9-]+", arguments[0]):
+        elif command == "mkdir" and container and re.fullmatch(r"/share/Run-[A-Za-z0-9-]+", arguments[0]):
             answer = await asyncio.to_thread(in_container, container, f"mkdir {arguments[0]} && chown test {arguments[0]}")
         elif command == "clear" and container:
-            answer = await asyncio.to_thread(in_container, container, "rm -rf /share/Run-* /locked/Run-* /small/* && mkdir /small/Camera && chown test /small/Camera")
+            answer = await asyncio.to_thread(in_container, container, "rm -rf /share/Run-* /small/* && mkdir /small/Camera && chown test /small/Camera")
         else:
             answer = "error: unknown command\n"
     except (IndexError, ValueError):

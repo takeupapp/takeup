@@ -31,7 +31,7 @@ nonisolated enum RealDestinations {
 nonisolated struct FaultProxy {
     let control: String
 
-    init() throws { control = try RealDestinations.local("TAKEUP_TEST_FAULTS") }
+    init(_ key: String = "TAKEUP_TEST_FAULTS") throws { control = try RealDestinations.local(key) }
 
     @discardableResult
     @concurrent
@@ -68,6 +68,12 @@ nonisolated struct FaultProxy {
 
     func reset() async throws { try await send("reset") }
 
+    /// Bytes the server has sent through the proxy since the last reset.
+    func sentDown() async throws -> Int64 {
+        let words = try await send("stats").split(separator: " ")
+        return Int64(words[3]) ?? 0
+    }
+
     /// Every file under the server's `folder`, as the server itself reads it.
     func files(in folder: String) async throws -> [ArrivedFile] {
         try await send("files \(folder)").split(separator: "\n").map { line in
@@ -90,9 +96,9 @@ nonisolated struct ArrivedFile: Equatable, CustomStringConvertible {
     var description: String { "\(path) (\(size) bytes)" }
 
     /// Every file in `folder`, read and hashed directly.
-    static func all(in folder: URL) throws -> [ArrivedFile] {
+    static func all(in folder: URL, includingHidden: Bool = true) throws -> [ArrivedFile] {
         let root = folder.resolvingSymlinksInPath().path(percentEncoded: false)
-        let urls = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey])?.allObjects as? [URL] ?? []
+        let urls = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: includingHidden ? [] : .skipsHiddenFiles)?.allObjects as? [URL] ?? []
         return try urls.filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }.map { url in
             let path = url.resolvingSymlinksInPath().path(percentEncoded: false)
             return ArrivedFile(path: String(path.dropFirst(root.count).drop { $0 == "/" }), hash: try sha256(of: url), size: Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1))
@@ -161,7 +167,7 @@ nonisolated struct RealCard {
     }
 
     private static func hashes(in card: URL) throws -> [String: String] {
-        Dictionary(uniqueKeysWithValues: try ArrivedFile.all(in: card).map { ($0.path, $0.hash) })
+        Dictionary(uniqueKeysWithValues: try ArrivedFile.all(in: card, includingHidden: false).map { ($0.path, $0.hash) })
     }
 
     /// Whether every file is still there as it was.
@@ -187,8 +193,10 @@ final class RealImport {
         }
         self.card = card
         live = LiveDestination(destination, testMode: false, makeStore: store)
-        rejects = RejectMemory(fileURL: card.url.deletingLastPathComponent().appending(path: "rejects.json"))
-        index = card.url.deletingLastPathComponent().appending(path: "index.json")
+        let scratch = URL.testFolder.appending(path: "import-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        rejects = RejectMemory(fileURL: scratch.appending(path: "rejects.json"))
+        index = scratch.appending(path: "index.json")
         importer = Importer(target: { [live] in live.target(for: $0) }, retryDelay: .milliseconds(200), eraseSetting: { .afterUpload },
                             notify: { _, _ in }, ejectsCard: { false }, eject: { _ in true })
     }
@@ -198,14 +206,18 @@ final class RealImport {
     var stopped: UploadProblem? { if case .stopped(let problem) = importer.activity { problem } else { nil } }
 
     /// Copies the card here and leaves it, or has it erased once everything is uploaded and checked.
-    func run(erasing: Bool) async throws {
+    /// With `readsCard`, it's uploaded straight from the card, as on a device without room to copy it.
+    func run(erasing: Bool, readsCard: Bool = false) async throws {
         importer.startWorking()
         let library = NASIndex(live: live, cacheURL: index)
         await library.refresh()
         let session = CardSession(library: library, rejects: rejects, target: { [live] in live.current })
         await session.open(card.url)
         try #require(!session.items.isEmpty, "The card didn't open")
-        importer.start(ImportPlan(session: session, target: live.current), eraseMode: .afterUpload)
+        var plan = ImportPlan(session: session, target: live.current)
+        if readsCard { plan.macFreeBytes = 2_000_000_000 }
+        try #require(plan.readsCard == readsCard && plan.hasRoomOnMac)
+        importer.start(plan, eraseMode: .afterUpload)
         try await until("the card is copied", timeout: .seconds(120)) { importer.step != .copying }
         try #require(importer.step == .choosing, "Copying ended in \(importer.step)")
         importer.finish(erasing ? .eraseWhenUploaded : .leave)
