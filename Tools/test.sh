@@ -63,7 +63,9 @@ run() {
 # A suite may be named with its target or without, as `Suite/test()` has a slash of its own.
 only=("${@#(TakeupTests|TakeupPadTests)/}")
 [[ $platform == ipad || $platform == iphone ]] || run mac Takeup TakeupTests 'platform=macOS,arch=arm64' "${only[@]}"
-[[ $platform == mac || $platform == iphone ]] || run ipad TakeupPadTests TakeupPadTests 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' "${only[@]}"
+# TAKEUP_TEST_SIMULATOR names another iPad by its UDID, as Tools/test-destinations.sh does its clone.
+ipad=${TAKEUP_TEST_SIMULATOR:+id=$TAKEUP_TEST_SIMULATOR}
+[[ $platform == mac || $platform == iphone ]] || run ipad TakeupPadTests TakeupPadTests "platform=iOS Simulator,${ipad:-name=iPad Pro 11-inch (M5)}" "${only[@]}"
 # Only run when asked for.
 [[ $platform == iphone ]] && run iphone TakeupPadTests TakeupPadTests 'platform=iOS Simulator,name=iPhone 17' "${only[@]}"
 exit $failed

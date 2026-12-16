@@ -14,3 +14,11 @@ Every Xcode derived-data folder is 5–9 GB, and agents working in parallel work
 ## Getting a build onto the iPhone or iPad
 
 `Tools/install-ios.sh` needs the device on the Mac's Wi-Fi or cable. When it isn't, as when the owner is away, run `Tools/share-ios.sh` and send them the address it prints: they install from Safari over Tailscale. `Tools/testflight-ios.sh` uploads a Release build to TestFlight instead.
+
+## Imports to real destinations
+
+`Tools/test-destinations.sh [mac] [ipad] [photos]` runs whole imports through the app's own code against an SMB server in a throwaway container (with `Tools/fault-proxy.py` in front of it for dropped, cut and slow links), disk images standing in for drives, and the Photos library of a cloned simulator. Everything is on 127.0.0.1 and in `/tmp/takeup-destinations`, and it's all removed at the end, which prints what's left. It starts Docker Desktop if it has to and stops it again after.
+
+- Run it after changing uploads, erasing or a destination's store. A full run takes about a quarter of an hour; CI doesn't run it.
+- `--keep` leaves everything up to look at, and `--clean` removes what a kept or stopped run left.
+- The suites are in `TakeupTests/RealDestinations`, and run only with the variables the script sets.

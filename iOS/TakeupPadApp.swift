@@ -12,6 +12,10 @@ struct TakeupPadApp: App {
 
     init() {
         ErrorReporting.start()
+        // libsmb2 writes to its socket without SO_NOSIGPIPE, so a NAS dropping the connection partway
+        // through an upload would end the app instead of failing the write with EPIPE. Set after error
+        // reporting, whose crash handler takes SIGPIPE as fatal.
+        signal(SIGPIPE, SIG_IGN)
         ActivityLog.noteLaunch()
         Diagnostics.shared.start()
         GridTip.configure()

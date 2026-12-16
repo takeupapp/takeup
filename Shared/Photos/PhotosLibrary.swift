@@ -131,6 +131,16 @@ nonisolated enum PhotosLibrary {
         var errorDescription: String? { "Shots aren't added to Photos in a sandbox." }
     }
 
+    #if TEST_MODE && targetEnvironment(simulator)
+    /// `Tools/test-destinations.sh photos` clones a simulator to add to its library, and deletes it after. It
+    /// names the clone in `TAKEUP_TEST_PHOTOS`, so no other simulator's library is ever added to.
+    static let addsToThrowawaySimulator = ProcessInfo.processInfo.environment["TAKEUP_TEST_PHOTOS"].map {
+        $0 == ProcessInfo.processInfo.environment["SIMULATOR_UDID"]
+    } ?? false
+    #else
+    static let addsToThrowawaySimulator = false
+    #endif
+
     /// Photos took the shot's files but gave nothing to know its asset by.
     struct NoAsset: LocalizedError {
         var errorDescription: String? { "Photos didn't say what it added." }
@@ -145,14 +155,14 @@ nonisolated enum PhotosLibrary {
 
     @concurrent
     static func add(_ asset: PhotosAsset) async throws -> String {
-        if Sandbox.root != nil { throw Unavailable() }
+        if Sandbox.root != nil, !addsToThrowawaySimulator { throw Unavailable() }
         return try await addToLibrary(asset)
     }
 
     /// `add` without the sandbox's guard, for Test Mode when it's told to use the real library.
     @concurrent
     static func addToLibrary(_ asset: PhotosAsset) async throws -> String {
-        if ProcessInfo.isRunningTests { throw Unavailable() }
+        if ProcessInfo.isRunningTests, !addsToThrowawaySimulator { throw Unavailable() }
         guard await requestAccess() else { throw NotAllowed() }
         let added = Mutex<String?>(nil)
         try await PHPhotoLibrary.shared().performChanges {
