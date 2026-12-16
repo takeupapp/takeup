@@ -84,6 +84,18 @@ struct UploadsMenu: View {
                 }
                 .font(.callout)
             }
+            if let erase = importer.eraseTrouble, let trouble = importer.troubleNote(for: erase.job) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(erase.job.cardName)
+                    Text(trouble.hasGivenUp ? "Not erased. Try again from Imports." : trouble.title)
+                        .foregroundStyle(trouble.hasGivenUp ? Color.marigold : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let state = importer.cardState(of: erase.job) {
+                        CardStateView(state: state, style: .inline)
+                    }
+                }
+                .font(.callout)
+            }
             if importer.pendingJobs.isEmpty, let receipt = importer.uploadReceipt {
                 Text(receipt.detail).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

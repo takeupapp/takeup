@@ -147,7 +147,8 @@ extension Importer {
         unsaved.remove(id)
         rejectBins[id] = nil
         troubled[id] = nil
-        retryAll()
+        // What's left may have waited on it.
+        retry(id)
     }
 
     /// The same for imports whose records can't be read.
@@ -168,7 +169,7 @@ extension Importer {
             let pending = Array(activeJobs.reversed())
             guard !pending.isEmpty || !cardsToErase.isEmpty else {
                 // What's given up on stays to be seen, without waking for it.
-                if let stuck = pendingJobs.lazy.compactMap({ self.troubles[$0.id] }).first(where: \.hasGivenUp) {
+                if let stuck = (pendingJobs + history.filter(\.erasesWhenUploaded)).lazy.compactMap({ self.troubles[$0.id] }).first(where: \.hasGivenUp) {
                     set(.stopped(stuck.problem))
                 } else {
                     set(.idle)
@@ -194,6 +195,7 @@ extension Importer {
                 let target = self.target(job.destination)
                 guard !job.hasStaged || !unreachable.contains(target.key) else { continue }
                 let arrivedBefore = arrived(of: job)
+                let round = RoundWatch(interruptions: interruptions)
                 bytesSent = 0
                 do {
                     if job.hasStaged {
@@ -221,7 +223,9 @@ extension Importer {
                     if !problem.needsUser { unreachable.insert(target.key) }
                     noteStopped(problem, error)
                     let madeProgress = self.job(id).map(arrived(of:)).map { $0 > arrivedBefore } ?? true
-                    if let trouble = noteTrouble(id, problem, error, at: target.destination, madeProgress: madeProgress) {
+                    let wasCutShort = round.wasCutShort(interruptions: interruptions)
+                    if wasCutShort { Self.note("The round for \(id) was cut short by the system, so it isn't counted as \(target.key) dropping") }
+                    if let trouble = noteTrouble(id, problem, error, at: target.destination, madeProgress: madeProgress, wasCutShort: wasCutShort) {
                         problems.append(trouble.problem)
                         if trouble.waitsForCard { toTell.append(trouble.problem) }
                     }
@@ -231,8 +235,8 @@ extension Importer {
             await NASCheck.saveRemembered()
             finishUploaded()
             let erasing = await eraseUploadedCards()
+            // Told of once given up on, as an upload's trouble is.
             problems += erasing
-            toTell += erasing.filter(\.needsUser)
             if isRetired { return }
             let testFilesWait = await removeTestFiles()
             if let told = toTell.first, told != reported {
@@ -259,7 +263,7 @@ extension Importer {
 
     /// Notes that a round of `id` ended in `problem`, and when to try it again, if ever. Returns the
     /// trouble, unless it has just been given up on, which is told of then and only then.
-    private func noteTrouble(_ id: ImportRecord.ID, _ problem: UploadProblem, _ error: any Error, at destination: Destination, madeProgress: Bool) -> UploadTrouble? {
+    private func noteTrouble(_ id: ImportRecord.ID, _ problem: UploadProblem, _ error: any Error, at destination: Destination, madeProgress: Bool, wasCutShort: Bool) -> UploadTrouble? {
         var trouble = troubles[id] ?? UploadTrouble(problem: problem)
         trouble.problem = problem
         trouble.waitsForCard = error is CardNeeded
@@ -282,7 +286,8 @@ extension Importer {
         } else {
             trouble.until = nil
             // A destination that takes some of a file and then drops, every time, isn't simply away.
-            if !madeProgress, bytesSent > 0 {
+            // The system cutting the round short says nothing of the destination.
+            if !madeProgress, bytesSent > 0, !wasCutShort {
                 trouble.dropped += 1
                 trouble.attempt += 1
                 if trouble.dropped >= Self.roundsBeforeGivingUp { trouble.problem = .needsAttention(destination.droppingMessage) }

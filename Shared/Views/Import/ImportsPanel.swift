@@ -48,7 +48,10 @@ struct ImportsPanel: View {
                     }
                 }
             }
-            InProgressSection(importer: importer, rescue: rescue)
+            // Nothing at all to say there is left out once there's something else to see.
+            if !InProgressSection.isEmpty(importer) || importer.uploadReceipt == nil && importer.history.isEmpty {
+                InProgressSection(importer: importer, rescue: rescue)
+            }
             #if TEST_MODE
             if let cleaner = importer.testCleaner { TestFilesSection(importer: importer, cleaner: cleaner) }
             #endif
@@ -105,13 +108,14 @@ struct ImportsPanel: View {
     private func row(_ job: ImportRecord) -> some View {
         let bin = importer.rejectBins[job.id]
         let isOpen = job.id == openJob
+        // Said under In Progress while its card is erased, or erasing it is in trouble.
+        let isInProgress = InProgressSection.erasing(importer).contains { $0.id == job.id }
         return Button { if !isOpen { open(job) } } label: {
             HistoryRow(
                 job: job,
                 summary: job.summary(rejectsExpire: bin?.expires),
-                // In Progress says it while the card's being erased.
-                cardState: importer.cardAtWork?.job == job.id ? nil : importer.cardState(of: job),
-                erasing: erasingNote(for: job)
+                cardState: isInProgress ? nil : importer.cardState(of: job),
+                erasing: isInProgress ? nil : erasingNote(for: job)
             )
         }
         .buttonStyle(TileButtonStyle(isOpen: isOpen))
@@ -199,12 +203,17 @@ private struct InProgressSection: View {
                     .padding(.vertical, 3)
                     .accessibilityElement(children: .combine)
                 }
+                // Uploaded, with erasing its card the trouble.
+                ForEach(Self.troubled(importer)) { job in
+                    EraseTroubleRow(job: job, importer: importer, rescue: rescue)
+                        .contextMenu { menu(for: job) }
+                }
                 // In the order they're uploaded: oldest first.
                 ForEach(importer.pendingJobs.reversed()) { job in
                     PendingRow(job: job, importer: importer, rescue: rescue)
                         .contextMenu { menu(for: job) }
                 }
-                if importer.cardAtWork == nil && importer.pendingJobs.isEmpty {
+                if Self.isEmpty(importer) {
                     Text("Nothing uploading").foregroundStyle(.secondary)
                 }
             }
@@ -217,6 +226,44 @@ private struct InProgressSection: View {
     private func menu(for job: ImportRecord) -> some View {
         RescueButtons(job: job, importer: importer, rescue: rescue)
         if job.erasesWhenUploaded { Button("Don't Erase Card") { importer.stopErasing(job) } }
+    }
+
+    /// Finished imports whose card erasing after the upload can't go ahead, but isn't being erased now.
+    static func troubled(_ importer: Importer) -> [ImportRecord] {
+        importer.history.filter { $0.erasesWhenUploaded && importer.trouble(with: $0.id)?.isErasing == true && importer.cardAtWork?.job != $0.id }
+    }
+
+    /// Finished imports whose card this section speaks of.
+    static func erasing(_ importer: Importer) -> [ImportRecord] {
+        importer.history.filter { job in importer.cardAtWork?.job == job.id || troubled(importer).contains { $0.id == job.id } }
+    }
+
+    static func isEmpty(_ importer: Importer) -> Bool {
+        importer.cardAtWork == nil && importer.pendingJobs.isEmpty && troubled(importer).isEmpty
+    }
+}
+
+/// A card waiting to be erased after its upload, and why it can't be yet.
+private struct EraseTroubleRow: View {
+    let job: ImportRecord
+    let importer: Importer
+    let rescue: ImportRescue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(job.cardName).font(.body.weight(.medium))
+                if let state = importer.cardState(of: job) {
+                    CardStateView(state: state, style: .inline)
+                        .font(.detail)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if let trouble = importer.troubleNote(for: job) {
+                TroubleCard(note: trouble, job: job, importer: importer, rescue: rescue)
+            }
+        }
+        .padding(.vertical, 3)
     }
 }
 
@@ -277,6 +324,7 @@ private struct TroubleCard: View {
                 }
                 Menu(note.hasGivenUp ? "Other Options" : "Options") {
                     RescueButtons(job: job, importer: importer, rescue: rescue)
+                    if job.erasesWhenUploaded { Button("Don't Erase Card") { importer.stopErasing(job) } }
                 }
                 .menuStyle(.button)
                 .buttonStyle(.bordered)
@@ -497,7 +545,8 @@ private struct KeptCopiesRow: View {
 extension ImportRecord {
     nonisolated var unreadNote: String? {
         guard let unread, !unread.isEmpty else { return nil }
-        return "\(unread.count) \(unread.count == 1 ? "file" : "files") couldn't be copied from the card"
+        let one = unread.count == 1
+        return "\(unread.count) \(one ? "file is" : "files are") still only on the card, as \(one ? "it" : "they") couldn't be read"
     }
 }
 

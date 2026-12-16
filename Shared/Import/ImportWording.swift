@@ -117,6 +117,9 @@ extension Importer {
             if let stuck = givenUp.first.flatMap(job) {
                 return StatusLine(text: "Stopped \(target(stuck.destination).destination.sending.lowercasedFirst)", symbol: "exclamationmark.triangle.fill", tone: .attention)
             }
+            if let erase = eraseTrouble, erase.trouble.hasGivenUp || erase.trouble.problem == problem {
+                return Self.eraseStatus(erase.trouble, cardName: erase.job.cardName)
+            }
             if problem.needsUser {
                 return StatusLine(text: "Having trouble \(nextDestination.sending.lowercasedFirst)", symbol: "arrow.clockwise", tone: .plain)
             }
@@ -126,9 +129,39 @@ extension Importer {
         }
     }
 
+    /// The card whose erase after its upload can't go ahead, one given up on first.
+    var eraseTrouble: (job: ImportRecord, trouble: UploadTrouble)? {
+        let troubled = history.filter(\.erasesWhenUploaded).compactMap { job in trouble(with: job.id).map { (job: job, trouble: $0) } }
+        return troubled.first { $0.trouble.hasGivenUp } ?? troubled.first
+    }
+
+    nonisolated static func eraseStatus(_ trouble: UploadTrouble, cardName: String) -> StatusLine {
+        if trouble.hasGivenUp {
+            return StatusLine(text: "Stopped before erasing \(cardName)", symbol: "exclamationmark.triangle.fill", tone: .attention)
+        }
+        if case .waiting(let destination) = trouble.problem {
+            return StatusLine(text: "Waiting for \(destination.phrase) to erase \(cardName)", symbol: trouble.problem.symbol, tone: .plain)
+        }
+        return StatusLine(text: "Having trouble erasing \(cardName)", symbol: "arrow.clockwise", tone: .plain)
+    }
+
+    /// Why erasing `job`'s card after its upload can't go ahead, as an upload's trouble is told.
+    nonisolated static func eraseTroubleNote(_ trouble: UploadTrouble, cardName: String) -> TroubleNote {
+        if trouble.hasGivenUp {
+            return TroubleNote(title: "Stopped before erasing \(cardName)",
+                               detail: "\(trouble.problem.message) Every shot has arrived, and nothing on \(cardName) was deleted.", hasGivenUp: true)
+        }
+        if case .waiting(let destination) = trouble.problem {
+            return TroubleNote(title: "Waiting for \(destination.phrase)", detail: "\(cardName) is erased once it's back, which checks each shot against its copy there.", hasGivenUp: false)
+        }
+        return TroubleNote(title: "Having trouble. Trying again (\(min(trouble.attempt + 1, trouble.attempts)) of \(trouble.attempts))",
+                           detail: trouble.problem.message, hasGivenUp: false)
+    }
+
     /// Why `job` isn't uploading, if it isn't for a reason worth showing.
     func troubleNote(for job: ImportRecord) -> TroubleNote? {
         let destination = target(job.destination).destination
+        if let trouble = trouble(with: job.id), trouble.isErasing { return Self.eraseTroubleNote(trouble, cardName: job.cardName) }
         guard let trouble = trouble(with: job.id) else {
             // Left this round, as its destination didn't answer for another import.
             if job.hasStaged, case .stopped(.waiting(let away)) = activity, away == destination {

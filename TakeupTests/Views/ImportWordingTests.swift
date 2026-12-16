@@ -195,7 +195,7 @@ struct ImportWordingTests {
         job.unread = ["DSC_0001.JPG", "DSC_0002.JPG"]
         job.card = .left
         let summary = job.summary(rejectsExpire: Calendar.current.date(byAdding: .day, value: 3, to: .now))
-        #expect(summary.headline == "2 files couldn't be copied from the card")
+        #expect(summary.headline == "2 files are still only on the card, as they couldn't be read")
         #expect(summary.needsAttention)
         #expect(summary.details == "42 shots \(nas.located), card left as is, and 1 reject kept 3 more days.")
         #expect(summary.detailsAreUrgent)

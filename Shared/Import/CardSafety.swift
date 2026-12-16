@@ -18,6 +18,9 @@ nonisolated enum CardSafety: Equatable, Sendable {
     case neededUntilUploaded
     /// It's to be erased once its import has arrived. Taking it out leaves it as it is.
     case neededUntilErased
+    /// It was to be erased once its import arrived, but that has stopped until the user tries again,
+    /// which may be never. Taking it out leaves it as it is.
+    case eraseStopped
     /// Takeup is done with it.
     case safeToRemove(isEjected: Bool)
 
@@ -36,8 +39,10 @@ extension Importer {
         }
         if case .erasing(let id) = activity, job(id)?.pendingErase?.card.isSameCard(as: card) == true { return .erasing }
         if isCurrent, step == .copying { return .reading }
-        if jobs.contains(where: { $0.erasesWhenUploaded && $0.pendingErase?.card.isSameCard(as: card) == true }) {
-            return .neededUntilErased
+        let toErase = jobs.filter { $0.erasesWhenUploaded && $0.pendingErase?.card.isSameCard(as: card) == true }
+        if !toErase.isEmpty {
+            // One read from is still needed to finish uploading.
+            return toErase.allSatisfy { hasGivenUp(on: $0.id) && $0.readsCard == nil } ? .eraseStopped : .neededUntilErased
         }
         if pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }) { return .neededUntilUploaded }
         if isCurrent, step == .choosing { return .choosing }

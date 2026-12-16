@@ -65,6 +65,33 @@ struct CardStateTests {
         #expect(importer.safety(of: card) == .notImported)
     }
 
+    /// The iPad may not see a volume ID, and then can't tell the card from another put in its place.
+    @Test func aCardWithoutAnIDIsForgottenOnceClosed() {
+        let importer = importer()
+        importer.doneCard = Importer.DoneCard(card: card, name: "Untitled", isEjected: false, volume: nil)
+        importer.cardReceipt = receipt(.safeToRemove(isEjected: false), volume: nil)
+        // Opened again without being let go of, as after an import, it's the same card.
+        importer.cardOpened(card, volume: nil)
+        #expect(importer.safety(of: card) == .safeToRemove(isEjected: false))
+        #expect(importer.cardReceipt != nil)
+
+        importer.cardClosed(card)
+        #expect(importer.safety(of: card) == .notImported)
+        #expect(importer.cardReceipt == nil)
+        importer.cardOpened(card, volume: nil)
+        #expect(importer.doneCard == nil)
+        #expect(importer.safety(of: card) == .notImported)
+    }
+
+    @Test func aCardWithoutAnIDIsForgottenWhenAnotherIsPickedInItsPlace() {
+        let importer = importer()
+        importer.doneCard = Importer.DoneCard(card: card, name: "Untitled", isEjected: false, volume: nil)
+        importer.cardReceipt = receipt(.safeToRemove(isEjected: false), volume: nil)
+        importer.cardLetGo(card)
+        #expect(importer.safety(of: card) == .notImported)
+        #expect(importer.cardReceipt == nil)
+    }
+
     @Test func aCardThatLeftTheReaderIsNotSaidToBeSafeButItsReceiptStaysReadable() {
         let importer = importer()
         importer.doneCard = Importer.DoneCard(card: card, name: "Untitled", isEjected: true, volume: "A")
@@ -88,6 +115,17 @@ struct CardStateTests {
         importer.choice = Importer.CardChoice(card: card, volume: "A", shots: [], filesToConfirm: [], destination: NAS.destination)
         importer.refreshCardReceipt()
         #expect(importer.cardReceipt?.safety == .safeToRemove(isEjected: false))
+    }
+
+    /// Erasing after the upload saves what it did, which lets go of the card, and only then ejects it.
+    @Test func aReceiptSeesTheCardEjectedAfterItsEraseIsSaved() {
+        let importer = importer()
+        importer.cardReceipt = receipt(.neededUntilErased)
+        importer.refreshCardReceipt()
+        #expect(importer.cardReceipt?.safety == .safeToRemove(isEjected: false))
+        importer.doneCard = Importer.DoneCard(card: card, name: "Untitled", isEjected: true, volume: "A")
+        #expect(importer.cardReceipt?.safety == .safeToRemove(isEjected: true))
+        #expect(importer.cardReceipt?.title == "Untitled is ejected")
     }
 
     /// Receipts are only for looking at: a Mac with its window closed still quits once uploads are done.
@@ -115,8 +153,8 @@ struct CardStateTests {
     @Test func theReceiptFollowsTheUpload() {
         var receipt = receipt(.safeToRemove(isEjected: false))
         #expect(receipt.detail.contains("carries on in Imports"))
-        receipt.hasArrived = true
-        #expect(receipt.detail.hasPrefix("3 shots are copied to this \(Device.name) and checked. Every shot is \(NAS.destination.sent.lowercasedFirst)."))
+        receipt.arrival = UploadReceipt.Arrival(importID: receipt.importID, cardName: receipt.cardName, shots: 3, destination: NAS.destination, claim: .checked)
+        #expect(receipt.detail.hasPrefix("3 shots are copied to this \(Device.name) and checked. Every shot is \(NAS.destination.located)."))
         #expect(!receipt.detail.contains("carries on"))
     }
 }

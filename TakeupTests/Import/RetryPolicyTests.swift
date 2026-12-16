@@ -16,11 +16,19 @@ nonisolated final class FlakyNAS: ForwardingNAS {
         case unreachable
         /// Refuses files from staged copies whose path holds this, as of one import alone.
         case refuses(String)
+        /// Refuses to let Takeup log in, which only the user can put right.
+        case refusesLogin
+    }
+
+    struct LoginRefused: NeedsUser {
+        var errorDescription: String? { "The NAS refused the login. Check the password in Settings." }
     }
 
     let base: MountedNAS
     private let fault: Mutex<Fault?>
     private let counts = Mutex((connects: 0, uploads: 0))
+    /// Runs as each upload begins, as the system might cut it short.
+    let duringUpload = Mutex<(@Sendable () async -> Void)?>(nil)
 
     init(_ base: MountedNAS, _ fault: Fault?) {
         self.base = base
@@ -39,12 +47,16 @@ nonisolated final class FlakyNAS: ForwardingNAS {
 
     func connect() async throws {
         counts.withLock { $0.connects += 1 }
-        if case .unreachable = fault.withLock({ $0 }) { throw UploadProblem.NotConnected() }
-        try await base.connect()
+        switch fault.withLock({ $0 }) {
+        case .unreachable: throw UploadProblem.NotConnected()
+        case .refusesLogin: throw LoginRefused()
+        default: try await base.connect()
+        }
     }
 
     func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
         counts.withLock { $0.uploads += 1 }
+        if let during = duringUpload.withLock({ $0 }) { await during() }
         switch fault.withLock({ $0 }) {
         case .drops:
             progress(1000)
@@ -53,7 +65,7 @@ nonisolated final class FlakyNAS: ForwardingNAS {
             throw POSIXError(.ENOTCONN)
         case .refuses(let marker) where file.path(percentEncoded: false).contains(marker):
             throw POSIXError(.EIO)
-        case .refuses, nil:
+        case .refuses, .refusesLogin, nil:
             try await base.upload(file, to: path, hash: hash, progress: progress)
         }
     }
@@ -100,16 +112,105 @@ extension ImporterEraseTests {
         try await Task.sleep(for: .milliseconds(400))
         #expect(store.attempts.count == tried)
         #expect(said.titles.count == 1)
-        // The card waits as it is.
+        // The card waits as it is, and may come out.
         #expect(importer.waitsToErase)
         #expect(left == [1, 2, 3])
-        #expect(importer.safety(of: card) == .neededUntilErased)
+        #expect(importer.safety(of: card) == .eraseStopped)
 
         for n in 1...3 { store.accept("DSCF000\(n).JPG") }
         importer.tryAgain(id)
         #expect(importer.trouble(with: id) == nil)
         try await until("the card is erased") { importer.history.first?.card != nil }
         #expect(left == [])
+        await importer.retire()
+    }
+
+    /// A card waiting to be erased for an import given up on can come out, which calls off erasing it
+    /// and leaves both the card and the import as they are.
+    @Test func aCardWaitingOnAnImportGivenUpOnCanComeOut() async throws {
+        try connectNAS()
+        let store = PickyNAS(MountedNAS(root: nas, importFolder: NAS.importFolder), failing: ["DSCF0001.JPG": .EIO])
+        let importer = importer(to: store, said: Said())
+        try await copyCard(importer, .afterUpload, rejecting: false)
+        importer.finish(.eraseWhenUploaded)
+        let id = try #require(importer.jobs.first?.id)
+        importer.startWorking()
+        try await until("it's given up on") { importer.hasGivenUp(on: id) }
+        #expect(importer.safety(of: card) == .eraseStopped)
+        #expect(importer.cardState(of: try #require(importer.job(id)))?.tone == .safe)
+
+        importer.cardRemoved(card)
+        let job = try #require(importer.job(id))
+        #expect(job.pendingErase == nil)
+        #expect(job.notErased == .cardRemoved)
+        #expect(staged(importer) == ["DSCF0001.JPG"])
+        #expect(left == [1, 2, 3])
+        #expect(importer.hasGivenUp(on: id))
+        await importer.retire()
+    }
+
+    @Test func erasingThatNeedsTheUserIsGivenUpOnAfterThreeRounds() async throws {
+        try connectNAS()
+        let store = FlakyNAS(MountedNAS(root: nas, importFolder: NAS.importFolder), nil)
+        let said = Said()
+        let importer = importer(to: store, said: said)
+        // Once uploading has connected, so only erasing finds the login refused.
+        store.duringUpload.withLock { $0 = { [store] in store.set(.refusesLogin) } }
+        try await copyCard(importer, .afterUpload, rejecting: false)
+        importer.finish(.eraseWhenUploaded)
+        let id = try #require(importer.jobs.first?.id)
+        importer.startWorking()
+        try await until("erasing is given up on") { importer.hasGivenUp(on: id) }
+        #expect(importer.history.first?.id == id)
+        let trouble = try #require(importer.trouble(with: id))
+        #expect(trouble.isErasing)
+        #expect(trouble.attempt == Importer.roundsBeforeGivingUp)
+        // Once. The arrival is told only while Takeup is away, as it is under the Mac's test runner but not the iPad's.
+        #expect(said.titles.filter { $0.contains("erased") } == ["SANDCARD wasn't erased"])
+        #expect(left == [1, 2, 3])
+        try await until("it's shown as stopped") { importer.activity == .stopped(trouble.problem) }
+        #expect(importer.uploadStatus(showsPercent: false)?.text == "Stopped before erasing SANDCARD")
+        #expect(importer.troubleNote(for: try #require(importer.history.first))?.title == "Stopped before erasing SANDCARD")
+        #expect(importer.safety(of: card) == .eraseStopped)
+        #expect(!importer.hasWorkLeft)
+
+        // Left as it is until asked.
+        store.duringUpload.withLock { $0 = nil }
+        let connects = store.connects
+        importer.nudge()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.connects == connects)
+        #expect(said.titles.filter { $0.contains("erased") }.count == 1)
+
+        store.heal()
+        importer.tryAgain(id)
+        try await until("the card is erased") { importer.history.first?.card == .erased }
+        #expect(importer.trouble(with: id) == nil)
+        await importer.retire()
+    }
+
+    @Test func removingAnImportLeavesAnotherGivenUpOnAsItIs() async throws {
+        try connectNAS()
+        let store = PickyNAS(MountedNAS(root: nas, importFolder: NAS.importFolder), failing: Dictionary(uniqueKeysWithValues: (1...3).map { ("DSCF000\($0).JPG", .EIO) }))
+        let said = Said()
+        let importer = importer(to: store, said: said)
+        try await copyCard(importer, .never, rejecting: false)
+        importer.finish(.leave)
+        let first = try #require(importer.jobs.first?.id)
+        for n in 1...3 { try Bench.bytes(UInt8(n + 10)).write(to: shot(n)) }
+        try await copyCard(importer, .never, rejecting: false)
+        importer.finish(.leave)
+        let second = try #require(importer.jobs.first?.id)
+        importer.startWorking()
+        try await until("both are given up on") { importer.givenUp.count == 2 }
+        let told = said.titles.count
+        let tried = store.attempts.count
+
+        importer.remove(second)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(importer.hasGivenUp(on: first))
+        #expect(store.attempts.count == tried)
+        #expect(said.titles.count == told)
         await importer.retire()
     }
 
@@ -126,6 +227,27 @@ extension ImporterEraseTests {
         #expect(store.attempts.filter { $0 == "DSCF0001.JPG" }.count == 4 * Importer.attempts)
         #expect(importer.trouble(with: id)?.failedFiles == ["DSCF0001.JPG"])
         #expect(staged(importer) == ["DSCF0001.JPG"])
+        await importer.retire()
+    }
+
+    /// The Mac sleeping, the iPad app leaving the foreground or the network changing ends a round
+    /// as a dropping destination would.
+    @Test func roundsTheSystemCutShortDontCountAsDropping() async throws {
+        try connectNAS()
+        let store = FlakyNAS(MountedNAS(root: nas, importFolder: NAS.importFolder), .drops)
+        let importer = importer(to: store, said: Said())
+        store.duringUpload.withLock { $0 = { await MainActor.run { importer.noteInterruption() } } }
+        try await copyCard(importer, .never, rejecting: false)
+        importer.finish(.leave)
+        let id = try #require(importer.jobs.first?.id)
+        importer.startWorking()
+        try await until("many rounds have gone by") { store.uploads > 3 * Importer.roundsBeforeGivingUp * Importer.attempts }
+        #expect(importer.trouble(with: id)?.hasGivenUp == false)
+        #expect(importer.trouble(with: id)?.dropped == 0)
+
+        store.duringUpload.withLock { $0 = nil }
+        try await until("it's given up on") { importer.trouble(with: id)?.hasGivenUp == true }
+        #expect(importer.trouble(with: id)?.problem == .needsAttention(NAS.destination.droppingMessage))
         await importer.retire()
     }
 

@@ -408,6 +408,8 @@ struct PadContentView: View {
             }
             do throws(CardAccess.Refusal) {
                 try await access.use(url)
+                // Picked where it was: it may be another card under the same name.
+                if let before, access.card?.isSameCard(as: before) == true { model.importer.cardLetGo(before) }
             } catch {
                 refusal = error
                 return

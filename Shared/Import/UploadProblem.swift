@@ -116,6 +116,8 @@ nonisolated struct UploadTrouble: Equatable, Sendable {
     var dropped = 0
     /// Its card was taken out, which only putting it back puts right.
     var waitsForCard = false
+    /// Its files have all arrived, and it's erasing its card after the upload that's in trouble.
+    var isErasing = false
 
     /// How many rounds `attempt` goes to before it's given up on.
     var attempts: Int { Importer.roundsBeforeGivingUp }
@@ -123,3 +125,19 @@ nonisolated struct UploadTrouble: Equatable, Sendable {
 
 /// An error only the user can put right, such as a missing password. Its description says how.
 nonisolated protocol NeedsUser: LocalizedError {}
+
+/// Tells whether the system cut an upload round short, which says nothing of the destination.
+nonisolated struct RoundWatch {
+    let interruptions: Int
+    private let awake = SuspendingClock.now
+    private let elapsed = ContinuousClock.now
+
+    init(interruptions: Int) { self.interruptions = interruptions }
+
+    /// The device slept partway, which the suspending clock doesn't count, or the app was told of
+    /// something that cuts connections.
+    func wasCutShort(interruptions: Int) -> Bool {
+        let slept = (ContinuousClock.now - elapsed) - (SuspendingClock.now - awake)
+        return interruptions != self.interruptions || slept > .seconds(2)
+    }
+}

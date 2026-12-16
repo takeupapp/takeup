@@ -17,6 +17,13 @@ struct ImportProgressView: View {
 
     #if os(iOS)
     private static let minHeight: CGFloat = 560
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Copying and the receipt share a medium sheet, so it doesn't jump between them; choosing, with
+    /// any files that couldn't be read, and large text take the whole height.
+    private var phoneDetent: PresentationDetent {
+        importer.step == .choosing || typeSize.isAccessibilitySize ? .large : .medium
+    }
     #else
     private static let minHeight: CGFloat = 360
     #endif
@@ -31,14 +38,15 @@ struct ImportProgressView: View {
                 // The standard iPhone sheet: the buttons float in glass over what's under them.
                 ScrollView { content }
                     .scrollBounceBehavior(.basedOnSize)
-                    // The receipt sits in the middle of the sheet, rather than atop an empty one.
-                    .defaultScrollAnchor(receipt == nil ? .top : .center, for: .alignment)
                     .safeAreaBar(edge: .bottom) {
                         buttons
                             .controlSize(.large)
                             .padding(.horizontal, 20)
                             .padding(.bottom, 8)
                     }
+                    .presentationDetents([phoneDetent])
+                    // A medium sheet is otherwise glass, which the shots show through behind the words.
+                    .presentationBackground(.background)
             } else {
                 // It scrolls only where it's taller than the sheet, as with large text.
                 ViewThatFits(in: .vertical) {
@@ -191,10 +199,7 @@ struct ImportProgressView: View {
                 if importer.eraseMode == .never {
                     Spacer()
                     Button(importer.readsCard ? "Done" : doneTitle) {
-                        let saidAlready = importer.readsCard
-                        importer.finish(.leave)
-                        // This sheet has already said everything its receipt would.
-                        if saidAlready { importer.dismissCardReceipt() }
+                        if importer.readsCard { importer.finishReadingCard() } else { importer.finish(.leave) }
                     }
                         .help("Leaves every shot on the card")
                         .keyboardShortcut(.defaultAction)
