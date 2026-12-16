@@ -79,13 +79,13 @@ struct MacSMBImportTests {
         try await Task.sleep(for: .seconds(2))
         if !isMounted { try mount() }
         try await run.untilDone(retrying: true, arrived: arrived(folder))
+        // The hidden copy cut off when the share went is removed once an upload finds it back, without waiting.
+        try await until("The partial copy was removed", timeout: .seconds(60), every: .milliseconds(500)) {
+            (try? await arrived(folder)().contains(where: \.isPartial)) == false
+        }
         let arrived = try await arrived(folder)()
         expectArrived(arrived, of: run.card, all: true)
-        // `FileTransfer.copyVerified` can't remove its partial copy once the share has gone, and nothing on
-        // the Mac remembers it to remove later, as `SMBNAS.Leftovers` does on the iPad.
-        withKnownIssue("The Mac leaves the hidden partial copy it was writing when the share went") {
-            expectNoPartials(arrived)
-        }
+        expectNoPartials(arrived)
         #expect(run.card.isErased)
         await run.retire()
     }

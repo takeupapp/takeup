@@ -220,6 +220,7 @@ nonisolated struct MountedNAS: NASStore {
         _ = try await Concurrently.watching(stallLimit: NAS.stallLimit) { checkIn in
             try FileTransfer.copyVerified(file, to: destination, expectedHash: hash, progress: progress, checkIn: checkIn)
         }
+        FileTransfer.removeLeftoversInBackground(under: root)
     }
 
     func fileURL(of path: String) -> URL? { url(of: path) }

@@ -112,7 +112,7 @@ struct SMBSignInTests {
     }
 
     @Test func partialCopiesAreRemovedOnceTheNASIsBack() async {
-        let leftovers = SMBNAS.Leftovers()
+        let leftovers = Leftovers<String>(lostConnection: SMBNAS.lostConnection)
         var removed: [String] = []
         leftovers.add("Camera/.a.MOV.1.part")
         await leftovers.remove { _ in throw POSIXError(.ETIMEDOUT) }

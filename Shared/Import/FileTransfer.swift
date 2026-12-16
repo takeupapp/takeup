@@ -74,12 +74,14 @@ nonisolated enum FileTransfer {
         }
         let folder = try site.prepare(destination.deletingLastPathComponent())
         let partial = folder.appending(path: ".\(destination.lastPathComponent).\(UUID().uuidString).part")
-        defer { try? manager.removeItem(at: partial) }
+        var made = false
+        defer { if made { letGo(of: partial) } }
 
         let reader = try Unreadable.telling { try uncachedReader(for: source) }
         defer { try? reader.close() }
         // Unlike `createFile`, says why it couldn't.
         try Data().write(to: partial, options: .withoutOverwriting)
+        made = true
         let writer = try FileHandle(forWritingTo: partial)
         var hasher = SHA256()
         do {
@@ -114,6 +116,73 @@ nonisolated enum FileTransfer {
         }
         try site.rename(partial, destination)
         return sourceHash
+    }
+
+    // MARK: Partial copies left behind
+
+    /// Hidden copies `copyVerified` made and couldn't remove, as when a share or drive went partway.
+    static let leftovers = Leftovers<URL>(lostConnection: [
+        .ENOTCONN, .ENXIO, .ENODEV, .EIO, .ETIMEDOUT, .EPIPE, .ECONNRESET, .ENETDOWN, .ENETUNREACH, .EHOSTDOWN, .EHOSTUNREACH,
+    ])
+
+    /// Removes a hidden copy once finished with, whether renamed or not, or keeps it to remove later.
+    private static func letGo(of partial: URL) {
+        do {
+            try removePartial(partial)
+        } catch let error as POSIXError where error.code == .ENOENT {
+        } catch {
+            leftovers.add(partial)
+        }
+    }
+
+    /// Removes those left in `root`, now that an upload there has shown it's back. On a thread of its own,
+    /// as a share can stall, and never waited on, as the upload that called it doesn't depend on it.
+    static func removeLeftoversInBackground(under root: URL) {
+        let top = root.standardizedFileURL.pathComponents
+        guard leftovers.all.contains(where: { $0.standardizedFileURL.pathComponents.starts(with: top) }) else { return }
+        Task.detached(priority: .utility) { await removeLeftovers(under: top) }
+    }
+
+    static func removeLeftovers(under root: URL) async {
+        await removeLeftovers(under: root.standardizedFileURL.pathComponents)
+    }
+
+    private static func removeLeftovers(under top: [String]) async {
+        await leftovers.remove(where: { $0.standardizedFileURL.pathComponents.starts(with: top) }) { partial in
+            try await Concurrently.watching(stallLimit: NAS.stallLimit) { _ in try removePartial(partial) }
+        }
+    }
+
+    /// Removes the hidden copy at exactly `partial`, a name only `copyVerified` makes, and the AppleDouble
+    /// file a share without extended attributes keeps beside it. Anything there but a plain file isn't one
+    /// of those copies, so it's left alone and forgotten.
+    static func removePartial(_ partial: URL) throws {
+        let path = partial.path(percentEncoded: false)
+        var info = stat()
+        guard lstat(path, &info) == 0 else {
+            let code = errno
+            // A share that has gone leaves its mount point empty, where the copy can't be found either.
+            guard code == ENOENT, isFolder(partial.deletingLastPathComponent()) else {
+                throw POSIXError(code == ENOENT ? .ENOTCONN : POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+            removeAppleDouble(of: partial)
+            throw POSIXError(.ENOENT)
+        }
+        guard info.st_mode & S_IFMT == S_IFREG else { return }
+        guard unlink(path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        removeAppleDouble(of: partial)
+    }
+
+    private static func removeAppleDouble(of partial: URL) {
+        let path = partial.deletingLastPathComponent().appending(path: "._\(partial.lastPathComponent)").path(percentEncoded: false)
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return }
+        unlink(path)
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path(percentEncoded: false), &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
     }
 
     /// With `isSource`, a file that can't be read throws `Unreadable`, as when copying it.
