@@ -176,15 +176,11 @@ extension ImporterEraseTests {
         #expect(importer.step == .choosing)
         #expect(importer.activity == .idle)
         #expect(importer.hasWorkLeft)
-        #if os(macOS)
         #expect(importer.headline == NAS.destination.sending)
-        #endif
 
         store.release.set(true)
         try await until("the upload finishes") { importer.history.count == 1 && importer.activity == .idle }
-        #if os(macOS)
-        #expect(importer.headline == "Uploads finished")
-        #endif
+        #expect(importer.headline == "All 2 shots \(NAS.destination.located)")
         // All that's left is for the user to choose.
         #expect(!importer.hasWorkLeft)
 

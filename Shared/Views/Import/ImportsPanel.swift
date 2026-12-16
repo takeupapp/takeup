@@ -25,11 +25,9 @@ struct ImportsPanel: View {
 
     var body: some View {
         List {
-            if case .stopped(let problem) = importer.activity {
+            if let receipt = importer.uploadReceipt {
                 Section {
-                    ProblemRow(problem: problem, givenUp: importer.givenUp) {
-                        for id in importer.givenUp { importer.tryAgain(id) }
-                    }
+                    ArrivedRow(receipt: receipt) { importer.dismissUploadReceipt() }
                         .tile()
                         .panelRow()
                 }
@@ -108,7 +106,7 @@ struct ImportsPanel: View {
         let bin = importer.rejectBins[job.id]
         let isOpen = job.id == openJob
         return Button { if !isOpen { open(job) } } label: {
-            HistoryRow(job: job, rejectsExpire: bin?.expires, erasing: importer.activity == .erasing(job.id))
+            HistoryRow(job: job, summary: job.summary(rejectsExpire: bin?.expires), cardState: importer.cardState(of: job), erasing: erasingNote(for: job))
         }
         .buttonStyle(TileButtonStyle(isOpen: isOpen))
         .accessibilityAddTraits(isOpen ? .isSelected : [])
@@ -139,6 +137,12 @@ struct ImportsPanel: View {
         if job.erasesWhenUploaded { Button("Don't Erase Card") { importer.stopErasing(job) } }
         Button("Remove from History") { rescue.removeFromHistory(job, with: importer) }
             .disabled(!importer.canForget(job))
+    }
+
+    /// Why a card waiting to be erased once its import arrived hasn't been yet.
+    private func erasingNote(for job: ImportRecord) -> String? {
+        guard job.erasesWhenUploaded, case .stopped(let problem) = importer.activity else { return nil }
+        return problem.needsUser ? problem.message : problem.title
     }
 
     /// Without asking the destination itself, which can take many seconds to answer.
@@ -178,19 +182,19 @@ private struct InProgressSection: View {
         Section("In Progress") {
             Group {
                 if importer.step == .copying {
-                    JobRow(title: importer.cardName, detail: "Copying to this \(Device.name)", progress: importer.copyProgress)
+                    // The import sheet has its bar.
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(importer.cardName).font(.body.weight(.medium))
+                        Text("Copying to this \(Device.name)").font(.detail).foregroundStyle(.secondary)
+                        CardStateView(state: CardState(.reading, cardName: importer.cardName), style: .inline)
+                            .font(.detail)
+                    }
+                    .padding(.vertical, 3)
+                    .accessibilityElement(children: .combine)
                 }
                 ForEach(importer.pendingJobs) { job in
-                    VStack(alignment: .leading, spacing: 8) {
-                        JobRow(title: job.cardName, detail: status(of: job), progress: importer.uploadProgress(of: job), notes: notes(on: job))
-                            .accessibilityActions { menu(for: job) }
-                        if case .stopped = importer.activity {
-                            VStack(alignment: .leading, spacing: 6) { RescueButtons(job: job, importer: importer, rescue: rescue) }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        }
-                    }
-                    .contextMenu { menu(for: job) }
+                    PendingRow(job: job, importer: importer, rescue: rescue)
+                        .contextMenu { menu(for: job) }
                 }
                 if importer.step != .copying && importer.pendingJobs.isEmpty {
                     Text("Nothing uploading").foregroundStyle(.secondary)
@@ -206,34 +210,81 @@ private struct InProgressSection: View {
         RescueButtons(job: job, importer: importer, rescue: rescue)
         if job.erasesWhenUploaded { Button("Don't Erase Card") { importer.stopErasing(job) } }
     }
+}
 
-    private func notes(on job: ImportRecord) -> [String] {
-        let card = job.erasesWhenUploaded ? "Erases the card once uploaded. Leave it in until then."
-            : job.readsCard != nil && (job.hasStaged || job.waitsForPhotos) ? "Uploads straight from the card. Leave it in until then."
-            : job.notErased?.explanation
-        return [importer.exportNote(for: [job.id]), job.unreadNote, job.earlierNote, card].compactMap(\.self)
+/// An import still uploading: its bar, its card if it still needs it, and why it's stopped, if it has.
+private struct PendingRow: View {
+    let job: ImportRecord
+    let importer: Importer
+    let rescue: ImportRescue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            JobRow(title: job.cardName, shots: job.shots, detail: importer.uploadDetail(of: job), progress: importer.uploadProgress(of: job), notes: notes)
+                .accessibilityActions { RescueButtons(job: job, importer: importer, rescue: rescue) }
+            if let state = importer.cardState(of: job) {
+                CardStateView(state: state, style: .inline)
+                    .font(.detail)
+            }
+            if let trouble = importer.troubleNote(for: job) {
+                TroubleCard(note: trouble, job: job, importer: importer, rescue: rescue)
+            }
+        }
     }
 
-    private func status(of job: ImportRecord) -> String {
-        let shots = "\(job.shots) \(job.shots == 1 ? "shot" : "shots")"
-        let sent = importer.uploadedBytes(of: job).formatted(.byteCount(style: .file, spellsOutZero: false))
-        let total = job.totalBytes.formatted(.byteCount(style: .file))
-        if !job.hasStaged, job.waitsForPhotos {
-            return "\(shots) · Adding to Photos"
+    private var notes: [String] {
+        [importer.exportNote(for: [job.id]), job.unreadNote, job.earlierNote, job.notErased?.explanation].compactMap(\.self)
+    }
+}
+
+/// Why an import isn't uploading, calmly while it carries on by itself, and with the ways out once
+/// it's left for the user.
+private struct TroubleCard: View {
+    let note: TroubleNote
+    let job: ImportRecord
+    let importer: Importer
+    let rescue: ImportRescue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(note.title).font(.subheadline.weight(.semibold))
+                    if let detail = note.detail {
+                        Text(detail).font(.detail).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } icon: {
+                Image(systemName: note.hasGivenUp ? "exclamationmark.triangle.fill" : "clock")
+                    .foregroundStyle(note.hasGivenUp ? AnyShapeStyle(.marigold) : AnyShapeStyle(.secondary))
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+            HStack {
+                if note.hasGivenUp {
+                    Button("Try Again") { importer.tryAgain(job.id) }
+                        .buttonStyle(.borderedProminent)
+                        .foregroundStyle(.onAccent)
+                }
+                Menu(note.hasGivenUp ? "Other Options" : "Options") {
+                    RescueButtons(job: job, importer: importer, rescue: rescue)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.bordered)
+                .fixedSize()
+            }
+            .controlSize(.small)
         }
-        if !job.hasStaged {
-            return "\(shots) · \((job.destination ?? NAS.destination).sent)"
-        }
-        switch importer.activity {
-        case .uploading(job.id): return "\(shots) · \((job.destination ?? NAS.destination).sendingVerb) \(sent) of \(total)"
-        case .stopped: return "\(shots) · \(sent) of \(total) · Paused"
-        default: return "\(shots) · Queued · \(total)"
-        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(note.hasGivenUp ? AnyShapeStyle(.marigoldBadge.opacity(0.6)) : AnyShapeStyle(.primary.opacity(0.05)), in: .rect(cornerRadius: 9))
     }
 }
 
 struct JobRow: View {
     let title: String
+    var shots: Int?
     let detail: String
     let progress: Double
     /// What else there is to say, such as what's to become of the card.
@@ -241,26 +292,66 @@ struct JobRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.body.weight(.medium))
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.body.weight(.medium))
+                Spacer(minLength: 8)
+                if let shots {
+                    Text("\(shots) \(shots == 1 ? "shot" : "shots")").font(.detail).foregroundStyle(.secondary).fixedSize()
+                }
+            }
             ProgressView(value: progress)
-            Text(detail).font(.detail).foregroundStyle(.secondary)
+            Text(detail).font(.detail).foregroundStyle(.secondary).monospacedDigit()
             ForEach(notes, id: \.self) { note in
                 Text(note).font(.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 3)
         .accessibilityElement()
-        .accessibilityLabel(title)
+        .accessibilityLabel([title, shots.map { "\($0) \($0 == 1 ? "shot" : "shots")" }].compactMap(\.self).joined(separator: ", "))
         .accessibilityValue(([progress.formatted(.percent.precision(.fractionLength(0))), detail] + notes).joined(separator: ", "))
         .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
+/// Everything that arrived since the last import began, until it's dismissed.
+private struct ArrivedRow: View {
+    let receipt: UploadReceipt
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.title2)
+                .foregroundStyle(.fern)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(receipt.title).font(.body.weight(.semibold))
+                Text(receipt.detail).font(.detail).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            Button(action: dismiss) {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+            .help("Dismiss")
+        }
+    }
+}
+
 private struct HistoryRow: View {
     let job: ImportRecord
-    /// When the import's rejects leave the bin; nil once they have, or if there were none.
-    let rejectsExpire: Date?
-    let erasing: Bool
+    let summary: ImportSummary
+    /// While its card waits to be erased.
+    let cardState: CardState?
+    /// Why the card hasn't been erased yet, if something stops it.
+    let erasing: String?
 
     private var isRecovery: Bool { job.recoveredFrom != nil }
 
@@ -281,87 +372,27 @@ private struct HistoryRow: View {
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
-                Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                Label {
+                    Text(summary.headline).foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: summary.needsAttention ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(summary.needsAttention ? .marigold : .fern)
+                }
+                .font(.subheadline)
+                if let details = summary.details {
+                    Text(details).font(.detail).foregroundStyle(summary.detailsAreUrgent ? .marigold : .secondary)
+                        .lineLimit(3)
+                }
                 if let note = job.earlierNote {
                     Text(job.folders.isEmpty ? note : "\(note), the rest to \((job.destination ?? NAS.destination).phrase)").font(.detail).foregroundStyle(.secondary)
                 }
-                if let outcome {
-                    Text(outcome.text).font(.detail).foregroundStyle(outcome.urgent ? .marigold : .secondary)
-                        .lineLimit(3)
+                if let cardState {
+                    CardStateView(state: cardState, style: .inline).font(.detail)
+                }
+                if let erasing {
+                    Text(erasing).font(.detail).foregroundStyle(.secondary)
                 }
             }
-        }
-    }
-
-    private var summary: String {
-        let size = job.totalBytes.formatted(.byteCount(style: .file))
-        if isRecovery {
-            return "\(job.shots) recovered \(job.shots == 1 ? "reject" : "rejects") · \(size)"
-        }
-        return "\(job.shots) \(job.shots == 1 ? "shot" : "shots") · \(size)"
-    }
-
-    /// What became of the card and the rejects; orange once the rejects are about to go.
-    private var outcome: (text: String, urgent: Bool)? {
-        guard !isRecovery else { return nil }
-        var parts: [String] = []
-        var urgent = false
-        if let unread = job.unreadNote {
-            parts.append(unread)
-            urgent = true
-        }
-        let kept = job.keptOnCard ?? 0
-        switch job.card {
-        case .erased:
-            parts.append(kept > 0 ? "Card erased except \(kept) unconfirmed" : "Card erased")
-        case .partlyErased:
-            let failed = job.eraseReport?.failed.count ?? 0
-            parts.append(job.eraseReport?.interrupted == true
-                ? "Card only partly erased: it was removed"
-                : failed > 0 ? "Card only partly erased: \(failed) \(failed == 1 ? "file" : "files") couldn't be deleted" : "Card only partly erased")
-            urgent = true
-        case .notErased:
-            parts.append(job.notErased?.explanation ?? "Card not erased: \(kept) unconfirmed")
-            urgent = job.notErased != .cancelled && job.notErased != .sentElsewhere
-        case .left: parts.append("Card left as is")
-        case nil:
-            if job.erasesWhenUploaded {
-                parts.append(erasing ? "Checking and erasing the card" : "Waiting to erase the card")
-            } else if let why = job.notErased {
-                parts.append(job.eraseStarted == true ? "Card only partly erased" : why.explanation)
-                urgent = true
-            }
-        }
-        if let photos = job.photos, job.destination?.kind != .photos {
-            if !photos.failed.isEmpty {
-                parts.append("\(photos.failed.count) not added to Photos")
-                urgent = true
-            } else if !photos.added.isEmpty {
-                parts.append("\(photos.added.count) added to \(photos.addedTo)")
-            }
-        }
-        if job.rejectedShots > 0 {
-            let count = "\(job.rejectedShots) \(job.rejectedShots == 1 ? "reject" : "rejects")"
-            if let rejectsExpire {
-                let days = PastImport.days(until: rejectsExpire)
-                parts.append(days == 0 ? "\(count) deleted today" : "\(count) kept \(days) more \(days == 1 ? "day" : "days")")
-                urgent = urgent || days <= 7
-            } else {
-                parts.append("\(count) emptied")
-            }
-        }
-        return parts.isEmpty ? nil : (parts.joined(separator: " · "), urgent)
-    }
-}
-
-private extension ImportRecord.NotErased {
-    var explanation: String {
-        switch self {
-        case .cardRemoved: "Card not erased: it was removed first"
-        case .cardClosed: "Card not erased: it was closed first"
-        case .interrupted: "Card not erased: Takeup was closed first"
-        case .cancelled: "Card left as is"
-        case .sentElsewhere: "Card not erased: the import was sent elsewhere"
         }
     }
 }
@@ -415,31 +446,6 @@ private extension KeepReason {
         case .copyOnlineOnly: "Copy is online only"
         case .changedOnCard: "Changed since it was copied"
         case .unreadableOnCard: "Couldn't be read"
-        }
-    }
-}
-
-private struct ProblemRow: View {
-    let problem: UploadProblem
-    /// Imports no longer tried by themselves.
-    let givenUp: [ImportRecord.ID]
-    let tryAgain: () -> Void
-
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(problem.needsUser ? "Uploads stopped" : "Uploads paused").font(.body.weight(.medium))
-                Text(problem.message).font(.detail).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !givenUp.isEmpty {
-                    Button("Try Again", action: tryAgain)
-                        .padding(.top, 4)
-                }
-            }
-        } icon: {
-            Image(systemName: problem.symbol)
-                .foregroundStyle(problem.needsUser ? .marigold : .secondary)
-                .accessibilityHidden(true)
         }
     }
 }

@@ -18,10 +18,12 @@ extension ImporterEraseTests {
         #expect(receipt.cardName == "SANDCARD")
         #expect(receipt.shots == 2)
         #expect(receipt.rejectsSetAside == 1)
-        #expect(receipt.unread == 0)
+        #expect(receipt.unread.isEmpty)
+        #expect(receipt.unreadWarning == nil)
         #expect(receipt.safety == .safeToRemove(isEjected: ejects))
-        #expect(receipt.title == "You can remove SANDCARD")
-        #expect(receipt.detail.hasPrefix("2 shots are copied to this \(Device.name) and checked"))
+        #expect(receipt.title == CardState(.safeToRemove(isEjected: ejects), cardName: "SANDCARD").title)
+        #expect(receipt.detail.hasPrefix("2 shots and 1 reject are copied to this \(Device.name) and checked."))
+        #expect(receipt.detail.hasSuffix("Nothing on SANDCARD was changed."))
         // It's for showing alone.
         #expect(!importer.isBusy)
 
@@ -35,10 +37,13 @@ extension ImporterEraseTests {
         try await copyCard(importer, .afterUpload)
         importer.finish(.eraseWhenUploaded)
         #expect(importer.cardReceipt?.safety == .neededUntilErased)
-        #expect(importer.cardReceipt?.title == "Leave SANDCARD in")
+        #expect(importer.cardReceipt?.cardState.sentence == "Keep SANDCARD in until it's erased")
+        #expect(importer.cardReceipt?.detail.contains("It's erased once every shot is confirmed") == true)
         importer.startWorking()
         try await until("the card is erased") { importer.history.first?.card == .erased }
         try await until("it's safe to remove") { importer.cardReceipt?.safety.isSafeToRemove == true }
+        #expect(importer.cardReceipt?.outcome == .erased)
+        #expect(importer.cardReceipt?.detail.hasSuffix("SANDCARD is erased.") == true)
         #expect(importer.uploadReceipt?.arrivals.first?.importID == importer.history.first?.id)
         await importer.retire()
     }
@@ -53,7 +58,8 @@ extension ImporterEraseTests {
         let arrival = try #require(importer.uploadReceipt?.arrivals.first)
         #expect(arrival.claim == .checked)
         #expect(arrival.shots == 2)
-        #expect(importer.uploadReceipt?.title == "Shots from SANDCARD are \(NAS.destination.located)")
+        #expect(importer.uploadReceipt?.title == "All 2 shots from SANDCARD are \(NAS.destination.located)")
+        #expect(importer.uploadReceipt?.shortTitle == "All 2 shots \(NAS.destination.located)")
         #expect(importer.cardReceipt != nil)
 
         let session = CardSession(library: NASIndex(), rejects: rejects)
@@ -84,7 +90,8 @@ extension ImporterEraseTests {
         importer.readsCard = true
         importer.finish(.leave)
         #expect(importer.cardReceipt?.safety == .neededUntilUploaded)
-        #expect(importer.cardReceipt?.detail.contains("has to stay in") == true)
+        #expect(importer.cardReceipt?.cardState.sentence == "Keep SANDCARD in until it's uploaded")
+        #expect(importer.cardReceipt?.detail.contains("straight from the card") == true)
 
         // Another card opened clears it, through `ImportFlow`; dismissing it does the same.
         importer.dismissCardReceipt()
@@ -118,7 +125,8 @@ struct UploadReceiptTests {
         let copied = try #require(arrival(at: cloud))
         #expect(copied.claim == .inCloudFolder(dropbox))
         let receipt = UploadReceipt(arrivals: [copied])
-        #expect(receipt.title == "Shots from SANDCARD are copied to Dropbox")
+        #expect(receipt.title == "All 4 shots from SANDCARD are copied to Dropbox")
+        #expect(receipt.shortTitle == "All 4 shots copied to Dropbox")
         #expect(receipt.detail.contains("Takeup can't tell when that's done"))
     }
 
@@ -129,7 +137,7 @@ struct UploadReceiptTests {
         importer.noteArrived(first)
         importer.noteArrived(second)
         #expect(importer.uploadReceipt?.arrivals.map(\.cardName) == ["TWO", "ONE"])
-        #expect(importer.uploadReceipt?.title == "Shots from 2 cards are \(NAS.destination.located)")
+        #expect(importer.uploadReceipt?.title == "All 3 shots from 2 cards are \(NAS.destination.located)")
         importer.dismissUploadReceipt()
         #expect(importer.uploadReceipt == nil)
     }

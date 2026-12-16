@@ -25,7 +25,7 @@ struct ContentView: View {
                 if let visit = SampleShots.visit {
                     NoSampleCardView { Task { await model.open(visit.card) } }
                 } else {
-                    NoCardView(ejected: model.importer.doneCard.flatMap { $0.isEjected ? $0.name : nil },
+                    NoCardView(importer: model.importer,
                                destination: model.destinations.needsSetup ? nil : model.destinations.current,
                                chooseFolder: { choosingFolder = true },
                                setUp: { model.setupPutOff = false })
@@ -193,29 +193,88 @@ struct ContentView: View {
 }
 
 private struct NoCardView: View {
-    /// The card Takeup ejected once it was done with it.
-    let ejected: String?
+    let importer: Importer
     /// Where imports go; nil until that's set up.
     let destination: Destination?
     let chooseFolder: () -> Void
     let setUp: () -> Void
 
+    @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
+
+    /// The card Takeup ejected once it was done with it.
+    private var ejected: CardState? {
+        guard let done = importer.doneCard, done.isEjected else { return nil }
+        return CardState(.safeToRemove(isEjected: true), cardName: done.name)
+    }
+
     var body: some View {
-        ContentUnavailableView {
-            if let ejected {
-                Label("\(ejected) is ejected", systemImage: "eject")
-            } else {
-                Label("Insert a Camera Card", systemImage: "sdcard")
+        VStack(spacing: 28) {
+            ContentUnavailableView {
+                if let ejected {
+                    Label(ejected.title, systemImage: "eject")
+                } else {
+                    Label("Insert a Camera Card", systemImage: "sdcard")
+                }
+            } description: {
+                Text(ejected.map { "\($0.reason ?? "") Takeup opens the next card as soon as it's in." } ?? "Takeup opens it as soon as it's in.")
+            } actions: {
+                if destination == nil {
+                    Button("Choose Where Imports Go…", action: setUp)
+                        .buttonStyle(.borderedProminent)
+                        .foregroundStyle(.onAccent)
+                }
+                Button("Open Folder…", action: chooseFolder)
             }
-        } description: {
-            Text(ejected == nil ? "Takeup opens it as soon as it's in." : "You can remove it. Takeup opens the next card as soon as it's in.")
-        } actions: {
-            if destination == nil {
-                Button("Choose Where Imports Go…", action: setUp)
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(.onAccent)
+            .fixedSize(horizontal: false, vertical: true)
+            UploadSummary(importer: importer, showsBar: !showsImports)
+                .frame(maxWidth: 380)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// What's on screen once a card is ejected: how its upload goes, and then that it all arrived.
+private struct UploadSummary: View {
+    let importer: Importer
+    /// Off while Imports shows the same bar.
+    let showsBar: Bool
+
+    var body: some View {
+        if case .idle = importer.activity, let receipt = importer.uploadReceipt {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.fern)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(receipt.title).font(.headline)
+                    Text(receipt.detail).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
             }
-            Button("Open Folder…", action: chooseFolder)
+            .padding(14)
+            .background(.fernBadge.opacity(0.5), in: .rect(cornerRadius: 12))
+            .accessibilityElement(children: .combine)
+        } else if let status = importer.uploadStatus(showsPercent: false) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(status.text, systemImage: status.symbol)
+                    .foregroundStyle(status.tone.color)
+                    .font(.headline)
+                if showsBar, !importer.pendingJobs.isEmpty {
+                    ProgressView(value: importer.uploadProgress)
+                    Text(importer.pendingJobs.map(\.cardName).formatted(.list(type: .and)))
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if !importer.pendingJobs.isEmpty {
+                    Text("Follow it in Imports.").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(showsBar ? importer.uploadProgress.formatted(.percent.precision(.fractionLength(0))) : "")
         }
     }
 }

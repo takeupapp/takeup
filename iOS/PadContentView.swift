@@ -57,7 +57,7 @@ struct PadContentView: View {
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { session.layout.windowOrigin = $0 }
         .coordinateSpace(.named(LayoutTracker.space))
         .background {
-            KeyboardFallback(isEnabled: hasKeyboard && !showingSettings && !showingSetup && model.plan == nil && !model.importer.isBusy && !choosingCard,
+            KeyboardFallback(isEnabled: hasKeyboard && !showingSettings && !showingSetup && model.plan == nil && !model.importer.isBusy && model.importer.cardReceipt == nil && !choosingCard,
                              windowHasKeyboard: keyboardFocus, onKey: fallbackKey)
         }
         .environment(\.hasKeyboard, hasKeyboard)
