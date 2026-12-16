@@ -11,12 +11,12 @@
       "localizations" : [
         {
           "description" : "A tip to support Takeup.",
-          "displayName" : "Small Coffee",
+          "displayName" : "Espresso",
           "locale" : "en_US"
         }
       ],
       "productID" : "com.keeganjones.Takeup.tip.small",
-      "referenceName" : "Small Coffee",
+      "referenceName" : "Espresso",
       "type" : "Consumable"
     },
     {
@@ -26,12 +26,12 @@
       "localizations" : [
         {
           "description" : "A tip to support Takeup.",
-          "displayName" : "Coffee",
+          "displayName" : "Cortado",
           "locale" : "en_US"
         }
       ],
       "productID" : "com.keeganjones.Takeup.tip.medium",
-      "referenceName" : "Coffee",
+      "referenceName" : "Cortado",
       "type" : "Consumable"
     },
     {
@@ -41,12 +41,12 @@
       "localizations" : [
         {
           "description" : "A tip to support Takeup.",
-          "displayName" : "Lunch",
+          "displayName" : "Cappuccino",
           "locale" : "en_US"
         }
       ],
       "productID" : "com.keeganjones.Takeup.tip.large",
-      "referenceName" : "Lunch",
+      "referenceName" : "Cappuccino",
       "type" : "Consumable"
     },
     {
@@ -56,12 +56,12 @@
       "localizations" : [
         {
           "description" : "A tip to support Takeup.",
-          "displayName" : "Dinner",
+          "displayName" : "Latte",
           "locale" : "en_US"
         }
       ],
       "productID" : "com.keeganjones.Takeup.tip.xlarge",
-      "referenceName" : "Dinner",
+      "referenceName" : "Latte",
       "type" : "Consumable"
     }
   ],

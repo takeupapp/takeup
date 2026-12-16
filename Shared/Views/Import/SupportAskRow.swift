@@ -34,7 +34,7 @@ struct SupportAskRow: View {
     }
 
     #if os(macOS)
-    static let pitch = "👋 I'm a solo developer keeping Takeup free and open source. A coffee helps me keep it that way."
+    static let pitch = "👋 Takeup is a hobby project I work on in my spare time. Every coffee goes a long way toward keeping it maintained."
     private static let title = "Buy Me a Coffee"
 
     private func support() {
@@ -42,7 +42,7 @@ struct SupportAskRow: View {
         SupportAsk.shared.tipped()
     }
     #else
-    static let pitch = "👋 I'm a solo developer keeping Takeup free and open source. A tip helps me keep it that way."
+    static let pitch = "👋 Takeup is a hobby project I work on in my spare time. Every tip goes a long way toward keeping it maintained."
     private static let title = "Leave a Tip"
 
     private func support() { showTips() }
