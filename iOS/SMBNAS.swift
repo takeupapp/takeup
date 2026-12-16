@@ -232,10 +232,13 @@ nonisolated final class SMBNAS: NASStore {
         let partial = NASPath.join(folder, ".\(name).\(UUID().uuidString).part")
         do {
             let sent = Mutex<Int64>(0)
-            let chunks = try FileTransfer.HashingChunks(of: file)
+            // Alongside the send, as hashing first would hold it back for a whole read of the file.
+            async let sourceHash = Self.hashOfSource(file)
             try await step("Sending \(path)") {
                 try await perform { manager in
-                    try await manager.write(stream: chunks, toPath: partial) { total in
+                    // Not `write(stream:)`: its `AsyncInputStream` fails or ends early whenever the send catches up with the
+                    // read (amosavian/AMSMB2 at 8d8e19e).
+                    try await manager.uploadItem(at: file, toPath: partial) { total in
                         let delta = sent.withLock { sent in
                             defer { sent = total }
                             return total - sent
@@ -246,7 +249,7 @@ nonisolated final class SMBNAS: NASStore {
                 }
             }
             // The file changed since it was hashed, so the copy can't be checked against that.
-            guard chunks.hash == hash else { throw FileTransfer.Failure.mismatch(file.lastPathComponent) }
+            guard try await sourceHash == hash else { throw FileTransfer.Failure.mismatch(file.lastPathComponent) }
             let copied = try await step("Reading back \(path)") { try await self.hash(of: partial) }
             guard copied == hash else { throw FileTransfer.Failure.mismatch(name) }
             try await step("Naming \(path)") { try await perform { try await $0.moveItem(atPath: partial, toPath: path) } }
@@ -255,6 +258,11 @@ nonisolated final class SMBNAS: NASStore {
             await removeLeftovers()
             throw error
         }
+    }
+
+    @concurrent
+    private static func hashOfSource(_ file: URL) async throws -> String {
+        try FileTransfer.hash(of: file, isSource: true, checkIn: { try Task.checkCancellation() })
     }
 
     private func removeLeftovers() async {
