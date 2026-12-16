@@ -48,6 +48,21 @@
       "productID" : "com.keeganjones.Takeup.tip.large",
       "referenceName" : "Lunch",
       "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "19.99",
+      "familyShareable" : false,
+      "internalID" : "7C1D5A24",
+      "localizations" : [
+        {
+          "description" : "A tip to support Takeup.",
+          "displayName" : "Dinner",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.keeganjones.Takeup.tip.xlarge",
+      "referenceName" : "Dinner",
+      "type" : "Consumable"
     }
   ],
   "settings" : {

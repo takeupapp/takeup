@@ -12,7 +12,7 @@ final class TipJar {
     static let shared = TipJar()
 
     /// Smallest first.
-    static let productIDs = ["small", "medium", "large"].map { "com.keeganjones.Takeup.tip.\($0)" }
+    static let productIDs = ["small", "medium", "large", "xlarge"].map { "com.keeganjones.Takeup.tip.\($0)" }
 
     enum Outcome: Equatable {
         case thanks

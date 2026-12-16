@@ -35,9 +35,9 @@ final class TipJarTests {
         return count
     }
 
-    @Test func threeConsumablesAreOffered() async throws {
+    @Test func fourConsumablesAreOffered() async throws {
         let products = try await Product.products(for: TipJar.productIDs)
-        #expect(products.count == 3)
+        #expect(products.count == 4)
         #expect(products.allSatisfy { $0.type == .consumable })
         #expect(products.sorted { $0.price < $1.price }.map(\.id) == TipJar.productIDs)
     }
