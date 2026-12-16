@@ -11,7 +11,8 @@ import Synchronization
 /// disturbs the copying. Shots already on the NAS aren't copied.
 @Observable
 final class CopyAhead {
-    static let shared = CopyAhead()
+    /// Replaced only by tests.
+    static var shared = CopyAhead()
 
     enum State: Equatable {
         case idle
