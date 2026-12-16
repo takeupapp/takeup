@@ -36,15 +36,26 @@ struct StatusBar: View {
     /// A chevron, as on a list row, marks the line as going somewhere when tapped.
     private func compactLine(isLink: Bool) -> some View {
         HStack(spacing: 10) {
-            // Beside the words, which leave out the percentage it shows.
-            if case .upload = mostPressing, case .uploading = importer.activity {
+            if case .upload = mostPressing, let status = importer.uploadStatus(showsPercent: false), let card = shownCardState {
+                // Two lines rather than lose whether the card can come out.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        compactUploadLabel.frame(maxWidth: .infinity, alignment: .leading)
-                        ProgressView(value: importer.uploadProgress)
-                            .frame(width: 70)
+                    if case .uploading = importer.activity {
+                        HStack(spacing: 10) {
+                            compactUploadLabel(status, card).frame(maxWidth: .infinity, alignment: .leading)
+                            // Beside the words, which leave out the percentage it shows.
+                            ProgressView(value: importer.uploadProgress)
+                                .frame(width: 70)
+                        }
                     }
-                    compactUploadLabel.frame(maxWidth: .infinity, alignment: .leading)
+                    compactUploadLabel(status, card).frame(maxWidth: .infinity, alignment: .leading)
+                    compactUploadLabel(status, card).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else if case .upload = mostPressing, case .uploading = importer.activity {
+                HStack(spacing: 10) {
+                    mostPressingLabel.frame(maxWidth: .infinity, alignment: .leading)
+                    ProgressView(value: importer.uploadProgress)
+                        .frame(width: 70)
                 }
             } else {
                 mostPressingLabel
@@ -109,21 +120,26 @@ struct StatusBar: View {
         }
     }
 
-    /// An upload under way, and in a few words whether the card it came from can come out yet, e.g.
-    /// "Uploading · safe to remove SANDCARD".
-    @ViewBuilder
-    private var compactUploadLabel: some View {
-        if let card = shownCardState {
-            let words = card.title.hasPrefix("Safe") ? card.sentence.lowercasedFirst : card.sentence
-            Label {
-                Text("Uploading · \(words)")
-            } icon: {
+    /// The upload, and in a few words whether the card can come out, e.g. "Uploading · safe to remove
+    /// SANDCARD" or "Stopped before erasing SANDCARD · it can come out". While uploading, the status is
+    /// always the plain verb, as `uploadStatus` gives it.
+    private func compactUploadLabel(_ status: StatusLine, _ card: CardState) -> some View {
+        let isUploading = if case .uploading = importer.activity { true } else { false }
+        let name = session.card.map(CardScanner.name(of:)) ?? ""
+        var words = isUploading ? card.sentence : card.title
+        if !name.isEmpty, status.text.contains(name) { words = words.replacingOccurrences(of: name, with: "it") }
+        if !words.hasPrefix(name) || name.isEmpty { words = words.lowercasedFirst }
+        // The bar beside it says where to; trouble keeps its own icon.
+        return Label {
+            Text("\(isUploading ? importer.uploadingTo?.sendingVerb ?? "Uploading" : status.text) · \(words)")
+        } icon: {
+            if isUploading {
                 Image(systemName: card.symbol).foregroundStyle(card.tone.color)
+            } else {
+                Image(systemName: status.symbol).foregroundStyle(status.tone.color)
             }
-            .accessibilityLabel("\(importer.uploadStatus(showsPercent: true)?.text ?? "Uploading"). \(card.spoken)")
-        } else {
-            uploadLabel(showsPercent: false, onGlass: Self.isOnGlass)
         }
+        .accessibilityLabel("\(importer.uploadStatus(showsPercent: true)?.text ?? status.text). \(card.spoken)")
     }
 
     /// Whether the compact line has more to say than that all is well, which is the only time
@@ -169,6 +185,12 @@ struct StatusBar: View {
                 if showsImports, let card = shownCardState {
                     // Imports shows the upload beside it.
                     cardLabel(card)
+                    Label {
+                        Text(card.title)
+                    } icon: {
+                        Image(systemName: card.symbol).foregroundStyle(card.tone.color)
+                    }
+                    .accessibilityLabel(card.spoken)
                 } else {
                     mostPressingLabel
                 }
