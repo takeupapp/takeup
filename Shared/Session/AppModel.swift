@@ -50,13 +50,14 @@ final class AppModel {
     /// Until the index no longer lists test files just removed, they'd count as imported.
     private var refreshesAfterRemoval = 0
 
-    init() {
+    /// Tests give their own `importer`.
+    init(importer injected: Importer? = nil) {
         library = NASIndex()
         session = CardSession(library: library, rejects: RejectMemory())
         #if TEST_MODE
-        importer = Sandbox.isTestMode ? Importer(copyFile: TestFaults.copyFile, addToPhotos: TestPhotos.add) : Importer()
+        importer = injected ?? (Sandbox.isTestMode ? Importer(copyFile: TestFaults.copyFile, addToPhotos: TestPhotos.add) : Importer())
         #else
-        importer = Importer()
+        importer = injected ?? Importer()
         #endif
         destinations = Destinations()
         sync = NASSync(destinations: destinations)
