@@ -10,6 +10,8 @@ struct CardStateView: View {
     enum Style {
         /// An icon and a line, as in the status bar.
         case inline
+        /// The same over glass, where only the icon takes the colour so the words stay legible.
+        case onGlass
         /// A tinted box, as in the import sheet and on a row in Imports.
         case banner
         /// Large, heading the card's receipt.
@@ -23,19 +25,20 @@ struct CardStateView: View {
 
     var body: some View {
         switch style {
-        case .inline: inline
+        case .inline: inline(tintsText: true)
+        case .onGlass: inline(tintsText: false)
         case .banner: banner
         case .hero: hero
         }
     }
 
-    private var inline: some View {
+    private func inline(tintsText: Bool) -> some View {
         Label {
             Text(state.sentence)
         } icon: {
             Image(systemName: state.symbol).foregroundStyle(state.tone.color)
         }
-        .foregroundStyle(state.tone.color)
+        .foregroundStyle(tintsText ? AnyShapeStyle(state.tone.color) : AnyShapeStyle(.primary))
         .accessibilityElement(children: .combine)
     }
 

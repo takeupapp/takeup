@@ -15,6 +15,12 @@ struct ImportProgressView: View {
     @AppStorage(EjectOption.key) private var ejects = EjectOption.default
     #endif
 
+    #if os(iOS)
+    private static let minHeight: CGFloat = 560
+    #else
+    private static let minHeight: CGFloat = 360
+    #endif
+
     /// Once the card is dealt with, what became of it.
     private var receipt: CardReceipt? { importer.isBusy ? nil : importer.cardReceipt }
 
@@ -25,6 +31,8 @@ struct ImportProgressView: View {
                 // The standard iPhone sheet: the buttons float in glass over what's under them.
                 ScrollView { content }
                     .scrollBounceBehavior(.basedOnSize)
+                    // The receipt sits in the middle of the sheet, rather than atop an empty one.
+                    .defaultScrollAnchor(receipt == nil ? .top : .center, for: .alignment)
                     .safeAreaBar(edge: .bottom) {
                         buttons
                             .controlSize(.large)
@@ -32,19 +40,24 @@ struct ImportProgressView: View {
                             .padding(.bottom, 8)
                     }
             } else {
-                // With large text, it can be taller than the screen.
-                ScrollView { content }
-                    .scrollBounceBehavior(.basedOnSize)
+                // It scrolls only where it's taller than the sheet, as with large text.
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }
+                }
+                .frame(maxHeight: .infinity)
                 bar
             }
             #else
             content
+                .frame(maxHeight: .infinity)
             bar
             #endif
         }
-        // Grows to fit the explanation rather than cutting it off.
+        // The Mac's sheet grows to fit the explanation. The iPad's keeps the size it opened at,
+        // copying, so it starts as tall as the most an import goes on to show.
         .frame(width: Device.isPhone ? nil : 460)
-        .frame(minHeight: Device.isPhone ? nil : 360)
+        .frame(minHeight: Device.isPhone ? nil : Self.minHeight)
         .interactiveDismissDisabled(importer.isBusy)
         .alert(question, isPresented: $confirming) {
             Button("Cancel", role: .cancel) {}

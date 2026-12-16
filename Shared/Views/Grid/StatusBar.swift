@@ -77,12 +77,14 @@ struct StatusBar: View {
         case upload, card(CardState), arrived, copyAhead, destination
     }
 
-    /// An import under way, then a card that has to stay in, then everything having arrived, then a
-    /// card that can come out, then copying ahead, then the destination.
+    /// An upload that needs looking at, then a card that has to stay in, then an upload under way,
+    /// then everything having arrived, then a card that can come out, then copying ahead, then the
+    /// destination.
     private var mostPressing: Subject {
-        if importer.activity != .idle { return .upload }
+        if importer.uploadStatus(showsPercent: false)?.tone == .attention { return .upload }
         let card = shownCardState
         if let card, card.tone == .keep { return .card(card) }
+        if importer.activity != .idle { return .upload }
         if importer.uploadReceipt != nil { return .arrived }
         if let card, card.tone == .safe { return .card(card) }
         if session.source != nil, session.past == nil, copyAheadStatus(showsPercent: false) != nil { return .copyAhead }
@@ -92,8 +94,8 @@ struct StatusBar: View {
     @ViewBuilder
     private var mostPressingLabel: some View {
         switch mostPressing {
-        case .upload, .arrived: uploadLabel(showsPercent: false)
-        case .card(let state): CardStateView(state: state, style: .inline)
+        case .upload, .arrived: uploadLabel(showsPercent: false, onGlass: Self.isOnGlass)
+        case .card(let state): CardStateView(state: state, style: Self.isOnGlass ? .onGlass : .inline)
         case .copyAhead: copyAheadLabel(showsPercent: false)
         case .destination: nasStatus
         }
@@ -127,24 +129,11 @@ struct StatusBar: View {
                     .help("Data, log and destination are in \(Sandbox.root?.path(percentEncoded: false) ?? "")")
             }
             #endif
-            // An upload's status says enough about the destination.
-            if !showsUploadStatus { nasStatus }
-            if showsUploadStatus { uploadStatus }
-            #if TEST_MODE
-            testFilesStatus
-            #endif
-            if session.source != nil, session.loading == nil, session.past == nil {
-                ViewThatFits(in: .horizontal) {
-                    Text("\(session.items.count) \(session.items.count == 1 ? "shot" : "shots") on card")
-                    Color.clear.frame(width: 0, height: 0)
-                }
-                .layoutPriority(-0.5)
-                if let state = shownCardState {
-                    CardStateView(state: state, style: .inline)
-                } else {
-                    // The Imports panel has no bar for it, so the percentage stays.
-                    copyAheadLabel(showsPercent: true)
-                }
+            // Fewer things rather than cut-off ones, down to the one that matters most.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { statusItems(countingShots: true) }
+                HStack(spacing: 14) { statusItems(countingShots: false) }
+                mostPressingLabel
             }
             Spacer()
             if session.source != nil { hint }
@@ -161,6 +150,35 @@ struct StatusBar: View {
         #else
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+        #endif
+    }
+
+    @ViewBuilder
+    private func statusItems(countingShots: Bool) -> some View {
+        // An upload's status says enough about the destination.
+        if showsUploadStatus { uploadStatus } else { nasStatus }
+        #if TEST_MODE
+        testFilesStatus
+        #endif
+        if session.source != nil, session.loading == nil, session.past == nil {
+            if countingShots {
+                Text("\(session.items.count) \(session.items.count == 1 ? "shot" : "shots") on card")
+            }
+            if let state = shownCardState {
+                CardStateView(state: state, style: Self.isOnGlass ? .onGlass : .inline)
+            } else {
+                // The Imports panel has no bar for it, so the percentage stays.
+                copyAheadLabel(showsPercent: true)
+            }
+        }
+    }
+
+    /// The iPad's and iPhone's float in glass over the shots.
+    private static var isOnGlass: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
         #endif
     }
 
@@ -248,17 +266,22 @@ struct StatusBar: View {
     /// Opens Imports, which has more to say about it. The percentage is left out while Imports is
     /// open, as its bar shows it.
     private var uploadStatus: some View {
-        Button { showsImports = true } label: { uploadLabel(showsPercent: !showsImports) }
+        Button { showsImports = true } label: { uploadLabel(showsPercent: !showsImports, onGlass: Self.isOnGlass) }
             .buttonStyle(.plain)
             .help("Show imports")
     }
 
     @ViewBuilder
-    private func uploadLabel(showsPercent: Bool) -> some View {
+    private func uploadLabel(showsPercent: Bool, onGlass: Bool = false) -> some View {
         if let status = importer.uploadStatus(showsPercent: showsPercent) {
-            Label(status.text, systemImage: status.symbol)
-                .foregroundStyle(status.tone.color)
-                .monospacedDigit()
+            // Over glass, only the icon takes the colour, so the words stay legible.
+            Label {
+                Text(status.text)
+            } icon: {
+                Image(systemName: status.symbol).foregroundStyle(status.tone.color)
+            }
+            .foregroundStyle(onGlass ? AnyShapeStyle(.primary) : AnyShapeStyle(status.tone.color))
+            .monospacedDigit()
         }
     }
 

@@ -271,9 +271,9 @@ private struct TroubleCard: View {
             .accessibilityElement(children: .combine)
             HStack {
                 if note.hasGivenUp {
-                    Button("Try Again") { importer.tryAgain(job.id) }
+                    // On the label itself, as a list row otherwise tints it like the button.
+                    Button { importer.tryAgain(job.id) } label: { Text("Try Again").onAccentLabel() }
                         .buttonStyle(.borderedProminent)
-                        .onAccentLabel()
                 }
                 Menu(note.hasGivenUp ? "Other Options" : "Options") {
                     RescueButtons(job: job, importer: importer, rescue: rescue)
@@ -380,11 +380,12 @@ private struct HistoryRow: View {
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
-                Label {
-                    Text(summary.headline).foregroundStyle(.primary)
-                } icon: {
+                // Not a Label, whose icon a list on iOS sets in a wide column of its own.
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: summary.needsAttention ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .foregroundStyle(summary.needsAttention ? .marigold : .fern)
+                        .accessibilityLabel(summary.needsAttention ? "Needs attention" : "Done")
+                    Text(summary.headline).foregroundStyle(.primary)
                 }
                 .font(.subheadline)
                 if let details = summary.details {
