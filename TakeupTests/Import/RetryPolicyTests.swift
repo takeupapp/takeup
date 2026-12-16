@@ -165,8 +165,8 @@ extension ImporterEraseTests {
         let trouble = try #require(importer.trouble(with: id))
         #expect(trouble.isErasing)
         #expect(trouble.attempt == Importer.roundsBeforeGivingUp)
-        // Once, after the arrival.
-        #expect(said.titles == ["All 3 shots from SANDCARD are \(NAS.destination.located)", "SANDCARD wasn't erased"])
+        // Once. The arrival is told only while Takeup is away, as it is under the Mac's test runner but not the iPad's.
+        #expect(said.titles.filter { $0.contains("erased") } == ["SANDCARD wasn't erased"])
         #expect(left == [1, 2, 3])
         try await until("it's shown as stopped") { importer.activity == .stopped(trouble.problem) }
         #expect(importer.uploadStatus(showsPercent: false)?.text == "Stopped before erasing SANDCARD")
@@ -180,7 +180,7 @@ extension ImporterEraseTests {
         importer.nudge()
         try await Task.sleep(for: .milliseconds(300))
         #expect(store.connects == connects)
-        #expect(said.titles.count == 2)
+        #expect(said.titles.filter { $0.contains("erased") }.count == 1)
 
         store.heal()
         importer.tryAgain(id)
