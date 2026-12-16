@@ -145,6 +145,25 @@ struct UploadGalleryTests {
         }
     }
 
+    @Test func erasingGivenUp() async throws {
+        try await Stage.run(mode: .afterUpload, backoff: [.milliseconds(50)]) { stage in
+            let importer = stage.importer
+            // Once it's uploaded, so only erasing is refused.
+            stage.store.refuseLogin { @MainActor in !importer.history.isEmpty }
+            try await stage.show()
+            stage.importer.startWorking()
+            stage.start()
+            try await until("erasing is given up on", timeout: .seconds(120)) {
+                stage.importer.history.first.map { stage.importer.hasGivenUp(on: $0.id) } ?? false
+            }
+            stage.importer.dismissCardReceipt()
+            try await stage.save("09d-erasing-given-up", "The NAS refused the login before erasing, three rounds running: the card is left as it is", dark: true)
+            #if os(macOS)
+            try await stage.saveMenu("17f-menu-bar-erase-given-up", "Menu bar window with erasing a card given up on")
+            #endif
+        }
+    }
+
     @Test func twoImports() async throws {
         try await Stage.run { stage in
             stage.store.hold(at: 0.3, of: stage.plan().importBytes)
@@ -745,6 +764,7 @@ private nonisolated final class GalleryStore: ForwardingNAS {
         var isShutDown = false
         var lookupsLeft: Int?
         var holdsLookups: (@Sendable () async -> Bool)?
+        var refusesLogin: (@Sendable () async -> Bool)?
     }
 
     private let state = Mutex(State())
@@ -774,6 +794,14 @@ private nonisolated final class GalleryStore: ForwardingNAS {
         state.withLock { $0.holdsLookups = condition }
     }
 
+    struct LoginRefused: NeedsUser {
+        var errorDescription: String? { "The NAS refused the login. Check the password in Settings." }
+    }
+
+    func refuseLogin(when condition: @escaping @Sendable () async -> Bool) {
+        state.withLock { $0.refusesLogin = condition }
+    }
+
     func release() { state.withLock { $0.limit = nil } }
     func shutDown() { state.withLock { $0.isShutDown = true } }
 
@@ -781,6 +809,7 @@ private nonisolated final class GalleryStore: ForwardingNAS {
 
     func connect() async throws {
         guard state.withLock({ $0.isConnected && !$0.isShutDown }) else { throw UploadProblem.NotConnected() }
+        if let refuses = state.withLock({ $0.refusesLogin }), await refuses() { throw LoginRefused() }
     }
 
     func item(at path: String) async throws -> NASItem? {

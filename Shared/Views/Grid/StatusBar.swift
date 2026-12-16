@@ -198,19 +198,32 @@ struct StatusBar: View {
     @ViewBuilder
     private func statusItems(countingShots: Bool) -> some View {
         // With Imports open beside it showing the upload, the card comes first.
-        let cardFirst = showsImports && shownCardState != nil && session.loading == nil
-        if cardFirst, let state = shownCardState { cardLabel(state) }
+        if showsImports, shownCardState != nil {
+            cardItems(countingShots: countingShots)
+            destinationItems
+        } else {
+            destinationItems
+            cardItems(countingShots: countingShots)
+        }
+    }
+
+    @ViewBuilder
+    private var destinationItems: some View {
         // An upload's status says enough about the destination.
         if showsUploadStatus { uploadStatus } else { nasStatus }
         #if TEST_MODE
         testFilesStatus
         #endif
+    }
+
+    @ViewBuilder
+    private func cardItems(countingShots: Bool) -> some View {
         if session.source != nil, session.loading == nil, session.past == nil {
             if countingShots {
                 Text("\(session.items.count) \(session.items.count == 1 ? "shot" : "shots") on card")
             }
             if let state = shownCardState {
-                if !cardFirst { cardLabel(state) }
+                cardLabel(state)
             } else {
                 // The Imports panel has no bar for it, so the percentage stays.
                 copyAheadLabel(showsPercent: true)

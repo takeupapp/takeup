@@ -108,14 +108,14 @@ struct ImportsPanel: View {
     private func row(_ job: ImportRecord) -> some View {
         let bin = importer.rejectBins[job.id]
         let isOpen = job.id == openJob
+        // Said under In Progress while its card is erased, or erasing it is in trouble.
+        let isInProgress = InProgressSection.erasing(importer).contains { $0.id == job.id }
         return Button { if !isOpen { open(job) } } label: {
             HistoryRow(
                 job: job,
                 summary: job.summary(rejectsExpire: bin?.expires),
-                // In Progress says it while the card's being erased.
-                // Said under In Progress while its card is erased, or erasing it is in trouble.
-                cardState: InProgressSection.erasing(importer).contains { $0.id == job.id } ? nil : importer.cardState(of: job),
-                erasing: erasingNote(for: job)
+                cardState: isInProgress ? nil : importer.cardState(of: job),
+                erasing: isInProgress ? nil : erasingNote(for: job)
             )
         }
         .buttonStyle(TileButtonStyle(isOpen: isOpen))

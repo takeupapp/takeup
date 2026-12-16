@@ -45,6 +45,8 @@ struct ImportProgressView: View {
                             .padding(.bottom, 8)
                     }
                     .presentationDetents([phoneDetent])
+                    // A medium sheet is otherwise glass, which the shots show through behind the words.
+                    .presentationBackground(.background)
             } else {
                 // It scrolls only where it's taller than the sheet, as with large text.
                 ViewThatFits(in: .vertical) {
