@@ -20,9 +20,10 @@ nonisolated final class TestDrive {
     ///
     /// Making an image takes a second whatever its size, and two can't be made at once to save it:
     /// ExFAT and FAT volumes are told apart by a serial number taken from the time.
-    init(_ fileSystem: String, name: String = "T7", size: String = "64m", pluggedIn: Bool = true) async throws {
+    /// `folder` is where the image goes, if not with the others.
+    init(_ fileSystem: String, name: String = "T7", size: String = "64m", pluggedIn: Bool = true, in folder: URL? = nil) async throws {
         _ = Self.leftoversDetached
-        let base = Self.folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let base = (folder ?? Self.folder).appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         image = base.appending(path: "drive.sparseimage")
         mountPoint = base.appending(path: name, directoryHint: .isDirectory)
