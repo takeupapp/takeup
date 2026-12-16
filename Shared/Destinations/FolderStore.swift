@@ -112,7 +112,7 @@ nonisolated struct FolderStore: NASStore {
     // MARK: Uploading
 
     func upload(_ file: URL, to path: String, hash: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        _ = try await Concurrently.watching(stallLimit: NAS.stallLimit) { checkIn in
+        let root = try await Concurrently.watching(stallLimit: NAS.stallLimit) { checkIn in
             let root = try open()
             let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init) ?? 0
             if let limit = room?.largestFile, size > limit {
@@ -150,7 +150,9 @@ nonisolated struct FolderStore: NASStore {
                 },
                 isRemovable: true
             ), progress: progress, checkIn: checkIn)
+            return root
         }
+        FileTransfer.removeLeftoversInBackground(under: root)
     }
 
     /// Copies cut off when the drive was last unplugged. Only a drive has no other device writing to it.

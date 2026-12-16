@@ -54,7 +54,7 @@ nonisolated final class SMBNAS: NASStore {
     }
 
     private let connection = Mutex(Connection())
-    private let leftovers = Leftovers()
+    private let leftovers = Leftovers<String>(lostConnection: SMBNAS.lostConnection)
     /// Refused sign-ins, by address and password, which aren't sent again by themselves: uploads keep
     /// trying to connect, and some NASes block a device after a few wrong passwords.
     private let refused = Mutex<[[String]: (error: any Error, until: ContinuousClock.Instant?)]>([:])
@@ -269,31 +269,6 @@ nonisolated final class SMBNAS: NASStore {
         await leftovers.remove { path in try await self.perform { try await $0.removeFile(atPath: path) } }
     }
 
-    /// Partial copies from uploads that failed, kept until they're removed, as the NAS is often out of
-    /// reach by then. Only names made here for a single upload are ever among them.
-    final class Leftovers: Sendable {
-        private let paths = Mutex<[String]>([])
-
-        func add(_ path: String) { paths.withLock { $0.append(path) } }
-
-        /// Those that can't be removed now are tried again next time.
-        func remove(_ remove: (String) async throws -> Void) async {
-            for path in paths.withLock({ $0 }) {
-                do {
-                    try await remove(path)
-                } catch let error as POSIXError where error.code == .ENOENT {
-                    // It was never made, or went after all.
-                } catch let error as POSIXError where !lostConnection.contains(error.code) {
-                    // The NAS may hold it open a while, which says nothing of the others.
-                    continue
-                } catch {
-                    return
-                }
-                paths.withLock { $0.removeAll { $0 == path } }
-            }
-        }
-    }
-
     /// Runs one step of an upload, saying which one failed in the log.
     private func step<T>(_ name: LogMessage, _ body: () async throws -> T) async throws -> T {
         do {
@@ -335,7 +310,7 @@ nonisolated final class SMBNAS: NASStore {
 
     /// `EPERM` is libsmb2 finding the connection closed (see `SMBShares.signInRefused`), and `ENETRESET`
     /// the NAS having dropped the share or the sign-in with the connection left open.
-    private static let lostConnection: Set<POSIXErrorCode> = [
+    static let lostConnection: Set<POSIXErrorCode> = [
         .EPERM, .ENOTCONN, .ECONNRESET, .ECONNABORTED, .ETIMEDOUT, .EPIPE, .ENETDOWN, .ENETRESET, .ENETUNREACH, .EHOSTUNREACH, .EHOSTDOWN,
     ]
 
