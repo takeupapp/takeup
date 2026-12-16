@@ -103,6 +103,7 @@ extension ImporterEraseTests {
         // The card waits as it is.
         #expect(importer.waitsToErase)
         #expect(left == [1, 2, 3])
+        #expect(importer.safety(of: card) == .neededUntilErased)
 
         for n in 1...3 { store.accept("DSCF000\(n).JPG") }
         importer.tryAgain(id)
@@ -223,6 +224,7 @@ extension CardReadingTests {
         try await until("the card is read") { importer.step == .choosing }
         importer.finish(.leave)
         let id = try #require(importer.jobs.first?.id)
+        #expect(importer.safety(of: card) == .neededUntilUploaded)
 
         let away = base.appending(path: "away", directoryHint: .isDirectory)
         try FileManager.default.moveItem(at: card, to: away)
@@ -235,6 +237,7 @@ extension CardReadingTests {
         try FileManager.default.moveItem(at: away, to: card)
         importer.cardAvailable()
         try await until("the import finishes") { importer.history.first?.isFinished == true }
+        #expect(importer.safety(of: card) == .safeToRemove(isEjected: false))
         await importer.retire()
     }
 }

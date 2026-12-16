@@ -102,9 +102,11 @@ struct StatusBar: View {
     }
 
     private func saysSomething(about card: URL) -> Bool {
-        importer.erasesWhenUploaded(card)
-            || importer.pendingJobs.contains { $0.readsCard?.isSameCard(as: card) == true }
-            || (importer.step == .idle && importer.doneCard.map { !$0.isEjected && $0.card.isSameCard(as: card) } == true)
+        switch importer.safety(of: card) {
+        case .erasing, .neededUntilErased, .neededUntilUploaded: true
+        case .safeToRemove(let isEjected): importer.step == .idle && !isEjected
+        case .notImported, .reading, .choosing: false
+        }
     }
 
     private var fullBar: some View {
@@ -232,14 +234,17 @@ struct StatusBar: View {
     @ViewBuilder
     private func cardStatus(_ card: URL) -> some View {
         let name = CardScanner.name(of: card)
-        if importer.erasesWhenUploaded(card) {
+        switch importer.safety(of: card) {
+        case .erasing, .neededUntilErased:
             Label("Leave \(name) in until it's erased", systemImage: "sdcard")
-        } else if importer.pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }) {
+        case .neededUntilUploaded:
             Label("Leave \(name) in until it's uploaded", systemImage: "sdcard")
-        } else if importer.step == .idle, let done = importer.doneCard, !done.isEjected, done.card.isSameCard(as: card) {
+        case .safeToRemove(isEjected: false) where importer.step == .idle:
             #if os(iOS)
             Label("You can remove \(name)", systemImage: "checkmark.circle").foregroundStyle(.fern)
             #endif
+        default:
+            EmptyView()
         }
     }
 

@@ -1,0 +1,49 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+
+/// Whether a card may come out of the reader, as far as Takeup is concerned with it.
+nonisolated enum CardSafety: Equatable, Sendable {
+    /// Nothing of it has been imported since it was opened, so its shots may be on it alone.
+    case notImported
+    /// An import is copying it, or reading it to upload from.
+    case reading
+    /// Copied, and waiting to hear whether to erase it. Taking it out leaves it as it is.
+    case choosing
+    /// Its files are being checked against their copies, or deleted.
+    case erasing
+    /// Its shots are uploaded straight from it, so it has to stay in until they've all arrived.
+    case neededUntilUploaded
+    /// It's to be erased once its import has arrived. Taking it out leaves it as it is.
+    case neededUntilErased
+    /// Takeup is done with it.
+    case safeToRemove(isEjected: Bool)
+
+    var isSafeToRemove: Bool {
+        if case .safeToRemove = self { true } else { false }
+    }
+}
+
+extension Importer {
+    /// Whether `card` may come out now. Goes by what's in memory alone, so it's never safe while an
+    /// import reads it, deletes from it, or still relies on it.
+    func safety(of card: URL) -> CardSafety {
+        let isCurrent = choice?.card.isSameCard(as: card) == true
+        if deleting.values.contains(where: { $0.card.isSameCard(as: card) }) || isCurrent && step == .cleaning {
+            return .erasing
+        }
+        if case .erasing(let id) = activity, job(id)?.pendingErase?.card.isSameCard(as: card) == true { return .erasing }
+        if isCurrent, step == .copying { return .reading }
+        if jobs.contains(where: { $0.erasesWhenUploaded && $0.pendingErase?.card.isSameCard(as: card) == true }) {
+            return .neededUntilErased
+        }
+        if pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }) { return .neededUntilUploaded }
+        if isCurrent, step == .choosing { return .choosing }
+        if let doneCard, doneCard.card.isSameCard(as: card) { return .safeToRemove(isEjected: doneCard.isEjected) }
+        // Copied, and then something went wrong with erasing or ejecting it, which leaves it alone.
+        if isCurrent, case .failed = step, currentJobID != nil { return .safeToRemove(isEjected: false) }
+        return .notImported
+    }
+}
