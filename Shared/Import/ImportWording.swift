@@ -19,6 +19,16 @@ nonisolated struct StatusLine: Equatable, Sendable {
     let tone: Tone
 }
 
+/// A card Takeup is working on: see `Importer.cardAtWork`.
+nonisolated struct CardWork: Equatable {
+    static let erasing = "Checking each shot against its copy, then erasing it"
+
+    let job: ImportRecord.ID?
+    let cardName: String
+    let doing: String
+    let state: CardState
+}
+
 /// One of the steps the import sheet lists.
 nonisolated struct ImportStep: Equatable, Sendable {
     enum State: Equatable, Sendable {
@@ -75,7 +85,23 @@ extension Importer {
                 : ImportStep(title: destination.sending, state: .behind)
         )
         if eraseMode == .afterUpload { steps.append(ImportStep(title: "Erase the card", state: .toCome)) }
-        return steps
+        // What's done reads first, so a check never shows under something already behind it.
+        return steps.filter { $0.state == .done } + steps.filter { $0.state != .done }
+    }
+
+    /// The card being copied or erased, which Imports lists with the uploads in progress.
+    var cardAtWork: CardWork? {
+        switch (step, activity) {
+        case (.copying, _):
+            return CardWork(job: currentJobID, cardName: cardName, doing: "Copying to this \(Device.name)", state: CardState(.reading, cardName: cardName))
+        case (.cleaning, _):
+            return CardWork(job: currentJobID, cardName: cardName, doing: CardWork.erasing, state: CardState(.erasing, cardName: cardName))
+        case (_, .erasing(let id)):
+            let name = job(id)?.cardName ?? "The card"
+            return CardWork(job: id, cardName: name, doing: CardWork.erasing, state: CardState(.erasing, cardName: name))
+        default:
+            return nil
+        }
     }
 
     /// How uploading goes, or that it all arrived; nil when there's nothing to say. `showsPercent` is

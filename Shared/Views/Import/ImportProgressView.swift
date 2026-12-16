@@ -177,11 +177,16 @@ struct ImportProgressView: View {
             HStack {
                 if importer.eraseMode == .never {
                     Spacer()
-                    Button(importer.readsCard ? "Done" : doneTitle) { importer.finish(.leave) }
+                    Button(importer.readsCard ? "Done" : doneTitle) {
+                        let saidAlready = importer.readsCard
+                        importer.finish(.leave)
+                        // This sheet has already said everything its receipt would.
+                        if saidAlready { importer.dismissCardReceipt() }
+                    }
                         .help("Leaves every shot on the card")
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
-                        .foregroundStyle(.onAccent)
+                        .onAccentLabel()
                 } else {
                     Button(leaveTitle) { importer.finish(.leave) }
                         .help("Leaves every shot on the card")
@@ -207,7 +212,7 @@ struct ImportProgressView: View {
                     }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
-                    .foregroundStyle(.onAccent)
+                    .onAccentLabel()
                     if Device.isPhone { Spacer() }
                 }
             }

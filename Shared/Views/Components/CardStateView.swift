@@ -30,9 +30,13 @@ struct CardStateView: View {
     }
 
     private var inline: some View {
-        Label(state.sentence, systemImage: state.symbol)
-            .foregroundStyle(state.tone.color)
-            .accessibilityElement(children: .combine)
+        Label {
+            Text(state.sentence)
+        } icon: {
+            Image(systemName: state.symbol).foregroundStyle(state.tone.color)
+        }
+        .foregroundStyle(state.tone.color)
+        .accessibilityElement(children: .combine)
     }
 
     private var banner: some View {

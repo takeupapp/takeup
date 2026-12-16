@@ -43,8 +43,24 @@ struct ImportWordingTests {
             ImportStep(title: "Checking the card, then erasing it", state: .now),
             ImportStep(title: nas.sending, state: .behind),
         ])
+        // What's already done reads first, not under the check still running.
         let uploaded = Importer.steps(for: .cleaning, readsCard: false, eraseMode: .now, destination: nas, isUploaded: true)
-        #expect(uploaded.last == ImportStep(title: nas.sent, state: .done))
+        #expect(uploaded == [
+            ImportStep(title: "Copied to this \(Device.name) and checked", state: .done),
+            ImportStep(title: nas.sent, state: .done),
+            ImportStep(title: "Checking the card, then erasing it", state: .now),
+        ])
+    }
+
+    @Test func importsListsTheCardBeingCopiedOrErased() {
+        let importer = importer()
+        #expect(importer.cardAtWork == nil)
+        importer.step = .cleaning
+        let work = importer.cardAtWork
+        #expect(work?.doing == CardWork.erasing)
+        #expect(work?.state.tone == .keep)
+        importer.step = .copying
+        #expect(importer.cardAtWork?.state == CardState(.reading, cardName: importer.cardName))
     }
 
     @Test func choosingWaitsWithTheUploadBehind() {

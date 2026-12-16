@@ -110,4 +110,13 @@ struct CardStateTests {
                                 destination: NAS.destination, readsCard: false, safety: .safeToRemove(isEjected: false))
         #expect(three.unreadWarning == "3 files couldn't be read, so they're still on the card and weren't imported.")
     }
+
+    /// A receipt still up when the upload ends says so, rather than that it carries on.
+    @Test func theReceiptFollowsTheUpload() {
+        var receipt = receipt(.safeToRemove(isEjected: false))
+        #expect(receipt.detail.contains("carries on in Imports"))
+        receipt.hasArrived = true
+        #expect(receipt.detail.hasPrefix("3 shots are copied to this \(Device.name) and checked. Every shot is \(NAS.destination.sent.lowercasedFirst)."))
+        #expect(!receipt.detail.contains("carries on"))
+    }
 }

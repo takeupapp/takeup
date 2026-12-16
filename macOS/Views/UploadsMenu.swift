@@ -64,15 +64,20 @@ struct UploadsMenu: View {
                     .accessibilityLabel(headline)
             }
             #endif
-            ForEach(importer.pendingJobs) { job in
+            ForEach(importer.pendingJobs.reversed()) { job in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text(job.cardName)
                         Spacer()
-                        Text(importer.troubleNote(for: job)?.title ?? "\(Int(importer.uploadProgress(of: job) * 100))%")
+                        Text("\(Int(importer.uploadProgress(of: job) * 100))%")
                             .monospacedDigit().foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
+                    if let trouble = importer.troubleNote(for: job) {
+                        Text(trouble.hasGivenUp ? "Stopped. Try again from Imports." : trouble.title)
+                            .foregroundStyle(trouble.hasGivenUp ? Color.marigold : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let state = importer.cardState(of: job) {
                         CardStateView(state: state, style: .inline)
                     }

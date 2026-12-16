@@ -172,7 +172,7 @@ struct ContentView: View {
                 } else {
                     Button("Upload \(picked.count) to \(model.library.destination.displayName)") { model.recovering = picked }
                         .buttonStyle(.borderedProminent)
-                        .foregroundStyle(.onAccent)
+                        .onAccentLabel()
                         .help("Uploads the picked rejects to \(model.library.destination.phrase)")
                 }
             } else if session.source != nil, !session.isScanning {
@@ -208,29 +208,25 @@ private struct NoCardView: View {
     }
 
     var body: some View {
-        VStack(spacing: 28) {
-            ContentUnavailableView {
-                if let ejected {
-                    Label(ejected.title, systemImage: "eject")
-                } else {
-                    Label("Insert a Camera Card", systemImage: "sdcard")
-                }
-            } description: {
-                Text(ejected.map { "\($0.reason ?? "") Takeup opens the next card as soon as it's in." } ?? "Takeup opens it as soon as it's in.")
-            } actions: {
-                if destination == nil {
-                    Button("Choose Where Imports Go…", action: setUp)
-                        .buttonStyle(.borderedProminent)
-                        .foregroundStyle(.onAccent)
-                }
-                Button("Open Folder…", action: chooseFolder)
+        ContentUnavailableView {
+            if let ejected {
+                Label(ejected.title, systemImage: "eject")
+            } else {
+                Label("Insert a Camera Card", systemImage: "sdcard")
             }
-            .fixedSize(horizontal: false, vertical: true)
+        } description: {
+            Text(ejected.map { "\($0.reason ?? "") Takeup opens the next card as soon as it's in." } ?? "Takeup opens it as soon as it's in.")
+        } actions: {
+            if destination == nil {
+                Button("Choose Where Imports Go…", action: setUp)
+                    .buttonStyle(.borderedProminent)
+                    .onAccentLabel()
+            }
+            Button("Open Folder…", action: chooseFolder)
             UploadSummary(importer: importer, showsBar: !showsImports)
                 .frame(maxWidth: 380)
+                .padding(.top, 20)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

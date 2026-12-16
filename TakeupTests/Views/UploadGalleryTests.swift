@@ -108,10 +108,9 @@ struct UploadGalleryTests {
             try await stage.untilUploaded(0.3)
             try await stage.save("08a-uploading-from-card-sheet", "No room to copy first: the card has been read and is uploading")
             stage.importer.finish(.leave)
-            try await until("the card's part is done") { stage.importer.step == .idle }
-            try await stage.save("08b-uploading-from-card-receipt", "Uploading straight from the card, after Done: the receipt says to keep it in")
             stage.importer.dismissCardReceipt()
-            try await stage.save("08c-uploading-from-card", "Uploading straight from the card, receipt dismissed")
+            try await until("the card's part is done") { stage.importer.step == .idle }
+            try await stage.save("08b-uploading-from-card", "Uploading straight from the card, after Done")
         }
     }
 

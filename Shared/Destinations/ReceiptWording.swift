@@ -15,7 +15,10 @@ nonisolated extension CardReceipt {
         let shots = "\(self.shots) \(self.shots == 1 ? "shot" : "shots")"
         let are = self.shots == 1 && rejectsSetAside == 0 ? "is" : "are"
         let rejects = rejectsSetAside == 0 ? "" : " and \(rejectsSetAside) \(rejectsSetAside == 1 ? "reject" : "rejects")"
-        let imported = if readsCard {
+        let arrived = "\(self.shots == 1 ? "It's" : "Every shot is") \(destination.sent.lowercasedFirst)."
+        let imported = if hasArrived {
+            "\(shots)\(rejects) \(are) \(readsCard ? "read" : "copied to this \(Device.name)") and checked. \(arrived)"
+        } else if readsCard {
             "\(shots) \(are) read and checked, and uploaded to \(destination.phrase) straight from the card."
         } else if destination.kind == .photos {
             "\(shots)\(rejects) \(are) copied to this \(Device.name) and checked, to be added to Photos from there."

@@ -73,7 +73,7 @@ struct NoSampleCardView: View {
         } actions: {
             Button("Open Sample Card", action: open)
                 .buttonStyle(.borderedProminent)
-                .foregroundStyle(.onAccent)
+                .onAccentLabel()
         }
     }
 }

@@ -27,6 +27,8 @@ nonisolated struct CardReceipt: Equatable, Sendable {
     var outcome: ImportRecord.CardOutcome?
     /// Shots erasing left on the card, as they couldn't be confirmed elsewhere.
     var keptOnCard = 0
+    /// Every file of its import has arrived.
+    var hasArrived = false
 }
 
 /// Imports whose every file has arrived, newest first, with what can honestly be said of them.
@@ -63,7 +65,7 @@ extension Importer {
             importID: job.id, card: choice.card, volume: choice.volume, cardName: job.cardName, shots: job.shots,
             rejectsSetAside: job.rejectedShots, unread: job.unread ?? [],
             destination: target(job.destination).destination, readsCard: job.readsCard != nil, safety: safety(of: choice.card),
-            outcome: job.card, keptOnCard: job.keptOnCard ?? 0
+            outcome: job.card, keptOnCard: job.keptOnCard ?? 0, hasArrived: job.isFinished
         )
     }
 
@@ -97,6 +99,7 @@ extension Importer {
         }
         let arrival = UploadReceipt.Arrival(importID: job.id, cardName: job.cardName, shots: job.shots, destination: destination, claim: claim)
         uploadReceipt = UploadReceipt(arrivals: [arrival] + (uploadReceipt?.arrivals ?? []).filter { $0.importID != job.id })
+        if cardReceipt?.importID == job.id { cardReceipt?.hasArrived = true }
         return arrival
     }
 }

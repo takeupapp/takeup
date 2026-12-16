@@ -106,7 +106,13 @@ struct ImportsPanel: View {
         let bin = importer.rejectBins[job.id]
         let isOpen = job.id == openJob
         return Button { if !isOpen { open(job) } } label: {
-            HistoryRow(job: job, summary: job.summary(rejectsExpire: bin?.expires), cardState: importer.cardState(of: job), erasing: erasingNote(for: job))
+            HistoryRow(
+                job: job,
+                summary: job.summary(rejectsExpire: bin?.expires),
+                // In Progress says it while the card's being erased.
+                cardState: importer.cardAtWork?.job == job.id ? nil : importer.cardState(of: job),
+                erasing: erasingNote(for: job)
+            )
         }
         .buttonStyle(TileButtonStyle(isOpen: isOpen))
         .accessibilityAddTraits(isOpen ? .isSelected : [])
@@ -181,22 +187,24 @@ private struct InProgressSection: View {
     var body: some View {
         Section("In Progress") {
             Group {
-                if importer.step == .copying {
-                    // The import sheet has its bar.
+                if let work = importer.cardAtWork {
+                    // Without a bar: the import sheet has it, or it's over in moments.
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(importer.cardName).font(.body.weight(.medium))
-                        Text("Copying to this \(Device.name)").font(.detail).foregroundStyle(.secondary)
-                        CardStateView(state: CardState(.reading, cardName: importer.cardName), style: .inline)
+                        Text(work.cardName).font(.body.weight(.medium))
+                        Text(work.doing).font(.detail).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        CardStateView(state: work.state, style: .inline)
                             .font(.detail)
                     }
                     .padding(.vertical, 3)
                     .accessibilityElement(children: .combine)
                 }
-                ForEach(importer.pendingJobs) { job in
+                // In the order they're uploaded: oldest first.
+                ForEach(importer.pendingJobs.reversed()) { job in
                     PendingRow(job: job, importer: importer, rescue: rescue)
                         .contextMenu { menu(for: job) }
                 }
-                if importer.step != .copying && importer.pendingJobs.isEmpty {
+                if importer.cardAtWork == nil && importer.pendingJobs.isEmpty {
                     Text("Nothing uploading").foregroundStyle(.secondary)
                 }
             }
@@ -265,7 +273,7 @@ private struct TroubleCard: View {
                 if note.hasGivenUp {
                     Button("Try Again") { importer.tryAgain(job.id) }
                         .buttonStyle(.borderedProminent)
-                        .foregroundStyle(.onAccent)
+                        .onAccentLabel()
                 }
                 Menu(note.hasGivenUp ? "Other Options" : "Options") {
                     RescueButtons(job: job, importer: importer, rescue: rescue)

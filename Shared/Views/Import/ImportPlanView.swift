@@ -171,7 +171,7 @@ struct ImportPlanView: View {
         }
         .keyboardShortcut(.defaultAction)
         .buttonStyle(.borderedProminent)
-        .foregroundStyle(.onAccent)
+        .onAccentLabel()
         .disabled(!plan.hasRoomOnMac || plan.destinationProblem != nil || plan.shots == 0 && (plan.rejectedShots == 0 || plan.readsCard))
     }
 

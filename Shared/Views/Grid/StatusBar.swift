@@ -127,8 +127,9 @@ struct StatusBar: View {
                     .help("Data, log and destination are in \(Sandbox.root?.path(percentEncoded: false) ?? "")")
             }
             #endif
-            nasStatus
-            uploadStatus
+            // An upload's status says enough about the destination.
+            if !showsUploadStatus { nasStatus }
+            if showsUploadStatus { uploadStatus }
             #if TEST_MODE
             testFilesStatus
             #endif
@@ -237,15 +238,19 @@ struct StatusBar: View {
         }
     }
 
+    /// Not while the card's state already says it's being erased.
+    private var showsUploadStatus: Bool {
+        guard importer.uploadStatus(showsPercent: false) != nil else { return false }
+        if case .erasing = importer.activity, shownCardState != nil { return false }
+        return true
+    }
+
     /// Opens Imports, which has more to say about it. The percentage is left out while Imports is
     /// open, as its bar shows it.
-    @ViewBuilder
     private var uploadStatus: some View {
-        if importer.uploadStatus(showsPercent: false) != nil {
-            Button { showsImports = true } label: { uploadLabel(showsPercent: !showsImports) }
-                .buttonStyle(.plain)
-                .help("Show imports")
-        }
+        Button { showsImports = true } label: { uploadLabel(showsPercent: !showsImports) }
+            .buttonStyle(.plain)
+            .help("Show imports")
     }
 
     @ViewBuilder

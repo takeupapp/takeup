@@ -542,7 +542,7 @@ private struct NoCardView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .foregroundStyle(.onAccent)
+                .onAccentLabel()
                 if destination == nil {
                     Button("Choose Where Imports Go", action: setUp)
                         .frame(minHeight: 44)
