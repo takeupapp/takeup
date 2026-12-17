@@ -41,8 +41,8 @@ extension Importer {
         if isCurrent, step == .copying { return .reading }
         let toErase = jobs.filter { $0.erasesWhenUploaded && $0.pendingErase?.card.isSameCard(as: card) == true }
         if !toErase.isEmpty {
-            // One read from is still needed to finish uploading.
-            return toErase.allSatisfy { hasGivenUp(on: $0.id) && $0.readsCard == nil } ? .eraseStopped : .neededUntilErased
+            // One read from is needed until it's all uploaded.
+            return toErase.allSatisfy { hasGivenUp(on: $0.id) && ($0.isFinished || $0.readsCard == nil) } ? .eraseStopped : .neededUntilErased
         }
         if pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }) { return .neededUntilUploaded }
         if isCurrent, step == .choosing { return .choosing }

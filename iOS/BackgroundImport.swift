@@ -67,7 +67,7 @@ final class BackgroundImport {
             // Expired, which the handler below deals with.
             let finished = !Task.isCancelled
             // What's left waits for the user, who is told so, rather than running on in the background.
-            let isStuck = self?.importer?.givenUp.isEmpty == false
+            let isStuck = self?.importer.map { !$0.givenUp.isEmpty || $0.eraseTrouble?.trouble.hasGivenUp == true } ?? false
             task.setTaskCompleted(success: finished && !isStuck)
             guard finished else { return }
             self?.running = nil

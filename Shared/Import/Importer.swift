@@ -537,11 +537,12 @@ final class Importer {
         nudge()
     }
 
-    /// Tries everything again now, given up on or not, as after the user changes something that may
-    /// have stopped it.
+    /// Tries every upload again now, given up on or not, as after the user changes something that may
+    /// have stopped it. An erase given up on waits to be asked for, as its card is said to be free to
+    /// come out, and the change may have come from another device.
     func retryAll() {
         failures = 0
-        troubles = [:]
+        troubles = troubles.filter { $0.value.isErasing && $0.value.hasGivenUp }
         nudge()
     }
 

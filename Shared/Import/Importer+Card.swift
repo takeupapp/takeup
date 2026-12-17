@@ -301,7 +301,9 @@ extension Importer {
     /// "Untitled" often is: what was said of the last one isn't said of it.
     func cardOpened(_ card: URL, volume: String?) {
         if let doneCard, !doneCard.isCard(card, volume: volume) { forgetDoneCard() }
-        if let cardReceipt, !(cardReceipt.card.isSameCard(as: card) && cardReceipt.volume == volume) { dismissCardReceipt() }
+        if let cardReceipt, !(cardReceipt.card.isSameCard(as: card) && cardReceipt.volume == volume) || cardReceipt.volume == nil && cardReceipt.hasLeftReader {
+            dismissCardReceipt()
+        }
     }
 
     /// Closes the card's part of the import; the upload carries on.
@@ -321,6 +323,8 @@ extension Importer {
             }
         }
         for deletion in deleting.values where deletion.card.isSameCard(as: card) { deletion.gone.set(true) }
+        if let doneCard, doneCard.card.isSameCard(as: card) { self.doneCard?.hasLeftReader = true }
+        if let cardReceipt, cardReceipt.card.isSameCard(as: card) { self.cardReceipt?.hasLeftReader = true }
         return cancelErasing(card, because: .cardRemoved)
     }
 
@@ -401,6 +405,8 @@ extension Importer {
         } catch {
             Self.problem("Couldn't save that \(job.cardName) won't be erased: \(error)")
         }
+        // Uploads may have settled on this erase as what's stopped, which it no longer is.
+        nudge()
         if let said = Self.cutShort(reason, partly: partly) {
             tell("\(job.cardName) \(partly ? "was only partly erased" : "wasn't erased")", said)
         }

@@ -178,6 +178,8 @@ extension ImporterEraseTests {
         store.duringUpload.withLock { $0 = nil }
         let connects = store.connects
         importer.nudge()
+        // Nor does a change of settings, which may come from another device.
+        importer.destinationChanged()
         try await Task.sleep(for: .milliseconds(300))
         #expect(store.connects == connects)
         #expect(said.titles.filter { $0.contains("erased") }.count == 1)
@@ -186,6 +188,23 @@ extension ImporterEraseTests {
         importer.tryAgain(id)
         try await until("the card is erased") { importer.history.first?.card == .erased }
         #expect(importer.trouble(with: id) == nil)
+        await importer.retire()
+    }
+
+    @Test func callingOffAnEraseGivenUpOnLeavesNoTroubleShowing() async throws {
+        try connectNAS()
+        let store = FlakyNAS(MountedNAS(root: nas, importFolder: NAS.importFolder), nil)
+        let importer = importer(to: store, said: Said())
+        store.duringUpload.withLock { $0 = { [store] in store.set(.refusesLogin) } }
+        try await copyCard(importer, .afterUpload, rejecting: false)
+        importer.finish(.eraseWhenUploaded)
+        let id = try #require(importer.jobs.first?.id)
+        importer.startWorking()
+        try await until("erasing is given up on") { importer.hasGivenUp(on: id) }
+        try await until("it's shown as stopped") { if case .stopped = importer.activity { true } else { false } }
+        importer.stopErasing(try #require(importer.job(id)))
+        try await until("nothing is shown as stopped") { importer.activity == .idle }
+        #expect(left == [1, 2, 3])
         await importer.retire()
     }
 

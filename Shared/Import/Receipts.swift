@@ -29,6 +29,8 @@ nonisolated struct CardReceipt: Equatable, Sendable {
     var keptOnCard = 0
     /// Where its import's files are, once every one has arrived.
     var arrival: UploadReceipt.Arrival?
+    /// The card was pulled out since, so one without a volume ID can't be told from the next there.
+    var hasLeftReader = false
 
     var hasArrived: Bool { arrival != nil }
 }

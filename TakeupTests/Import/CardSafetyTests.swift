@@ -51,6 +51,16 @@ struct CardSafetyTests {
         #expect(importer.safety(of: card) == .choosing)
     }
 
+    @Test func aCardReadFromCanComeOutOnceUploadedAndItsEraseIsGivenUpOn() {
+        let importer = importer()
+        for (finished, expected) in [(false, CardSafety.neededUntilErased), (true, .eraseStopped)] {
+            let job = record(readsCard: card, erases: card, finished: finished)
+            importer.jobs = [job]
+            importer.troubles[job.id] = UploadTrouble(problem: .needsAttention(""), attempt: 3, hasGivenUp: true, isErasing: finished)
+            #expect(importer.safety(of: card) == expected)
+        }
+    }
+
     @Test func aCardErasedNowIsErasing() {
         let importer = importer()
         choosing(importer, .cleaning)

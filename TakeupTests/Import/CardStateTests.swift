@@ -92,6 +92,18 @@ struct CardStateTests {
         #expect(importer.cardReceipt == nil)
     }
 
+    /// Pulled out while its receipt is up, which stays to be read until a card is opened there.
+    @Test func aReceiptWithoutAnIDIsNotShownOverTheNextCardPutIn() {
+        let importer = importer()
+        importer.doneCard = Importer.DoneCard(card: card, name: "Untitled", isEjected: false, volume: nil)
+        importer.cardReceipt = receipt(.safeToRemove(isEjected: false), volume: nil)
+        importer.cardRemoved(card)
+        #expect(importer.cardReceipt != nil)
+        importer.cardOpened(card, volume: nil)
+        #expect(importer.cardReceipt == nil)
+        #expect(importer.safety(of: card) == .notImported)
+    }
+
     @Test func aCardThatLeftTheReaderIsNotSaidToBeSafeButItsReceiptStaysReadable() {
         let importer = importer()
         importer.doneCard = Importer.DoneCard(card: card, name: "Untitled", isEjected: true, volume: "A")
