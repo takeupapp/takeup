@@ -9,10 +9,10 @@ import SwiftUI
 struct CardStateView: View {
     let state: CardState
     var body: some View {
-        Label {
-            Text(state.sentence)
-        } icon: {
+        // Not a label, whose icon a list gives a column of its own.
+        HStack(alignment: .firstTextBaseline, spacing: Space.line * 2) {
             Image(systemName: state.symbol).foregroundStyle(state.tone.color)
+            Text(state.sentence)
         }
         .accessibilityElement(children: .combine)
     }

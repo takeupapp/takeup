@@ -131,7 +131,7 @@ extension Importer {
     /// Nil when there's nothing to say of any import.
     var importStatus: ImportStatus? {
         if case .failed(let message) = step {
-            return ImportStatus(tone: .trouble, symbol: Symbol.trouble, title: "Something went wrong", subtitle: message, card: stepCard)
+            return ImportStatus(tone: .trouble, symbol: Symbol.trouble, title: currentJob == nil ? "Import stopped" : "Something went wrong", subtitle: message, card: stepCard)
         }
         guard hasStatus else { return nil }
         let job = statusJob

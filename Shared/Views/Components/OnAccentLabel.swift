@@ -7,7 +7,7 @@ import SwiftUI
 extension View {
     /// The label of a prominent button, in the colour that reads on the accent. A Mac window that
     /// isn't active draws the button grey instead, where that colour all but vanishes, so there it
-    /// keeps the system's.
+    /// keeps the system's, as does a disabled button.
     func onAccentLabel() -> some View { modifier(OnAccentLabel()) }
 }
 
@@ -16,11 +16,13 @@ private struct OnAccentLabel: ViewModifier {
     @Environment(\.appearsActive) private var appearsActive
     #endif
 
+    @Environment(\.isEnabled) private var isEnabled
+
     func body(content: Content) -> some View {
         #if os(macOS)
-        content.foregroundStyle(appearsActive ? AnyShapeStyle(Color.onAccent) : AnyShapeStyle(.secondary))
+        content.foregroundStyle(appearsActive && isEnabled ? AnyShapeStyle(Color.onAccent) : AnyShapeStyle(.secondary))
         #else
-        content.foregroundStyle(.onAccent)
+        content.foregroundStyle(isEnabled ? AnyShapeStyle(Color.onAccent) : AnyShapeStyle(.secondary))
         #endif
     }
 }

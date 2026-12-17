@@ -11,16 +11,14 @@ struct ImportStatusView: View {
     var place = StatusPlace.sheet
     let showImports: () -> Void
 
+    @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
     @State private var confirming = false
     @State private var milestones = ProgressMilestones()
-    @State private var contentHeight: CGFloat = 0
-    @State private var buttonsHeight: CGFloat = 0
-    @Environment(\.dynamicTypeSize) private var typeSize
     #if os(macOS)
     @AppStorage(EjectOption.key) private var ejects = EjectOption.default
     #endif
 
-    private static let width: CGFloat = 400
+    private static let popoverWidth: CGFloat = 360
 
     private var status: ImportStatus {
         importer.importStatus ?? ImportStatus(tone: .done, symbol: Symbol.done, title: "Nothing is being imported")
@@ -49,50 +47,19 @@ struct ImportStatusView: View {
 
     @ViewBuilder
     private var layout: some View {
-        #if os(iOS)
-        if Device.isPhone {
-            // As tall as what's in it, up to the whole screen with large text.
-            ScrollView {
-                content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                buttons
-                    .padding(.horizontal, Space.sheet)
-                    .padding(.bottom, Space.tile)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttonsHeight = $0 }
-            }
-            .presentationDetents([typeSize.isAccessibilitySize || contentHeight == 0 ? .large : .height(contentHeight + buttonsHeight)])
-            .presentationDragIndicator(importer.step == .choosing ? .hidden : .visible)
-            // A short sheet is otherwise glass, which the shots show through behind the words.
-            .presentationBackground(Color.paper)
+        if place == .sheet {
+            FittedSheet { content } buttons: { buttons }
+                .presentationDragIndicator(importer.step == .choosing ? .hidden : .visible)
         } else {
             VStack(spacing: 0) {
-                // It scrolls only where it's taller than the sheet, as with large text.
-                ViewThatFits(in: .vertical) {
-                    content
-                    ScrollView { content }
-                }
-                Spacer(minLength: 0)
+                content
                 buttons
                     .padding(.horizontal, Space.sheet)
                     .padding(.bottom, Space.sheet)
             }
-            .frame(width: Self.width)
-            // The iPad's sheet keeps the size it opened at, so it starts as tall as most imports get.
-            .frame(minHeight: place == .sheet ? 440 : nil)
+            .frame(width: Self.popoverWidth)
             .background(Color.paper)
         }
-        #else
-        VStack(spacing: 0) {
-            content
-            buttons
-                .padding(.horizontal, Space.group)
-                .padding(.bottom, Space.group)
-        }
-        .frame(width: Self.width)
-        .background(Color.paper)
-        #endif
     }
 
     private var content: some View {
@@ -180,9 +147,11 @@ struct ImportStatusView: View {
                             showImports()
                         }
                     } else if place == .bar {
-                        fullWidth("Show All Imports") {
-                            importer.hideStatus()
-                            showImports()
+                        if !showsImports {
+                            fullWidth("Show All Imports") {
+                                importer.hideStatus()
+                                showImports()
+                            }
                         }
                     } else {
                         prominent("Done") { importer.hideStatus() }
@@ -318,6 +287,8 @@ private struct UnreadNotice: View {
 private struct StepRow: View {
     let step: ImportStep
 
+    @ScaledMetric(relativeTo: .body) private var iconWidth = 20
+
     private var percent: Int? { step.progress.map { min(99, $0.wholePercent) } }
 
     var body: some View {
@@ -325,14 +296,14 @@ private struct StepRow: View {
             Image(systemName: step.state.symbol)
                 .foregroundStyle(step.state.tint)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 20)
+                .frame(width: iconWidth)
             VStack(alignment: .leading, spacing: Space.line * 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(step.title)
                         .fontWeight(step.state == .now ? .medium : .regular)
                         .foregroundStyle(step.state == .toCome ? .secondary : .primary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: Space.icon)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if let percent {
                         Text("\(percent)%").foregroundStyle(.secondary).monospacedDigit()
                     }

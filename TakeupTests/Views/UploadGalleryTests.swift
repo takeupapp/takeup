@@ -49,6 +49,8 @@ struct UploadGalleryTests {
             stage.start()
             try await until("40% is copied") { stage.importer.copyProgress >= 0.395 }
             try await stage.save("04-copying", "Copying the card, 40% done", dark: true)
+            stage.hideStatus()
+            try await stage.save("04b-copying-hidden", "Copying the card, 40% done, with the status screen closed")
         }
     }
 
@@ -62,6 +64,9 @@ struct UploadGalleryTests {
             try await stage.save("05a-card-receipt", "Copied and left as it is: the card's receipt, with the upload going on behind", dark: true)
             stage.hideStatus()
             try await stage.save("05-uploading", "Copied, card left as it is, uploading at 30%", dark: true)
+            stage.reopenStatus()
+            try await stage.save("05b-status-reopened", "Uploading at 30%, the status screen opened again from the status bar", dark: true)
+            stage.hideStatus()
             #if os(macOS)
             try await stage.saveMenu("17c-menu-bar-uploading", "Menu bar window while uploading")
             #else
@@ -312,9 +317,9 @@ struct UploadGalleryTests {
             if Device.isPhone {
                 try await stage.save("20-second-card-sorting", "The first card uploading at 30%, the next one open and not yet imported", dark: true)
             } else {
-                stage.showImports(false)
+                try await stage.showImports(false)
                 try await stage.save("20a-second-card-sorting-imports-closed", "The first card uploading at 30%, the next one open and not yet imported, Imports closed", dark: true)
-                stage.showImports(true)
+                try await stage.showImports(true)
                 try await stage.save("20b-second-card-sorting-imports-open", "The first card uploading at 30%, the next one open and not yet imported, Imports open", dark: true)
             }
         }
@@ -391,7 +396,12 @@ struct UploadGalleryTests {
             try await stage.show()
             try #require(stage.model.showsSetup, "Run with TAKEUP_SETUP set, as Tools/upload-gallery.sh does")
             try await stage.save("26a-onboarding-welcome", "First run: the welcome step of setup")
+            #if os(macOS)
             try await stage.pressDefaultButton("Get Started")
+            #else
+            // A NAS set up before is offered first.
+            try await stage.pressDefaultButton("Set Up Something Else")
+            #endif
             try await stage.save("26b-onboarding-next", "Setup's step after Get Started (the sandbox's folder stands in for any NAS)")
         }
     }
@@ -438,7 +448,7 @@ struct UploadGalleryTests {
             try await stage.save("17-ejected-receipt", "Card ejected: its receipt, with the upload going on behind")
             stage.hideStatus()
             // The window says how the upload goes only while Imports is closed.
-            stage.showImports(false)
+            try await stage.showImports(false)
             try await stage.save("17a-ejected-uploading", "Card ejected, no card open, Imports closed, upload at 30%")
             stage.store.release()
             try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
@@ -596,7 +606,11 @@ private final class Stage {
     }
 
     func start(asks: Bool = false) {
-        importer.start(plan(), eraseMode: mode, asks: asks)
+        if asks {
+            importer.start(plan(), eraseMode: mode, asks: true)
+        } else {
+            model.confirm(plan())
+        }
     }
 
     func makeSecondCard() throws -> URL {
@@ -655,11 +669,23 @@ private final class Stage {
 
     /// Puts away the card's receipt, or whatever stands for the card's part being done with.
     func hideStatus() {
-        importer.dismissCardReceipt()
+        importer.hideStatus()
     }
 
-    func showImports(_ shown: Bool) {
+    /// Opens it again as pressing the status bar does: over the bar, or as the iPhone's sheet.
+    func reopenStatus() {
+        importer.openStatus(in: Device.isPhone ? .sheet : .bar)
+    }
+
+    func showImports(_ shown: Bool) async throws {
+        guard Sandbox.defaults.bool(forKey: ImportsPanel.isShownKey) != shown else { return }
         Sandbox.defaults.set(shown, forKey: ImportsPanel.isShownKey)
+        #if os(macOS)
+        // Off screen, a window's inspector doesn't follow along.
+        guard let window else { return }
+        window.dismiss()
+        try await show()
+        #endif
     }
 
     /// `largeText` sets the second of the accessibility text sizes, on iOS.
@@ -725,7 +751,7 @@ private final class Stage {
             return
         }
         #endif
-        showImports(true)
+        try await showImports(true)
         try await save(name, caption, dark: dark)
     }
 
@@ -747,7 +773,7 @@ private final class Stage {
         try await Task.sleep(for: .seconds(0.5))
         func find(in element: NSObject) -> NSObject? {
             if element.isAccessibilityElement, element.accessibilityLabel == label { return element }
-            let children = element.accessibilityElements ?? (element as? UIView)?.subviews ?? []
+            let children = (element.accessibilityElements ?? []) + ((element as? UIView)?.subviews ?? [])
             return children.compactMap { $0 as? NSObject }.lazy.compactMap(find).first
         }
         let button = try #require(find(in: window), "No \(label) button")
@@ -913,6 +939,7 @@ private extension NSWindow {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         self.appearance = appearance
         attachedSheet?.appearance = appearance
+        Self.popovers.forEach { $0.appearance = appearance }
     }
 
     func dismissWithSheets() {
@@ -951,9 +978,30 @@ private extension NSWindow {
             context.draw(try sheet.snapshot(), in: scaled)
             context.restoreGState()
         }
+        for popover in Self.popovers {
+            var rect = popover.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            // It's kept on the screen the window is off, so it's put back over the status bar.
+            if !CGRect(origin: .zero, size: frame.size).contains(rect) { rect.origin = CGPoint(x: 12, y: 30) }
+            let scaled = rect.applying(CGAffineTransform(scaleX: scale, y: scale))
+            // The window server leaves a popover that has only been off screen empty.
+            let view = try #require(popover.contentView)
+            let drawing = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: drawing)
+            context.saveGState()
+            context.setShadow(offset: CGSize(width: 0, height: -6 * scale), blur: 20 * scale, color: CGColor(gray: 0, alpha: 0.3))
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            context.addPath(CGPath(roundedRect: scaled, cornerWidth: 16 * scale, cornerHeight: 16 * scale, transform: nil))
+            context.clip()
+            context.draw(try #require(drawing.cgImage), in: scaled)
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
         let image = try #require(context.makeImage())
         return try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
     }
+
+    /// SwiftUI's aren't among a window's children.
+    private static var popovers: [NSWindow] { NSApp.windows.filter { $0.isVisible && $0.className.contains("Popover") } }
 
     private static var isScreenLocked: Bool {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]

@@ -18,8 +18,17 @@ struct StatusBar: View {
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
 
     var body: some View {
-        if isCompact { compactBar } else { fullBar }
+        if isCompact {
+            compactBar
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Self.backing, in: .capsule)
+        } else {
+            fullBar
+        }
     }
+
+    /// Glass alone takes on the photos under it, which its words can't be read over.
+    private static let backing = Color.paper.opacity(0.85)
 
     private var summary: StatusSummary? { importer.statusSummary(openCard: shownCardState) }
     private var lowSpace: StatusLine? { session.source == nil || session.past != nil ? nil : CopyAhead.status(of: CopyAhead.shared.state) }
@@ -147,6 +156,7 @@ struct StatusBar: View {
         // Floating over the grid in glass, as the iPhone's does over its tab bar.
         .padding(.horizontal, 18)
         .padding(.vertical, Space.icon)
+        .background(Self.backing, in: .capsule)
         .glassEffect(in: .capsule)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
@@ -161,6 +171,7 @@ struct StatusBar: View {
         ViewThatFits(in: .horizontal) {
             fullLine(summary, showsDetail: true, showsBar: true)
             fullLine(summary, showsDetail: true, showsBar: false)
+            // On its own, a percentage doesn't say of what.
             fullLine(summary, showsDetail: false, showsBar: false)
         }
         .contentShape(.rect)
@@ -177,7 +188,7 @@ struct StatusBar: View {
                 Image(systemName: summary.symbol).foregroundStyle(summary.tone.color)
             }
             if showsDetail, let detail = summary.detail { Text(detail).foregroundStyle(.secondary) }
-            if let percent = summary.percent {
+            if showsDetail || summary.detail == nil, let percent = summary.percent {
                 if showsBar { ProgressView(value: Double(percent) / 100).frame(width: 72) }
                 Text("\(percent)%").monospacedDigit().foregroundStyle(.secondary)
             }

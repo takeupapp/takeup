@@ -349,7 +349,7 @@ struct PadContentView: View {
             cardMenu(named: !isNarrow)
         }
         ToolbarItem(placement: .principal) {
-            if session.source != nil { TabPicker(session: session, isCompact: isNarrow) }
+            if session.source != nil { TabPicker(session: session, isCompact: isNarrow).id(isNarrow) }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if session.source != nil, session.past == nil, !isNarrow {

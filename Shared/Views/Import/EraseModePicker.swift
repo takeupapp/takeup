@@ -56,33 +56,38 @@ struct EraseModePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.line) {
-            // Spelled out: iPadOS leaves a menu picker's own label out.
-            HStack {
-                Text("After importing").font(.rowTitle)
-                Spacer()
-                Picker("The card after importing", selection: Binding(get: { shown }, set: { mode = $0 })) {
-                    ForEach(choices) { mode in
-                        Text(mode.title).tag(mode)
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    label
+                    Spacer()
+                    picker
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .fixedSize()
+                VStack(alignment: .leading, spacing: 0) {
+                    label
+                    picker
+                }
             }
             // A menu's title doesn't wrap.
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            // Room for the longest, as the iPad's sheet keeps the size it opened with.
-            ZStack(alignment: .topLeading) {
-                ForEach(choices) { choice in
-                    Text(choice.explanation(at: destination, ejects: ejects, readsCard: readsCard))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .opacity(choice == shown ? 1 : 0)
-                        .accessibilityHidden(choice != shown)
-                }
-            }
-            .font(.detail)
-            .foregroundStyle(.secondary)
+            Text(shown.explanation(at: destination, ejects: ejects, readsCard: readsCard))
+                .fixedSize(horizontal: false, vertical: true)
+                .font(.detail)
+                .foregroundStyle(.secondary)
         }
+    }
+
+    /// Spelled out: iPadOS leaves a menu picker's own label out.
+    private var label: some View { Text("After importing").font(.rowTitle) }
+
+    private var picker: some View {
+        Picker("The card after importing", selection: Binding(get: { shown }, set: { mode = $0 })) {
+            ForEach(choices) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
     }
 }
 

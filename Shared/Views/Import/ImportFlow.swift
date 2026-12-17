@@ -29,13 +29,11 @@ private struct ImportFlow: ViewModifier {
         content
             .sheet(item: $model.plan) { plan in
                 ImportPlanView(plan: plan) { model.confirm(plan) }
-                    .fittedSheet()
             }
             .sheet(isPresented: Binding(get: { importer.statusShown == .sheet && !isBlocked }, set: { if !$0 { importer.hideStatus() } })) {
                 ImportStatusView(importer: importer) {
                     if let showImports { showImports() } else { showsImports = true }
                 }
-                    .fittedSheet()
             }
             .alert("This \(Device.name) is low on space", isPresented: $model.showingLowSpace) {
                 Button("OK") {}
@@ -161,22 +159,5 @@ extension AppModel {
         await session.open(card)
         // Opening it can be over before the window sees that it began.
         offerCardChoice()
-    }
-}
-
-private extension View {
-    /// The iPad's sheets otherwise take a fixed size whatever their content; the Mac's fit it already.
-    /// The iPhone's are the standard full-height sheet.
-    @ViewBuilder
-    func fittedSheet() -> some View {
-        #if os(iOS)
-        if Device.isPhone {
-            self
-        } else {
-            presentationSizing(.fitted)
-        }
-        #else
-        self
-        #endif
     }
 }

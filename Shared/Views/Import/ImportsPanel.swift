@@ -206,6 +206,8 @@ private struct InProgressSection: View {
                         .contextMenu { menu(for: job) }
                 }
             }
+            // Given outright, as a sidebar's list fades its own while the app isn't in front.
+            .foregroundStyle(Color.primary)
             .tile()
             .panelRow()
         }

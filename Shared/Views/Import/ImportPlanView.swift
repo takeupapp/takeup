@@ -14,58 +14,23 @@ struct ImportPlanView: View {
     @AppStorage(TestCleaner.keepsKey) private var keepsTestFiles = false
     #endif
 
-    private static let width: CGFloat = 400
-
     var body: some View {
-        #if os(iOS)
-        if Device.isPhone { phoneSheet } else { padSheet }
-        #else
-        VStack(spacing: 0) {
-            summary
-            buttons
-        }
-        // Grows to fit the details rather than cutting them off.
-        .frame(width: Self.width)
-        .background(Color.paper)
-        #endif
-    }
-
-    #if os(iOS)
-    private var padSheet: some View {
-        VStack(spacing: 0) {
-            // With large text, the summary can be taller than the screen.
-            ScrollView { summary }
-                .scrollBounceBehavior(.basedOnSize)
-            buttons
-        }
-        .frame(width: Self.width)
-        .frame(minHeight: 440)
-        .background(Color.paper)
-    }
-
-    /// The standard iPhone sheet: closed from its navigation bar, with the action in reach at
-    /// the bottom, over the summary rather than in a band of its own.
-    private var phoneSheet: some View {
-        NavigationStack {
-            ScrollView { summary }
-                .scrollBounceBehavior(.basedOnSize)
-                .safeAreaBar(edge: .bottom) {
-                    confirmButton
-                        .frame(maxWidth: .infinity)
-                        .controlSize(.large)
-                        .padding(.horizontal, Space.sheet)
-                        .padding(.bottom, Space.icon)
+        FittedSheet { summary } buttons: { buttons }
+            #if os(iOS)
+            .overlay(alignment: .topLeading) {
+                if Device.isPhone {
+                    // The iPhone's usual place to close a sheet, which leaves the width to Import.
+                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                        .labelStyle(.iconOnly)
+                        .font(.body.weight(.medium))
+                        .frame(width: 44, height: 44)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .buttonStyle(.plain)
+                        .padding(Space.tile)
                 }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
-                    }
-                }
-                .navigationBarTitleDisplayMode(.inline)
-                .background(Color.paper)
-        }
+            }
+            #endif
     }
-    #endif
 
     private var summary: some View {
         VStack(spacing: Space.group) {
@@ -144,20 +109,20 @@ struct ImportPlanView: View {
                 .sheetTile()
         }
         .padding(.horizontal, Space.sheet)
-        .padding(.top, Space.sheet)
+        .padding(.top, Space.sheet + Space.line)
         .padding(.bottom, Space.group)
     }
 
     private var buttons: some View {
         HStack {
-            Button("Cancel", role: .cancel) { dismiss() }
-                .keyboardShortcut(.cancelAction)
-            Spacer()
+            if !Device.isPhone {
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+            }
             confirmButton
         }
         .controlSize(.large)
-        .padding(.horizontal, Space.sheet)
-        .padding(.bottom, Space.sheet)
     }
 
     private var confirmButton: some View {
@@ -246,7 +211,7 @@ struct ImportPlanView: View {
         let required = (plan.readsCard ? plan.cardReadingBytesRequired : plan.macBytesRequired).formatted(.byteCount(style: .file))
         let free = (plan.macFreeBytes ?? 0).formatted(.byteCount(style: .file))
         if plan.readsCard {
-            return ["Copying \(plan.destination.phrase) needs \(required) free on this \(Device.name), including 1 GB to spare. It has \(free)."]
+            return ["Even importing straight from the card needs \(required) free on this \(Device.name), including 1 GB to spare. It has \(free)."]
         }
         return [
             "Everything is copied here before it uploads. This import needs \(required) free, including 5 GB to spare. This \(Device.name) has \(free).",
@@ -279,12 +244,14 @@ private struct SummaryRow: View {
     let title: String
     var details: [String] = []
 
+    @ScaledMetric(relativeTo: .body) private var iconWidth = 22
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.icon) {
             Image(systemName: icon)
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
-                .frame(width: 22)
+                .frame(width: iconWidth)
             VStack(alignment: .leading, spacing: Space.line) {
                 Text(title).font(.rowTitle)
                     .fixedSize(horizontal: false, vertical: true)
