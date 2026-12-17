@@ -15,7 +15,8 @@ import Testing
 /// Pictures of every state of importing and uploading, each in the app's whole window, for comparing
 /// a redesign against what came before. Run with `Tools/upload-gallery.sh`.
 @MainActor
-@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["TAKEUP_SCREENSHOTS"] != nil), .restoringDefaults(EraseMode.key, ImportsPanel.isShownKey))
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["TAKEUP_SCREENSHOTS"] != nil),
+       .restoringDefaults(EraseMode.key, ImportsPanel.isShownKey, PhotosOption.key, Stage.settingsPaneKey))
 struct UploadGalleryTests {
     @Test func sortingWhileCopyingAhead() async throws {
         try await Stage.run(copyAheadHeldAt: 0.45) { stage in
@@ -59,7 +60,7 @@ struct UploadGalleryTests {
             stage.start()
             try await stage.untilUploaded(0.3)
             try await stage.save("05a-card-receipt", "Copied and left as it is: the card's receipt, with the upload going on behind", dark: true)
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("05-uploading", "Copied, card left as it is, uploading at 30%", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17c-menu-bar-uploading", "Menu bar window while uploading")
@@ -92,7 +93,7 @@ struct UploadGalleryTests {
             try await stage.untilUploaded(0.3)
             try #require(stage.importer.waitsToErase)
             try await stage.save("07a-receipt-keep-in", "Copied, to be erased once uploaded: the receipt says to keep the card in")
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("07-uploading-then-erase", "Copied, uploading at 30%, the card to be erased once it's all uploaded")
         }
     }
@@ -108,7 +109,7 @@ struct UploadGalleryTests {
             try await stage.untilUploaded(0.3)
             try await stage.save("08a-uploading-from-card-sheet", "No room to copy first: the card has been read and is uploading")
             stage.importer.finish(.leave)
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await until("the card's part is done") { stage.importer.step == .idle }
             try await stage.save("08b-uploading-from-card", "Uploading straight from the card, after Done")
         }
@@ -140,7 +141,7 @@ struct UploadGalleryTests {
             }
             stage.pinStartTimes()
             try await stage.save("09c-erasing-after-upload-receipt", "Uploaded, and checking the card before erasing it, with the card's receipt still up")
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("09b-erasing-after-upload", "Uploaded, and checking the card before erasing it")
         }
     }
@@ -156,7 +157,7 @@ struct UploadGalleryTests {
             try await until("erasing is given up on", timeout: .seconds(120)) {
                 stage.importer.history.first.map { stage.importer.hasGivenUp(on: $0.id) } ?? false
             }
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("09d-erasing-given-up", "The NAS refused the login before erasing, three rounds running: the card is left as it is", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17f-menu-bar-erase-given-up", "Menu bar window with erasing a card given up on")
@@ -176,7 +177,7 @@ struct UploadGalleryTests {
             await stage.model.session.open(second)
             stage.start()
             try await until("the second is queued") { stage.importer.step == .idle && stage.importer.pendingJobs.count == 2 }
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("10-two-imports", "One card uploading at 30%, the next one copied and queued")
         }
     }
@@ -192,7 +193,7 @@ struct UploadGalleryTests {
             }
             try FileManager.default.removeItem(at: stage.nas)
             await stage.model.refreshLibrary()
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("11-waiting", "The NAS went away partway through the upload")
             #if os(iOS)
             if Device.isPhone { try await stage.savePhoneTabs("18b-waiting", "waiting for the NAS") }
@@ -209,7 +210,7 @@ struct UploadGalleryTests {
             try await until("it stops") {
                 if case .stopped(let problem) = stage.importer.activity { problem.needsUser } else { false }
             }
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("12-disk-full", "The NAS filled up partway through the upload: trying again", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17d-menu-bar-stopped", "Menu bar window with uploads stopped")
@@ -226,7 +227,7 @@ struct UploadGalleryTests {
             stage.importer.startWorking()
             stage.start()
             try await until("it's given up on", timeout: .seconds(60)) { !stage.importer.givenUp.isEmpty }
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("12b-disk-full-given-up", "The NAS stayed full for three rounds: left until the user tries again", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17e-menu-bar-given-up", "Menu bar window with an upload given up on")
@@ -245,7 +246,7 @@ struct UploadGalleryTests {
             try await until("all but one arrive") {
                 if case .stopped = stage.importer.activity { stage.importer.pendingJobs.first?.stagedCount == 1 } else { false }
             }
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("13-one-file-failing", "One file keeps failing; the rest have arrived")
         }
     }
@@ -258,7 +259,7 @@ struct UploadGalleryTests {
             try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
             stage.pinStartTimes()
             try await stage.save("14a-uploaded-card-receipt", "Everything uploaded, the card left as it was, its receipt still up")
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("14-uploaded-card-left", "Everything uploaded, the card left as it was", dark: true)
             #if os(iOS)
             if Device.isPhone { try await stage.savePhoneTabs("18d-finished", "finished") }
@@ -276,7 +277,7 @@ struct UploadGalleryTests {
             }
             stage.pinStartTimes()
             try await stage.save("15a-uploaded-card-erased-receipt", "Everything uploaded and the card erased, its receipt still up")
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             try await stage.save("15-uploaded-card-erased", "Everything uploaded and the card erased")
         }
     }
@@ -297,6 +298,133 @@ struct UploadGalleryTests {
         }
     }
 
+    @Test func secondCardSorting() async throws {
+        try await Stage.run { stage in
+            stage.store.hold(at: 0.3, of: stage.plan().importBytes)
+            try await stage.show()
+            stage.importer.startWorking()
+            stage.start()
+            try await stage.untilUploaded(0.3)
+            try await until("the first card is done with") { stage.importer.step == .idle }
+            let second = try stage.makeSecondCard()
+            await stage.model.session.open(second)
+            stage.hideStatus()
+            if Device.isPhone {
+                try await stage.save("20-second-card-sorting", "The first card uploading at 30%, the next one open and not yet imported", dark: true)
+            } else {
+                stage.showImports(false)
+                try await stage.save("20a-second-card-sorting-imports-closed", "The first card uploading at 30%, the next one open and not yet imported, Imports closed", dark: true)
+                stage.showImports(true)
+                try await stage.save("20b-second-card-sorting-imports-open", "The first card uploading at 30%, the next one open and not yet imported, Imports open", dark: true)
+            }
+        }
+    }
+
+    @Test func noCard() async throws {
+        try await Stage.run { stage in
+            try await stage.show()
+            stage.model.session.close()
+            try await stage.save("21-no-card", "No card open, nothing imported yet")
+        }
+    }
+
+    @Test func noCardAfterImports() async throws {
+        try await Stage.run { stage in
+            try await stage.show()
+            stage.importer.startWorking()
+            stage.start()
+            try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
+            stage.pinStartTimes()
+            stage.hideStatus()
+            stage.model.session.close()
+            try await stage.saveImports("21b-no-card-after-imports", "No card open after an import finished, Imports open")
+        }
+    }
+
+    @Test func planWithPhotos() async throws {
+        try await Stage.run(mode: .afterUpload, addsToPhotos: true) { stage in
+            try await stage.show()
+            stage.model.plan = stage.plan()
+            try await stage.save("22a-plan-nas-and-photos-none-marked", "The plan with Photos on in Settings but no shots marked for Photos")
+            stage.model.plan = nil
+            let shots = stage.model.session.items.filter { ["DSC_0101", "DSC_0104", "DSC_0106", "DSC_0110", "DSC_0115"].contains($0.stem) }
+            try #require(shots.count == 5)
+            stage.model.session.send(shots.map(\.id), to: .destinationAndPhotos)
+            try await Task.sleep(for: .seconds(1))
+            stage.model.plan = stage.plan()
+            try await stage.save("22-plan-nas-and-photos", "The plan with five shots marked to go to Photos as well as the NAS", dark: true)
+        }
+    }
+
+    @Test func planReadingTheCard() async throws {
+        try await Stage.run(mode: .afterUpload) { stage in
+            stage.freeBytes = 1
+            try await stage.show()
+            stage.model.plan = stage.plan()
+            try await stage.save("23-plan-reads-card", "The plan when this device has no room to copy the card first")
+        }
+    }
+
+    @Test func history() async throws {
+        try await Stage.run { stage in
+            try await stage.show()
+            stage.importer.startWorking()
+            stage.start()
+            try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
+            stage.fillHistory()
+            // Replacing the imports brings the card's receipt back.
+            stage.hideStatus()
+            try await stage.saveImports("24-history", "Imports of several days, one needing attention", dark: true)
+        }
+    }
+
+    @Test func settings() async throws {
+        try await Stage.run { stage in
+            try await stage.show()
+            try await stage.saveSettings()
+        }
+    }
+
+    @Test func onboarding() async throws {
+        try await Stage.run(isSetUp: false) { stage in
+            stage.model.session.close()
+            try await stage.show()
+            try #require(stage.model.showsSetup, "Run with TAKEUP_SETUP set, as Tools/upload-gallery.sh does")
+            try await stage.save("26a-onboarding-welcome", "First run: the welcome step of setup")
+            try await stage.pressDefaultButton("Get Started")
+            try await stage.save("26b-onboarding-next", "Setup's step after Get Started (the sandbox's folder stands in for any NAS)")
+        }
+    }
+
+    #if os(iOS)
+    @Test func largeTextPlanAndCopying() async throws {
+        try await Stage.run(mode: .afterUpload) { stage in
+            stage.copies.hold(at: 0.4, of: stage.plan().bytesToCopy)
+            try await stage.show(largeText: true)
+            stage.model.plan = stage.plan()
+            try await stage.save("27a-large-text-plan", "The plan at the second accessibility text size")
+            stage.model.plan = nil
+            try await Task.sleep(for: .seconds(1))
+            stage.start()
+            try await until("40% is copied") { stage.importer.copyProgress >= 0.395 }
+            try await stage.save("27b-large-text-copying", "Copying at the second accessibility text size")
+        }
+    }
+
+    @Test func largeTextReceiptAndImports() async throws {
+        try await Stage.run { stage in
+            stage.store.hold(at: 0.3, of: stage.plan().importBytes)
+            try await stage.show(largeText: true)
+            stage.importer.startWorking()
+            stage.start()
+            try await stage.untilUploaded(0.3)
+            try await stage.save("27c-large-text-card-receipt", "The card's receipt at the second accessibility text size")
+            stage.hideStatus()
+            try await stage.saveImports("27d-large-text-imports", "Imports at the second accessibility text size, uploading at 30%")
+        }
+    }
+    #endif
+
     #if os(macOS)
     @Test func ejected() async throws {
         try await Stage.run(ejects: true) { stage in
@@ -308,9 +436,9 @@ struct UploadGalleryTests {
             try await until("the card is ejected") { stage.importer.doneCard?.isEjected == true }
             stage.model.session.close()
             try await stage.save("17-ejected-receipt", "Card ejected: its receipt, with the upload going on behind")
-            stage.importer.dismissCardReceipt()
+            stage.hideStatus()
             // The window says how the upload goes only while Imports is closed.
-            Sandbox.defaults.set(false, forKey: ImportsPanel.isShownKey)
+            stage.showImports(false)
             try await stage.save("17a-ejected-uploading", "Card ejected, no card open, Imports closed, upload at 30%")
             stage.store.release()
             try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
@@ -340,6 +468,12 @@ private final class Stage {
 
     private let base: URL
     private var window: TestWindow?
+    private let toggles = Toggles()
+
+    /// What the gallery opens that the app keeps in a view's state.
+    @Observable final class Toggles {
+        var showingSettings = false
+    }
 
     #if os(macOS)
     static let platform = "mac"
@@ -357,11 +491,20 @@ private final class Stage {
         }
     }
 
+    #if os(macOS)
+    static let settingsPaneKey = SettingsView.paneKey
+    #else
+    static let settingsPaneKey = "settingsPane"
+    #endif
+
+    /// `isSetUp` false leaves no destination set up, so that setup opens, which it does in the
+    /// sandbox only with `TAKEUP_SETUP` set.
     static func run(
         mode: EraseMode = .never, ejects: Bool = false, copyAheadHeldAt: Double? = nil, backoff: [Duration] = Importer.backoff,
+        addsToPhotos: Bool = false, isSetUp: Bool = true,
         _ body: (Stage) async throws -> Void
     ) async throws {
-        let stage = try await Stage(mode: mode, ejects: ejects, copyAheadHeldAt: copyAheadHeldAt, backoff: backoff)
+        let stage = try await Stage(mode: mode, ejects: ejects, copyAheadHeldAt: copyAheadHeldAt, backoff: backoff, addsToPhotos: addsToPhotos, isSetUp: isSetUp)
         do {
             try await body(stage)
         } catch {
@@ -373,12 +516,13 @@ private final class Stage {
 
     private static let samples = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sample Shots/DCIM")
 
-    private init(mode: EraseMode, ejects: Bool, copyAheadHeldAt: Double?, backoff: [Duration]) async throws {
+    private init(mode: EraseMode, ejects: Bool, copyAheadHeldAt: Double?, backoff: [Duration], addsToPhotos: Bool, isSetUp: Bool) async throws {
         let sandbox = try #require(Sandbox.root)
         try #require(!Sandbox.isTestMode)
         self.mode = mode
         mode.save()
         Sandbox.defaults.set(true, forKey: ImportsPanel.isShownKey)
+        Sandbox.defaults.set(addsToPhotos, forKey: PhotosOption.key)
 
         nas = sandbox.appending(path: "NAS", directoryHint: .isDirectory)
         for folder in [nas, ImportRecord.folder, ImportRecord.staging, RejectedBin.root] where folder.fileExists {
@@ -390,7 +534,7 @@ private final class Stage {
         settings.share = "Photos"
         settings.importFolder = "Camera"
         let destination = Destination(name: "Studio NAS", smb: settings)
-        NAS.live.set(destination)
+        NAS.live.set(isSetUp ? destination : Destination())
         try FileManager.default.createDirectory(at: nas.appending(path: "Camera"), withIntermediateDirectories: true)
 
         let unresolved = URL.testFolder.appending(path: "gallery-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -485,9 +629,43 @@ private final class Stage {
         }
     }
 
-    func show() async throws {
+    /// Finished imports of other cards and days beside the one just made, one needing attention.
+    func fillHistory() {
+        let calendar = Calendar.current
+        func day(_ daysAgo: Int, _ hour: Int, _ minute: Int) -> Date {
+            calendar.date(byAdding: .day, value: -daysAgo, to: calendar.date(bySettingHour: hour, minute: minute, second: 0, of: .now)!)!
+        }
+        let imports: [(card: String, started: Date, changes: [String: Any])] = [
+            ("XT5_CARD1", day(0, 10, 24), [:]),
+            ("XT5_CARD2", day(1, 18, 5), ["card": "erased"]),
+            ("GOPRO_A", day(3, 9, 40), ["unread": ["DCIM/100TAKUP/DSC_0105.JPG", "DCIM/100TAKUP/DSC_0112.JPG"]]),
+            ("XT5_CARD1", day(9, 16, 12), ["card": "partlyErased"]),
+        ]
+        let job = importer.history[0]
+        importer.jobs = imports.enumerated().map { index, made in
+            var json = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as! [String: Any]
+            if index > 0 { json["id"] = UUID().uuidString }
+            json["cardName"] = made.card
+            json["started"] = made.started.timeIntervalSinceReferenceDate
+            json["finished"] = made.started.addingTimeInterval(600).timeIntervalSinceReferenceDate
+            json.merge(made.changes) { $1 }
+            return try! JSONDecoder().decode(ImportRecord.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+    }
+
+    /// Puts away the card's receipt, or whatever stands for the card's part being done with.
+    func hideStatus() {
+        importer.dismissCardReceipt()
+    }
+
+    func showImports(_ shown: Bool) {
+        Sandbox.defaults.set(shown, forKey: ImportsPanel.isShownKey)
+    }
+
+    /// `largeText` sets the second of the accessibility text sizes, on iOS.
+    func show(largeText: Bool = false) async throws {
         #if os(macOS)
-        let window = NSWindow.forTesting(size: Self.size, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
+        let window = NSWindow.forGallery(size: Self.size, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
         window.toolbarStyle = .unified
         window.titleVisibility = .hidden
         let view = NSHostingView(rootView: ContentView(
@@ -497,11 +675,13 @@ private final class Stage {
         view.sizingOptions = []
         window.contentView = view
         window.setContentSize(Self.size)
-        window.appearance = NSAppearance(named: .aqua)
         window.orderFrontOffScreen()
         #else
-        let window = try UIWindow.showing(PadContentView(model: model, access: CardAccess(), showingSettings: .constant(false)))
+        let toggles = toggles
+        let showingSettings = Binding(get: { toggles.showingSettings }, set: { toggles.showingSettings = $0 })
+        let window = try UIWindow.showing(PadContentView(model: model, access: CardAccess(), showingSettings: showingSettings))
         window.overrideUserInterfaceStyle = .light
+        if largeText { window.traitOverrides.preferredContentSizeCategory = .accessibilityLarge }
         #endif
         self.window = window
         try await Task.sleep(for: .seconds(2.5))
@@ -510,23 +690,99 @@ private final class Stage {
     func save(_ name: String, _ caption: String, dark: Bool = false) async throws {
         let window = try #require(window)
         try await Task.sleep(for: .seconds(1.5))
-        try write(window.picture(), name, caption)
+        try await shoot(window, name, caption)
         guard dark else { return }
         window.setDark(true)
         try await Task.sleep(for: .seconds(1.5))
-        try write(window.picture(), "\(name)-dark", "\(caption) (dark)")
+        try await shoot(window, "\(name)-dark", "\(caption) (dark)")
         window.setDark(false)
         try await Task.sleep(for: .seconds(0.8))
     }
 
+    private func shoot(_ window: TestWindow, _ name: String, _ caption: String) async throws {
+        #if os(macOS)
+        // Sheets come in after the window, as windows of their own that haven't yet been told they're active.
+        if window.attachedSheet != nil {
+            window.drawSheetsActive()
+            try await Task.sleep(for: .seconds(0.5))
+        }
+        try write(window.picture(), name, caption)
+        #else
+        try write(window.picture(), name, caption)
+        try await shootDevice(name, caption)
+        #endif
+    }
+
+    /// Imports, as a panel beside the card, or the iPhone's tab.
+    func saveImports(_ name: String, _ caption: String, dark: Bool = false) async throws {
+        #if os(iOS)
+        if Device.isPhone {
+            let tabs = try #require(window?.rootViewController.flatMap(Self.tabBarController))
+            tabs.selectedIndex = 1
+            try await Task.sleep(for: .seconds(1))
+            try await save(name, "Imports tab: \(caption)", dark: dark)
+            tabs.selectedIndex = 0
+            return
+        }
+        #endif
+        showImports(true)
+        try await save(name, caption, dark: dark)
+    }
+
+    /// Presses a sheet's default button, as Return or a tap would.
+    func pressDefaultButton(_ label: String) async throws {
+        let window = try #require(window)
+        #if os(macOS)
+        let sheet = try #require(window.attachedSheet)
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: sheet.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+            isARepeat: false, keyCode: 36))
+        if !sheet.performKeyEquivalent(with: event) { sheet.sendEvent(event) }
+        #else
+        let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        let enable = try #require(dlsym(library, "_AXSSetAutomationEnabled"))
+        unsafeBitCast(enable, to: (@convention(c) (Int32) -> Void).self)(1)
+        defer { unsafeBitCast(enable, to: (@convention(c) (Int32) -> Void).self)(0) }
+        try await Task.sleep(for: .seconds(0.5))
+        func find(in element: NSObject) -> NSObject? {
+            if element.isAccessibilityElement, element.accessibilityLabel == label { return element }
+            let children = element.accessibilityElements ?? (element as? UIView)?.subviews ?? []
+            return children.compactMap { $0 as? NSObject }.lazy.compactMap(find).first
+        }
+        let button = try #require(find(in: window), "No \(label) button")
+        #expect(button.accessibilityActivate())
+        #endif
+        try await Task.sleep(for: .seconds(1))
+    }
+
     #if os(macOS)
+    /// Each pane of the Settings window, in a window of its own as the Settings scene isn't open in tests.
+    func saveSettings() async throws {
+        let panes: [(SettingsView.Pane, String)] = [(.general, "General"), (.destination, "Destination"), (.network, "Network"), (.about, "About")]
+        for (index, (pane, title)) in panes.enumerated() {
+            Sandbox.defaults.set(pane.rawValue, forKey: SettingsView.paneKey)
+            let view = NSHostingView(rootView: SettingsView(destinations: model.destinations, sync: model.sync, importer: importer, updater: nil)
+                .defaultAppStorage(Sandbox.defaults))
+            view.sceneBridgingOptions = .all
+            let settings = NSWindow.forGallery(size: CGSize(width: 520, height: 560), styleMask: [.titled, .closable, .fullSizeContentView])
+            settings.toolbarStyle = .preference
+            settings.title = title
+            settings.contentView = view
+            settings.orderFrontOffScreen()
+            defer { settings.close() }
+            try await Task.sleep(for: .seconds(1.5))
+            let letter = String(UnicodeScalar(UInt8(ascii: "a") + UInt8(index)))
+            try write(settings.picture(), "25\(letter)-settings-\(pane.rawValue)", "Settings window, \(title)")
+        }
+    }
+
     func saveMenu(_ name: String, _ caption: String) async throws {
         let size = CGSize(width: 280, height: 300)
         let view = NSHostingView(rootView: UploadsMenu(importer: importer, waitsForCards: false)
             .background(Color(nsColor: .windowBackgroundColor))
             .defaultAppStorage(Sandbox.defaults))
-        let menu = NSWindow.forTesting(size: size)
-        menu.appearance = NSAppearance(named: .aqua)
+        let menu = NSWindow.forGallery(size: size)
         menu.contentView = view
         menu.setContentSize(view.fittingSize)
         menu.orderFrontOffScreen()
@@ -534,17 +790,44 @@ private final class Stage {
         try await Task.sleep(for: .seconds(1))
         menu.setContentSize(view.fittingSize)
         view.layoutSubtreeIfNeeded()
-        try write(view.png(), name, caption)
+        try await Task.sleep(for: .seconds(0.3))
+        try write(menu.picture(), name, caption)
     }
     #else
+    func saveSettings() async throws {
+        let window = try #require(window)
+        if Device.isPhone {
+            let tabs = try #require(window.rootViewController.flatMap(Self.tabBarController))
+            tabs.selectedIndex = 2
+            try await Task.sleep(for: .seconds(1.5))
+            try await shoot(window, "25-settings", "Settings tab")
+            tabs.selectedIndex = 0
+        } else {
+            toggles.showingSettings = true
+            try await Task.sleep(for: .seconds(2))
+            try await shoot(window, "25-settings", "Settings sheet")
+            toggles.showingSettings = false
+        }
+    }
+
     func savePhoneTabs(_ name: String, _ state: String) async throws {
         let window = try #require(window)
-        try write(window.picture(), "\(name)-1-status", "Card tab with the status line, \(state)")
+        try await shoot(window, "\(name)-1-status", "Card tab with the status line, \(state)")
         let tabs = try #require(window.rootViewController.flatMap(Self.tabBarController))
         tabs.selectedIndex = 1
         try await Task.sleep(for: .seconds(2))
-        try write(window.picture(), "\(name)-2-imports", "Imports tab, \(state)")
+        try await shoot(window, "\(name)-2-imports", "Imports tab, \(state)")
         tabs.selectedIndex = 0
+    }
+
+    /// With `TAKEUP_DEVICE_SHOTS` set, the simulator's own picture of its screen as well, which
+    /// `Tools/upload-gallery.sh` takes when asked by a file left in the folder.
+    private func shootDevice(_ name: String, _ caption: String) async throws {
+        guard ProcessInfo.processInfo.environment["TAKEUP_DEVICE_SHOTS"]?.isEmpty == false else { return }
+        let request = try Self.folder.appending(path: "\(name)-device.request")
+        try Data().write(to: request)
+        try await until("the simulator's picture of \(name) is taken", timeout: .seconds(30)) { !request.fileExists }
+        try note("\(name)-device.png", "\(caption) (the simulator's own picture)")
     }
 
     private static func tabBarController(in controller: UIViewController) -> UITabBarController? {
@@ -554,10 +837,13 @@ private final class Stage {
     #endif
 
     private func write(_ png: Data, _ name: String, _ caption: String) throws {
-        let folder = try Self.folder
-        try png.write(to: folder.appending(path: "\(name).png"))
-        let captions = folder.appending(path: "captions.tsv")
-        let line = Data("\(name).png\t\(caption)\n".utf8)
+        try png.write(to: Self.folder.appending(path: "\(name).png"))
+        try note("\(name).png", caption)
+    }
+
+    private func note(_ file: String, _ caption: String) throws {
+        let captions = try Self.folder.appending(path: "captions.tsv")
+        let line = Data("\(file)\t\(caption)\n".utf8)
         if let handle = try? FileHandle(forWritingTo: captions) {
             defer { try? handle.close() }
             try handle.seekToEnd()
@@ -569,20 +855,60 @@ private final class Stage {
 }
 
 #if os(macOS)
-private extension NSView {
-    func bitmap() throws -> NSBitmapImageRep {
-        layoutSubtreeIfNeeded()
-        let rep = try #require(bitmapImageRepForCachingDisplay(in: bounds))
-        cacheDisplay(in: bounds, to: rep)
-        return rep
+/// Gallery windows and their sheets draw as the key window of the active app, which the test
+/// runner never is, so that accent colours show as they do in use. SwiftUI makes its sheets'
+/// windows itself, so this is done to NSWindow rather than to a subclass, for gallery windows only.
+private enum ActiveLook {
+    static let identifier = NSUserInterfaceItemIdentifier("takeup.gallery")
+
+    static func isGallery(_ window: NSWindow) -> Bool {
+        var next: NSWindow? = window
+        while let window = next {
+            if window.identifier == identifier { return true }
+            next = window.sheetParent
+        }
+        return false
     }
 
-    func png() throws -> Data {
-        try #require(try bitmap().representation(using: .png, properties: [:]))
-    }
+    static let install: Void = {
+        typealias Getter = @convention(c) (NSWindow, Selector) -> Bool
+        for name in ["isKeyWindow", "isMainWindow", "_isKeyWindow", "_isKeyWindowIgnoringFocus", "_hasActiveAppearance",
+                     "_hasActiveAppearanceIgnoringKeyFocus", "_hasKeyAppearance", "_hasMainAppearance"] {
+            let selector = NSSelectorFromString(name)
+            guard let method = class_getInstanceMethod(NSWindow.self, selector) else { continue }
+            let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
+            let replacement: @convention(block) (NSWindow) -> Bool = { window in
+                isGallery(window) || original(window, selector)
+            }
+            method_setImplementation(method, imp_implementationWithBlock(replacement))
+        }
+    }()
 }
 
 private extension NSWindow {
+    /// Out of sight, drawn as active, and with the paper that `containerBackground(_:for: .window)`
+    /// puts behind the app's own windows, which it doesn't do outside a scene.
+    static func forGallery(size: CGSize, styleMask: NSWindow.StyleMask = .borderless) -> NSWindow {
+        ActiveLook.install
+        let window = forTesting(size: size, styleMask: styleMask)
+        window.identifier = ActiveLook.identifier
+        window.backgroundColor = NSColor(named: "Paper", bundle: Bundle(for: AppModel.self))
+        window.appearance = NSAppearance(named: .aqua)
+        return window
+    }
+
+    /// Tells sheets that came in after their window that they're active, as only a window that
+    /// becomes key is otherwise.
+    func drawSheetsActive() {
+        var next = attachedSheet
+        while let sheet = next {
+            for name in ["acquireKeyAppearance", "acquireMainAppearance"] where sheet.responds(to: NSSelectorFromString(name)) {
+                sheet.perform(NSSelectorFromString(name))
+            }
+            next = sheet.attachedSheet
+        }
+    }
+
     func setDark(_ dark: Bool) {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         self.appearance = appearance
@@ -634,11 +960,24 @@ private extension NSWindow {
         return session?["CGSSessionScreenIsLocked"] as? Bool == true
     }
 
-    /// As the window server draws it, since glass and materials are missing from a view's own drawing.
-    /// Looked up by name as the SDK no longer declares it; a process may capture its own windows.
+    /// As the window server draws it, since glass, materials and scrolling content are missing from
+    /// a view's own drawing. Looked up by name as the SDK doesn't declare them; a process may
+    /// capture its own windows.
     private func snapshot() throws -> CGImage {
-        // The window server draws nothing for a capture while the screen is locked: the view's own
-        // drawing then, which lacks glass and materials but shows everything else.
+        // The one capture the window server still answers while the screen is locked. Private, as
+        // CGWindowListCreateImage was before it went from the SDK.
+        typealias HardwareCapture = @convention(c) (Int32, UnsafePointer<UInt32>, Int32, UInt32) -> Unmanaged<CFArray>?
+        typealias Connection = @convention(c) () -> Int32
+        let process = UnsafeMutableRawPointer(bitPattern: -2)
+        if let capture = dlsym(process, "CGSHWCaptureWindowList"), let connection = dlsym(process, "CGSMainConnectionID") {
+            var id = UInt32(windowNumber)
+            let ignoreGlobalClipShape: UInt32 = 1 << 11
+            let images = unsafeBitCast(capture, to: HardwareCapture.self)(unsafeBitCast(connection, to: Connection.self)(), &id, 1, ignoreGlobalClipShape)?
+                .takeRetainedValue() as? [CGImage]
+            if let image = images?.first { return image }
+        }
+        // Otherwise nothing is drawn for a capture while the screen is locked: the view's own drawing
+        // then, which lacks glass, materials and scrolling content but shows everything else.
         if Self.isScreenLocked {
             let view = try #require(contentView?.superview ?? contentView)
             view.layoutSubtreeIfNeeded()

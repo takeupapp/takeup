@@ -20,16 +20,48 @@ out=${2:-build/gallery}
 mkdir -p $out
 out=${out:A}
 
+# The simulator's own picture of its screen, taken whenever a test leaves NAME-device.request in the
+# folder, to set beside the test's drawing of its window.
+shoot_device() {
+    local folder=$1 name=$2 udid
+    [[ $name =~ '^[0-9A-F-]{36}$' ]] && udid=$name
+    while :; do
+        for request in $folder/*-device.request(N); do
+            udid=${udid:-$(xcrun simctl list devices booted | grep -F "    $name (" | grep -oE '[0-9A-F-]{36}' | head -1)}
+            [[ -n $udid ]] && xcrun simctl io $udid screenshot ${request%.request}.png >/dev/null 2>&1
+            rm -f $request
+        done
+        sleep 0.2
+    done
+}
+
 failed=()
+watcher=
+trap '[[ -n $watcher ]] && kill $watcher 2>/dev/null; true' EXIT
 for platform in $platforms; do
     mkdir -p $out/$platform
-    rm -f $out/$platform/*.png(N) $out/$platform/captions.tsv
-    TEST_RUNNER_TAKEUP_SCREENSHOTS=$out Tools/test.sh $platform TakeupTests/UploadGalleryTests || failed+=($platform)
+    rm -f $out/$platform/*.png(N) $out/$platform/*.request(N) $out/$platform/captions.tsv
+    device=
+    case $platform in
+        ipad) device=${TAKEUP_TEST_SIMULATOR:-iPad Pro 11-inch (M5)} ;;
+        iphone) device="iPhone 17" ;;
+    esac
+    if [[ -n $device ]]; then
+        shoot_device $out/$platform $device &
+        watcher=$!
+    fi
+    # TAKEUP_SETUP lets setup open in the sandbox, for the state with nothing set up.
+    TEST_RUNNER_TAKEUP_SCREENSHOTS=$out TEST_RUNNER_TAKEUP_SETUP=1 TEST_RUNNER_TAKEUP_DEVICE_SHOTS=${device:+1} \
+        Tools/test.sh $platform TakeupTests/UploadGalleryTests || failed+=($platform)
+    if [[ -n $watcher ]]; then
+        kill $watcher 2>/dev/null || true
+        watcher=
+    fi
     [[ -s $out/$platform/captions.tsv ]] || failed+=("$platform (no pictures)")
 done
 
 thumbs=$(mktemp -d)
-trap 'rm -rf $thumbs' EXIT
+trap 'rm -rf $thumbs; [[ -n $watcher ]] && kill $watcher 2>/dev/null; true' EXIT
 index=$out/index.html
 {
     cat <<'HTML'
