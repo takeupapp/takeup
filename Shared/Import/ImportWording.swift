@@ -17,31 +17,30 @@ nonisolated struct StatusLine: Equatable, Sendable {
     let text: String
     let symbol: String
     let tone: Tone
+    /// How far an upload has got, shown beside the words.
+    var percent: Int?
+}
+
+/// The whole of how importing goes in a line or two, which opens the status screen: whether the card
+/// can come out, and beside or under it how the upload goes.
+nonisolated struct StatusSummary: Equatable, Sendable {
+    let symbol: String
+    let tone: ImportStatus.Tone
+    let title: String
+    var detail: String?
+    var percent: Int?
+
+    var spoken: String { [title, detail, percent.map { "\($0)%" }].compactMap(\.self).joined(separator: ", ") }
 }
 
 /// A card Takeup is working on: see `Importer.cardAtWork`.
 nonisolated struct CardWork: Equatable {
-    static let erasing = "Checking each shot against its copy, then erasing it"
+    static let erasing = "Checking, then erasing it"
 
     let job: ImportRecord.ID?
     let cardName: String
     let doing: String
     let state: CardState
-}
-
-/// One of the steps the import sheet lists.
-nonisolated struct ImportStep: Equatable, Sendable {
-    enum State: Equatable, Sendable {
-        case done
-        /// What the sheet's bar shows, or what it waits on.
-        case now
-        /// Going on behind the sheet, and followed in Imports.
-        case behind
-        case toCome
-    }
-
-    let title: String
-    let state: State
 }
 
 /// Why an import isn't uploading just now, on its row in Imports.
@@ -64,31 +63,6 @@ nonisolated struct ImportSummary: Equatable, Sendable {
 }
 
 extension Importer {
-    /// The steps of the import in hand: only those it has, the upload going on behind.
-    var steps: [ImportStep] {
-        let isUploaded = currentJob.map { uploadProgress(of: $0) >= 1 } ?? false
-        return Self.steps(for: step, readsCard: readsCard, eraseMode: eraseMode, destination: destination, isUploaded: isUploaded)
-    }
-
-    static func steps(for step: Step, readsCard: Bool, eraseMode: EraseMode, destination: Destination, isUploaded: Bool) -> [ImportStep] {
-        let isCopied = step != .copying
-        var steps = [ImportStep(
-            title: readsCard ? (isCopied ? "Read and checked" : "Reading the card") : (isCopied ? "Copied to this \(Device.name) and checked" : "Copying to this \(Device.name)"),
-            state: isCopied ? .done : .now
-        )]
-        if eraseMode == .now {
-            steps.append(step == .cleaning ? ImportStep(title: "Checking the card, then erasing it", state: .now) : ImportStep(title: "Erase the card", state: .toCome))
-        }
-        steps.append(
-            !isCopied ? ImportStep(title: destination.sendTo, state: .toCome)
-                : isUploaded ? ImportStep(title: destination.sent, state: .done)
-                : ImportStep(title: destination.sending, state: .behind)
-        )
-        if eraseMode == .afterUpload { steps.append(ImportStep(title: "Erase the card", state: .toCome)) }
-        // What's done reads first, so a check never shows under something already behind it.
-        return steps.filter { $0.state == .done } + steps.filter { $0.state != .done }
-    }
-
     /// The card being copied or erased, which Imports lists with the uploads in progress.
     var cardAtWork: CardWork? {
         switch (step, activity) {
@@ -104,18 +78,46 @@ extension Importer {
         }
     }
 
-    /// How uploading goes, or that it all arrived; nil when there's nothing to say. `showsPercent` is
-    /// off where Imports shows the same upload's bar.
-    func uploadStatus(showsPercent: Bool) -> StatusLine? {
+    /// How far `cardAtWork` has got.
+    var cardWorkProgress: Double {
+        step == .copying ? copyProgress : Double(filesChecked) / Double(max(filesToCheck, 1))
+    }
+
+    /// What the status bar says, given the state of the card that's open, if there's anything to say of
+    /// it. Nil when there's nothing to say of any import.
+    func statusSummary(openCard: CardState?) -> StatusSummary? {
+        let upload = uploadStatus
+        let work = cardAtWork
+        if let upload, upload.tone == .attention {
+            return StatusSummary(symbol: upload.symbol, tone: .trouble, title: upload.text, detail: (work?.state ?? openCard)?.title)
+        }
+        if let card = work?.state ?? openCard, card.tone != .quiet {
+            let tone: ImportStatus.Tone = card.tone == .keep ? .keep : .done
+            func summary(_ detail: String?, _ progress: Double?) -> StatusSummary {
+                StatusSummary(symbol: card.symbol, tone: tone, title: card.title, detail: detail, percent: progress.map { min(99, $0.wholePercent) })
+            }
+            if let work { return summary(work.doing, cardWorkProgress) }
+            return StatusSummary(symbol: card.symbol, tone: tone, title: card.title, detail: upload?.text ?? card.reason?.capitalizedFirst, percent: upload?.percent)
+        }
+        guard let upload else { return nil }
+        let pending = pendingJobs
+        let detail: String? = if upload.tone == .done { nil }
+            else if pending.count > 1 { "\(pending.count) imports" }
+            else { pending.first.map { "\($0.shots) \($0.shots == 1 ? "shot" : "shots") from \($0.cardName)" } }
+        return StatusSummary(symbol: upload.symbol, tone: upload.tone == .done ? .done : .working, title: upload.text, detail: detail, percent: upload.percent)
+    }
+
+    /// How uploading goes, or that it all arrived; nil when there's nothing to say.
+    var uploadStatus: StatusLine? {
         switch activity {
         case .uploading:
             let sending = uploadingTo?.sending ?? "Uploading"
-            return StatusLine(text: showsPercent ? "\(sending) \(Int(uploadProgress * 100))%" : sending, symbol: "arrow.up.circle", tone: .plain)
+            return StatusLine(text: sending, symbol: Symbol.upload, tone: .plain, percent: min(99, uploadProgress.wholePercent))
         case .erasing(let id):
             return StatusLine(text: "Erasing \(job(id)?.cardName ?? "a card")", symbol: "sdcard", tone: .plain)
         case .stopped(let problem):
             if let stuck = givenUp.first.flatMap(job) {
-                return StatusLine(text: "Stopped \(target(stuck.destination).destination.sending.lowercasedFirst)", symbol: "exclamationmark.triangle.fill", tone: .attention)
+                return StatusLine(text: "Stopped \(target(stuck.destination).destination.sending.lowercasedFirst)", symbol: Symbol.trouble, tone: .attention)
             }
             if let erase = eraseTrouble, erase.trouble.hasGivenUp || erase.trouble.problem == problem {
                 return Self.eraseStatus(erase.trouble, cardName: erase.job.cardName)
@@ -125,7 +127,7 @@ extension Importer {
             }
             return StatusLine(text: problem.title, symbol: problem.symbol, tone: .plain)
         case .idle:
-            return uploadReceipt.map { StatusLine(text: $0.shortTitle, symbol: "checkmark.circle.fill", tone: .done) }
+            return uploadReceipt.map { StatusLine(text: $0.shortTitle, symbol: Symbol.done, tone: .done) }
         }
     }
 
@@ -137,7 +139,7 @@ extension Importer {
 
     nonisolated static func eraseStatus(_ trouble: UploadTrouble, cardName: String) -> StatusLine {
         if trouble.hasGivenUp {
-            return StatusLine(text: "Stopped before erasing \(cardName)", symbol: "exclamationmark.triangle.fill", tone: .attention)
+            return StatusLine(text: "Stopped before erasing \(cardName)", symbol: Symbol.trouble, tone: .attention)
         }
         if case .waiting(let destination) = trouble.problem {
             return StatusLine(text: "Waiting for \(destination.phrase) to erase \(cardName)", symbol: trouble.problem.symbol, tone: .plain)
@@ -196,8 +198,7 @@ extension Importer {
         if !job.hasStaged { return job.waitsForPhotos ? "Adding to Photos" : destination.sent }
         let sent = uploadedBytes(of: job).formatted(.byteCount(style: .file, spellsOutZero: false))
         let total = job.totalBytes.formatted(.byteCount(style: .file))
-        if activity == .uploading(job.id) { return "\(destination.sendingVerb) \(sent) of \(total)" }
-        if troubleNote(for: job) != nil { return "\(sent) of \(total) sent" }
+        if activity == .uploading(job.id) || troubleNote(for: job) != nil { return "\(sent) of \(total)" }
         return "Waiting its turn, \(total) to send"
     }
 
@@ -210,7 +211,7 @@ extension Importer {
 
     /// What the menu bar's window and the iPad's background task say is going on.
     var headline: String {
-        if let status = uploadStatus(showsPercent: false), status.tone != .done { return status.text }
+        if let status = uploadStatus, status.tone != .done { return status.text }
         if step == .copying { return "Copying \(cardName) to this \(Device.name)" }
         if !pendingJobs.isEmpty { return nextDestination.sending }
         if isRemovingTestFiles { return "Removing test files" }
@@ -220,14 +221,11 @@ extension Importer {
 }
 
 nonisolated extension CopyAhead {
-    /// Copying ahead isn't importing, which the status bar mustn't let it look like.
-    static func status(of state: State, progress: Double, totalBytes: Int64, showsPercent: Bool = true) -> StatusLine? {
-        switch state {
-        case .copying: StatusLine(text: "Copying ahead\(showsPercent ? " \(Int(progress * 100))%" : ""), not imported yet", symbol: "arrow.down.circle", tone: .plain)
-        case .done where totalBytes > 0: StatusLine(text: "Copied ahead, not imported yet", symbol: "arrow.down.circle", tone: .plain)
-        case .outOfRoom: StatusLine(text: "Low on space, copying ahead stopped", symbol: "exclamationmark.triangle.fill", tone: .attention)
-        case .idle, .done: nil
-        }
+    /// Said only when it stops for want of room: it changes nothing that's asked of the user, and how
+    /// far it has got would look like importing.
+    static func status(of state: State) -> StatusLine? {
+        guard case .outOfRoom = state else { return nil }
+        return StatusLine(text: "This \(Device.name) is low on space", symbol: Symbol.trouble, tone: .attention)
     }
 }
 

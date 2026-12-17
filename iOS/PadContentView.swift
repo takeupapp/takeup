@@ -27,6 +27,9 @@ struct PadContentView: View {
     @State private var refusal: CardAccess.Refusal?
     @State private var removedCard: String?
     @State private var removalMessage = ""
+    /// The card last pulled out with nothing lost by it, which the window says without asking for an OK.
+    @State private var lastRemoved: String?
+    @State private var gridWidth: CGFloat = 0
     @State private var arrowRepeat: Task<Void, Never>?
     @State private var statusBarHeight: CGFloat = 0
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
@@ -57,7 +60,7 @@ struct PadContentView: View {
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { session.layout.windowOrigin = $0 }
         .coordinateSpace(.named(LayoutTracker.space))
         .background {
-            KeyboardFallback(isEnabled: hasKeyboard && !showingSettings && !showingSetup && model.plan == nil && !model.importer.isBusy && model.importer.cardReceipt == nil && !choosingCard,
+            KeyboardFallback(isEnabled: hasKeyboard && !showingSettings && !showingSetup && model.plan == nil && model.importer.statusShown == nil && !choosingCard,
                              windowHasKeyboard: keyboardFocus, onKey: fallbackKey)
         }
         .environment(\.hasKeyboard, hasKeyboard)
@@ -91,7 +94,7 @@ struct PadContentView: View {
             }
         }
         .fileDialogDefaultDirectory(access.pickerStart)
-        .importFlow(model)
+        .importFlow(model, showImports: Device.isPhone ? { phoneTab = .imports } : nil)
         .cardReportAlert(cardReport)
         .sheet(isPresented: Device.isPhone ? .constant(false) : $showingSettings) {
             SettingsView(model: model)
@@ -116,6 +119,9 @@ struct PadContentView: View {
             Button("OK") {}
         } message: { refusal in
             Text(refusal.message)
+        }
+        .onChange(of: session.source) { _, source in
+            if source != nil { lastRemoved = nil }
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else {
@@ -145,8 +151,9 @@ struct PadContentView: View {
     private var padLayout: some View {
         NavigationStack {
             workspace
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    StatusBar(session: session, library: model.library, importer: model.importer)
+                    StatusBar(session: session, library: model.library, importer: model.importer, explainLowSpace: { model.showingLowSpace = true })
                 }
                 .toolbar { toolbar }
                 .navigationBarTitleDisplayMode(.inline)
@@ -201,7 +208,7 @@ struct PadContentView: View {
 
     private var phoneStatus: StatusBar {
         StatusBar(session: session, library: model.library, importer: model.importer, isCompact: true,
-                  showImports: { phoneTab = .imports }, showSettings: { phoneTab = .settings })
+                  explainLowSpace: { model.showingLowSpace = true }, showSettings: { phoneTab = .settings })
     }
 
     private var workspace: some View {
@@ -209,7 +216,7 @@ struct PadContentView: View {
             if let visit = SampleShots.visit {
                 NoSampleCardView { open(visit.card) }
             } else {
-                NoCardView(destination: model.destinations.needsSetup ? nil : model.destinations.current,
+                NoCardView(removed: lastRemoved, destination: model.destinations.needsSetup ? nil : model.destinations.current,
                            chooseCard: { choosingCard = true }, setUp: { model.setupPutOff = false },
                            testCards: testCards, open: open)
             }
@@ -307,6 +314,7 @@ struct PadContentView: View {
                 Button("Open Sample Card", systemImage: "sdcard") { open(visit.card) }
             } else {
                 Button("Open Card", systemImage: "sdcard") { choosingCard = true }
+                    .disabled(model.importer.isBusy)
             }
             ForEach(testCards, id: \.self) { card in
                 Button("Open \(card.lastPathComponent)", systemImage: "testtube.2") { open(card) }
@@ -318,6 +326,7 @@ struct PadContentView: View {
                     session.close()
                     access.close()
                 }
+                .disabled(model.importer.isBusy)
             }
         } label: {
             // Spelled out: a toolbar shows a `Label` as its icon alone.
@@ -330,16 +339,20 @@ struct PadContentView: View {
         .accessibilityLabel(session.shownName.map { "\(session.past == nil ? "Card" : "Import from"), \($0)" } ?? "No Card")
     }
 
+    /// With Imports open on an upright iPad, what's used least goes into the More menu, so that the
+    /// tabs and Import always have room.
+    private var isNarrow: Bool { gridWidth > 0 && gridWidth < 700 }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            cardMenu(named: true)
+            cardMenu(named: !isNarrow)
         }
         ToolbarItem(placement: .principal) {
-            if session.source != nil { TabPicker(session: session) }
+            if session.source != nil { TabPicker(session: session, isCompact: isNarrow) }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if session.source != nil, session.past == nil {
+            if session.source != nil, session.past == nil, !isNarrow {
                 Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
                     .disabled(!session.canUndo)
                     .help(session.undoTitle)
@@ -348,7 +361,7 @@ struct PadContentView: View {
                 if session.isPicking {
                     pickingButtons
                 } else {
-                    SortMenu()
+                    if !isNarrow { SortMenu() }
                     // Shots already on the NAS are only there to look at.
                     if session.tab != .onNAS {
                         Button("Select") {
@@ -360,10 +373,15 @@ struct PadContentView: View {
                 }
             }
             Menu {
+                if isNarrow, session.source != nil {
+                    Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+                        .disabled(!session.canUndo)
+                }
                 Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
                     .disabled(!session.canRedo)
+                if isNarrow, session.source != nil { SortMenu() }
                 Divider()
-                Button("Settings", systemImage: "gear") { showingSettings = true }
+                Button("Settings", systemImage: "gearshape") { showingSettings = true }
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
             }
@@ -429,8 +447,9 @@ struct PadContentView: View {
         case .copying, .cleaning: ""
         case .idle where isDone: ""
         case .choosing: "Nothing on it was changed. Put it back in to choose whether to erase it."
-        default: "How you sorted it is kept for when you put it back in."
+        default: ""
         }
+        lastRemoved = model.importer.step == .idle && unerased == nil && !isDone ? name : nil
         ActivityLog.note("card", "\(name) was removed (import: \(model.importer.step)), so it's being closed")
         model.importer.cardRemoved(source)
         if isDone { model.importer.forgetDoneCard() }
@@ -518,6 +537,8 @@ struct PadContentView: View {
 }
 
 private struct NoCardView: View {
+    /// The card just pulled out, before anything was done with it.
+    let removed: String?
     /// Where imports go; nil until that's set up.
     let destination: Destination?
     let chooseCard: () -> Void
@@ -533,7 +554,9 @@ private struct NoCardView: View {
         ContentUnavailableView {
             Label("Open a Camera Card", systemImage: "sdcard")
         } description: {
-            if verticalSizeClass != .compact {
+            if let removed {
+                Text("\(removed) was removed. How you sorted it is kept.")
+            } else if verticalSizeClass != .compact {
                 Text("Connect a card reader, then choose the card in Files.")
             }
         } actions: {

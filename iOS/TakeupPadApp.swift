@@ -47,7 +47,7 @@ struct TakeupPadApp: App {
                 Button("Settings…") { showingSettings = true }
                     .keyboardShortcut(",")
                     // Another sheet is up.
-                    .disabled(model.showsSetup || model.plan != nil || model.importer.isBusy)
+                    .disabled(model.showsSetup || model.plan != nil || model.importer.statusShown != nil)
             }
         }
     }

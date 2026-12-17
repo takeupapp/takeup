@@ -44,6 +44,7 @@ extension Importer {
         doneCard = nil
         cardReceipt = nil
         uploadReceipt = nil
+        pickedStatus = nil
         choice = CardChoice(card: card, volume: plan.visit.volume, shots: plan.cardShots, filesToConfirm: plan.filesToConfirm, destination: plan.destination)
         readsCard = plan.readsCard
         // Nothing is ever only on this device, so nothing can be erased before it's uploaded.
@@ -55,10 +56,12 @@ extension Importer {
         shotsOnCard = plan.cardShots.count - (readsCard ? plan.rejected.count : 0)
         importedShots = plan.shots
         rejectedShots = readsCard ? 0 : plan.rejectedShots
+        shotsForPhotos = plan.photosShots.count
         copiedBytes = 0
         copyTotal = plan.importBytes + (readsCard ? 0 : plan.rejectBytes)
         shotsStaying = 0
         step = .copying
+        statusShown = .sheet
         updateKeepAwake()
         Self.note("Import from \(cardName) started: \(plan.shots) shots, \(plan.transfers.count) files (\(plan.importBytes.formatted(.byteCount(style: .file)))) to upload, \(plan.skipped.count) files already on the NAS, \(plan.rejectedShots) rejected shots (\(plan.rejectedFiles.count) files, \(plan.rejectBytes.formatted(.byteCount(style: .file)))) \(readsCard ? "left on the card" : "to the Rejected bin")")
         if readsCard {
@@ -102,7 +105,7 @@ extension Importer {
                     if eraseMode != .never {
                         tell("\(cardName) wasn't erased", "It was removed before it could be, so everything is still on it. Put it back in to choose what happens to it.")
                     }
-                    done()
+                    dismiss()
                 }
                 nudge()
             } catch {

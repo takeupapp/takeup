@@ -17,14 +17,8 @@ extension ImporterEraseTests {
         #expect(receipt.importID == importer.jobs.first?.id)
         #expect(receipt.card == card)
         #expect(receipt.cardName == "SANDCARD")
-        #expect(receipt.shots == 2)
-        #expect(receipt.rejectsSetAside == 1)
-        #expect(receipt.unread.isEmpty)
-        #expect(receipt.unreadWarning == nil)
         #expect(receipt.safety == .safeToRemove(isEjected: ejects))
-        #expect(receipt.title == CardState(.safeToRemove(isEjected: ejects), cardName: "SANDCARD").title)
-        #expect(receipt.detail.hasPrefix("2 shots and 1 reject are copied to this \(Device.name) and checked."))
-        #expect(receipt.detail.hasSuffix("Nothing on SANDCARD was changed."))
+        #expect(receipt.cardState.title == CardState(.safeToRemove(isEjected: ejects), cardName: "SANDCARD").title)
         // It's for showing alone.
         #expect(!importer.isBusy)
 
@@ -39,12 +33,13 @@ extension ImporterEraseTests {
         importer.finish(.eraseWhenUploaded)
         #expect(importer.cardReceipt?.safety == .neededUntilErased)
         #expect(importer.cardReceipt?.cardState.sentence == "Keep SANDCARD in until it's erased")
-        #expect(importer.cardReceipt?.detail.contains("It's erased once every shot is confirmed") == true)
+        #expect(importer.importStatus?.steps.map(\.kind) == [.copy, .upload, .erase])
+        #expect(importer.importStatus?.steps.last == ImportStep(kind: .erase, title: "Erase the card", state: .toCome))
         importer.startWorking()
         try await until("the card is erased") { importer.history.first?.card == .erased }
         try await until("it's safe to remove") { importer.cardReceipt?.safety.isSafeToRemove == true }
         #expect(importer.cardReceipt?.outcome == .erased)
-        #expect(importer.cardReceipt?.detail.hasSuffix("SANDCARD is erased.") == true)
+        #expect(importer.importStatus?.steps.last == ImportStep(kind: .erase, title: "Card erased", state: .done))
         #expect(importer.uploadReceipt?.arrivals.first?.importID == importer.history.first?.id)
         await importer.retire()
     }
@@ -92,27 +87,27 @@ extension ImporterEraseTests {
         importer.finish(.leave)
         #expect(importer.cardReceipt?.safety == .neededUntilUploaded)
         #expect(importer.cardReceipt?.cardState.sentence == "Keep SANDCARD in until it's uploaded")
-        #expect(importer.cardReceipt?.detail.contains("straight from the card") == true)
+        #expect(importer.importStatus?.steps.first?.title == "Read and checked")
 
         // Another card opened clears it, through `ImportFlow`; dismissing it does the same.
         importer.dismissCardReceipt()
         #expect(importer.cardReceipt == nil)
     }
 
-    /// Its sheet said the rest, so Done has no receipt follow it, but VoiceOver still hears that the card stays in.
-    @Test func doneWithACardReadFromSaysToLeaveItIn() async throws {
+    @Test func doneWithACardReadFromClosesTheStatusScreen() async throws {
         let importer = importer(setting: { .never })
         try await copyCard(importer, .never)
         let id = try #require(importer.jobs.first?.id)
         try importer.update(id) { $0.readsCard = card }
         importer.readsCard = true
-        let speak = Announcer.speak
-        defer { Announcer.speak = speak }
-        let said = Mutex<[String]>([])
-        Announcer.speak = { message, _ in if message.contains("SANDCARD") { said.withLock { $0.append(message) } } }
+        #expect(importer.importStatus?.title == "Keep SANDCARD in")
+        #expect(importer.importStatus?.subtitle == "Until it's uploaded")
         importer.finishReadingCard()
-        #expect(importer.cardReceipt == nil)
-        #expect(said.withLock { $0 } == ["Keep SANDCARD in until it's uploaded."])
+        #expect(importer.statusShown == nil)
+        // Which still says to leave it in when it's opened again.
+        importer.openStatus(in: .sheet)
+        #expect(importer.statusShown == .sheet)
+        #expect(importer.importStatus?.title == "Keep SANDCARD in")
     }
 }
 
@@ -191,7 +186,5 @@ struct UploadReceiptTests {
         importer.noteArrived(second)
         #expect(importer.uploadReceipt?.arrivals.map(\.cardName) == ["TWO", "ONE"])
         #expect(importer.uploadReceipt?.title == "All 3 shots from 2 cards are \(NAS.destination.located)")
-        importer.dismissUploadReceipt()
-        #expect(importer.uploadReceipt == nil)
     }
 }

@@ -14,8 +14,7 @@ struct CardStateTests {
     func importer() -> Importer { Importer(retryDelay: .milliseconds(5), eraseSetting: { .never }) { _, _ in } }
 
     func receipt(_ safety: CardSafety, volume: String? = "A") -> CardReceipt {
-        CardReceipt(importID: UUID(), card: card, volume: volume, cardName: "Untitled", shots: 3, rejectsSetAside: 0, unread: [],
-                    destination: NAS.destination, readsCard: false, safety: safety)
+        CardReceipt(importID: UUID(), card: card, volume: volume, cardName: "Untitled", safety: safety)
     }
 
     @Test func eachStateLooksOneOfTwoWaysOrStaysQuiet() {
@@ -112,7 +111,7 @@ struct CardStateTests {
         // Whatever is mounted there next hasn't been imported, as far as can be told without opening it.
         #expect(importer.safety(of: card) == .notImported)
         #expect(importer.cardReceipt?.safety == .safeToRemove(isEjected: true))
-        #expect(importer.cardReceipt?.title == "Untitled is ejected")
+        #expect(importer.cardReceipt?.cardState.title == "Untitled is ejected")
         // The Mac's empty window still says it was ejected.
         #expect(importer.doneCard?.isEjected == true)
     }
@@ -137,7 +136,7 @@ struct CardStateTests {
         #expect(importer.cardReceipt?.safety == .safeToRemove(isEjected: false))
         importer.doneCard = Importer.DoneCard(card: card, name: "Untitled", isEjected: true, volume: "A")
         #expect(importer.cardReceipt?.safety == .safeToRemove(isEjected: true))
-        #expect(importer.cardReceipt?.title == "Untitled is ejected")
+        #expect(importer.cardReceipt?.cardState.title == "Untitled is ejected")
     }
 
     /// Receipts are only for looking at: a Mac with its window closed still quits once uploads are done.
@@ -150,23 +149,5 @@ struct CardStateTests {
         #expect(!importer.isBusy)
         #expect(importer.canQuitUnasked)
         #expect(!importer.hasUnsentWork)
-    }
-
-    @Test func unreadFilesAreAWarningOnTheReceipt() {
-        let one = CardReceipt(importID: UUID(), card: card, volume: nil, cardName: "Untitled", shots: 3, rejectsSetAside: 0, unread: ["DSC_0001.JPG"],
-                              destination: NAS.destination, readsCard: false, safety: .safeToRemove(isEjected: false))
-        #expect(one.unreadWarning == "1 file couldn't be read, so it's still on the card and wasn't imported.")
-        let three = CardReceipt(importID: UUID(), card: card, volume: nil, cardName: "Untitled", shots: 3, rejectsSetAside: 0, unread: ["A", "B", "C"],
-                                destination: NAS.destination, readsCard: false, safety: .safeToRemove(isEjected: false))
-        #expect(three.unreadWarning == "3 files couldn't be read, so they're still on the card and weren't imported.")
-    }
-
-    /// A receipt still up when the upload ends says so, rather than that it carries on.
-    @Test func theReceiptFollowsTheUpload() {
-        var receipt = receipt(.safeToRemove(isEjected: false))
-        #expect(receipt.detail.contains("carries on in Imports"))
-        receipt.arrival = UploadReceipt.Arrival(importID: receipt.importID, cardName: receipt.cardName, shots: 3, destination: NAS.destination, claim: .checked)
-        #expect(receipt.detail.hasPrefix("3 shots are copied to this \(Device.name) and checked. Every shot is \(NAS.destination.located)."))
-        #expect(!receipt.detail.contains("carries on"))
     }
 }

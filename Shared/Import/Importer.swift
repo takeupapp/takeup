@@ -46,14 +46,26 @@ final class Importer {
     }
 
     var step: Step = .idle {
-        didSet { refreshCardReceipt() }
+        didSet {
+            refreshCardReceipt()
+            switch step {
+            case .choosing, .failed: statusShown = .sheet
+            case .idle, .copying, .cleaning: break
+            }
+        }
     }
+    /// Where the status screen is open, if it is: see `openStatus(in:)`.
+    var statusShown: StatusPlace?
+    /// The import it was opened on, rather than the last one.
+    var pickedStatus: ImportRecord.ID?
     /// The import in hand is uploaded straight from the card, as this device had no room to copy it.
     var readsCard = false
     var copiedBytes: Int64 = 0
     var copyTotal: Int64 = 0
     var importedShots = 0
     var rejectedShots = 0
+    /// Shots of the import in hand that are to be added to Photos as well.
+    var shotsForPhotos = 0
     /// What was chosen for the card last asked about couldn't be saved.
     var couldNotSaveChoice = false
     /// The card the current step is about.
@@ -84,10 +96,10 @@ final class Importer {
     var doneCard: DoneCard? {
         didSet { refreshCardReceipt() }
     }
-    /// The last card an import finished with or copied from, while it's shown; see `CardReceipt`.
+    /// The last card an import finished with or copied from, until another is opened; see `CardReceipt`.
     /// Only in memory, and nothing waits on it.
     var cardReceipt: CardReceipt?
-    /// The latest imports to arrive, while they're shown.
+    /// The latest imports to arrive, until they've been seen.
     var uploadReceipt: UploadReceipt?
 
     struct DoneCard: Equatable {

@@ -9,14 +9,15 @@ import SwiftUI
 
 extension View {
     /// The sheets, alerts and follow-ups around importing a card and recovering rejects, as both
-    /// apps' windows show them.
-    func importFlow(_ model: AppModel) -> some View {
-        modifier(ImportFlow(model: model))
+    /// apps' windows show them. `showImports` is for where they're a tab rather than a panel.
+    func importFlow(_ model: AppModel, showImports: (() -> Void)? = nil) -> some View {
+        modifier(ImportFlow(model: model, showImports: showImports))
     }
 }
 
 private struct ImportFlow: ViewModifier {
     @Bindable var model: AppModel
+    let showImports: (() -> Void)?
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
 
     private var session: CardSession { model.session }
@@ -28,18 +29,16 @@ private struct ImportFlow: ViewModifier {
                 ImportPlanView(plan: plan) { model.confirm(plan) }
                     .fittedSheet()
             }
-            // Once the card is dealt with, its receipt stays until it's dismissed or another card is opened.
-            .sheet(isPresented: Binding(get: { importer.isBusy || importer.cardReceipt != nil }, set: { if !$0 { importer.dismissCardReceipt() } })) {
-                ImportProgressView(importer: importer)
+            .sheet(isPresented: Binding(get: { importer.statusShown == .sheet }, set: { if !$0 { importer.hideStatus() } })) {
+                ImportStatusView(importer: importer) {
+                    if let showImports { showImports() } else { showsImports = true }
+                }
                     .fittedSheet()
             }
             .alert("This \(Device.name) is low on space", isPresented: $model.showingLowSpace) {
                 Button("OK") {}
             } message: {
                 Text("Takeup stopped copying the card to this \(Device.name) while you sort, to keep \(CopyAhead.freeSpaceFloor.formatted(.byteCount(style: .file))) free. You can still sort and import. Without room to copy the card first, shots are uploaded straight from it, so it has to stay in until they're all uploaded, and can't be erased before then.")
-            }
-            .onChange(of: CopyAhead.shared.state) { _, state in
-                if state == .outOfRoom { model.showingLowSpace = true }
             }
             .alert(
                 "Upload \(model.recovering.count) rejected \(model.recovering.count == 1 ? "shot" : "shots") to \(model.library.destination.phrase)?",
@@ -67,8 +66,6 @@ private struct ImportFlow: ViewModifier {
                 if can { model.offerCardChoice() }
             }
             .onChange(of: importer.step) { old, step in
-                // A card that's dealt with once it's copied goes straight past choosing.
-                if step == .choosing || old == .copying && (step == .idle || step == .cleaning) { showsImports = true }
                 model.keepErasing(from: old, to: step)
                 if step == .idle, old != .idle { Task { await model.reopenCardAfterImport() } }
             }
@@ -98,7 +95,7 @@ private struct RatingAsk: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     private var isDue: Bool {
-        SupportAsk.shared.state.wantsRating && scenePhase == .active && model.plan == nil && !model.importer.isBusy && model.importer.cardReceipt == nil
+        SupportAsk.shared.state.wantsRating && scenePhase == .active && model.plan == nil && !model.importer.isBusy && model.importer.statusShown == nil
     }
 
     func body(content: Content) -> some View {

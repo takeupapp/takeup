@@ -54,7 +54,7 @@ struct UploadsMenu: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(headline).font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            if !importer.pendingJobs.isEmpty {
+            if !importer.pendingJobs.isEmpty, importer.step == .idle {
                 ProgressView(value: importer.uploadProgress)
                     .accessibilityLabel(headline)
             }
@@ -69,7 +69,7 @@ struct UploadsMenu: View {
                     HStack {
                         Text(job.cardName)
                         Spacer()
-                        Text("\(Int(importer.uploadProgress(of: job) * 100))%")
+                        Text("\(min(99, importer.uploadProgress(of: job).wholePercent))%")
                             .monospacedDigit().foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
@@ -79,7 +79,7 @@ struct UploadsMenu: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let state = importer.cardState(of: job) {
-                        CardStateView(state: state, style: .inline)
+                        CardStateView(state: state)
                     }
                 }
                 .font(.callout)
@@ -91,7 +91,7 @@ struct UploadsMenu: View {
                         .foregroundStyle(trouble.hasGivenUp ? Color.marigold : .secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let state = importer.cardState(of: erase.job) {
-                        CardStateView(state: state, style: .inline)
+                        CardStateView(state: state)
                     }
                 }
                 .font(.callout)
@@ -138,7 +138,7 @@ extension Importer {
     var showsInMenuBar: Bool { step == .copying || !pendingJobs.isEmpty || waitsToErase || hasTestFilesToRemove }
 
     var menuBarSymbol: String {
-        if case .stopped(let problem) = activity, problem.needsUser { return "exclamationmark.icloud" }
+        if case .stopped(let problem) = activity, problem.needsUser { return "exclamationmark.triangle" }
         return "arrow.up.circle"
     }
 }

@@ -14,6 +14,8 @@ struct ImportPlanView: View {
     @AppStorage(TestCleaner.keepsKey) private var keepsTestFiles = false
     #endif
 
+    private static let width: CGFloat = 400
+
     var body: some View {
         #if os(iOS)
         if Device.isPhone { phoneSheet } else { padSheet }
@@ -23,8 +25,8 @@ struct ImportPlanView: View {
             buttons
         }
         // Grows to fit the details rather than cutting them off.
-        .frame(width: 440)
-        .frame(minHeight: 470)
+        .frame(width: Self.width)
+        .background(Color.paper)
         #endif
     }
 
@@ -36,8 +38,9 @@ struct ImportPlanView: View {
                 .scrollBounceBehavior(.basedOnSize)
             buttons
         }
-        .frame(width: 440)
-        .frame(minHeight: 470)
+        .frame(width: Self.width)
+        .frame(minHeight: 440)
+        .background(Color.paper)
     }
 
     /// The standard iPhone sheet: closed from its navigation bar, with the action in reach at
@@ -50,8 +53,8 @@ struct ImportPlanView: View {
                     confirmButton
                         .frame(maxWidth: .infinity)
                         .controlSize(.large)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, Space.sheet)
+                        .padding(.bottom, Space.icon)
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -59,39 +62,38 @@ struct ImportPlanView: View {
                     }
                 }
                 .navigationBarTitleDisplayMode(.inline)
+                .background(Color.paper)
         }
     }
     #endif
 
     private var summary: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 6) {
+        VStack(spacing: Space.group) {
+            VStack(spacing: Space.line * 2) {
                 Image(systemName: "sdcard.fill")
-                    .font(.system(size: 34))
+                    .font(.system(size: 44))
                     .foregroundStyle(.tint)
+                    .frame(height: 50)
                     .accessibilityHidden(true)
-                    .padding(.bottom, 4)
                 Text(plan.shots == 0 ? "Set aside rejects" : "Import \(plan.shots) \(plan.shots == 1 ? "shot" : "shots")")
-                    .font(.title2.weight(.semibold))
+                    .font(.sheetTitle)
                 Text(plan.shots == 0 ? "Nothing is selected to import" : "\(plan.importBytes.formatted(.byteCount(style: .file))) to \(plan.destination.name.isEmpty && plan.destination.kind == .smb ? "your NAS" : plan.destination.phrase)\(plan.destination.throughNote)")
                     .foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            .padding(.top, 26)
-            .padding(.bottom, 20)
+            .multilineTextAlignment(.center)
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Space.tile) {
                 if plan.shots > 0 {
                     SummaryRow(icon: "arrow.up.circle.fill", tint: .lake,
                                title: uploadsTo,
                                details: [
                                    toPhotos ? (plan.photosIncludesRaw ? "RAW files paired with their JPEG or HEIF" : "Without RAW files") : plan.destination.layout.summary(example: plan.newestShotDate),
-                                   plan.readsCard ? (toPhotos ? "Added straight from the card" : "Uploaded straight from the card and checked") : "Copied to this \(Device.name) and checked first",
                                ])
                     #if TEST_MODE
                     if Sandbox.isTestMode {
-                        SummaryRow(icon: "testtube.2", tint: .marigold, title: "Test Mode",
+                        SummaryRow(icon: "testtube.2", tint: .marigoldIcon, title: "Test Mode",
                                    details: [
                                        toPhotos ? "Goes to Test Mode's own folder instead of Photos, unless set otherwise in Testing" : "Goes to \(plan.destination.testPlace), and nothing else there is touched",
                                        toPhotos ? nil : keepsTestFiles ? "Kept until you remove the test files" : "Removed again once it's uploaded and checked",
@@ -99,21 +101,18 @@ struct ImportPlanView: View {
                     }
                     #endif
                 }
-                if PhotosOption.isOn(), plan.shots > 0, plan.photosShots.isEmpty, plan.photosSkipped == 0 {
-                    SummaryRow(icon: "photo.badge.plus", tint: .secondary, title: "Nothing going to Photos", details: [Self.photosHow])
-                }
                 if !plan.photosShots.isEmpty || plan.photosSkipped > 0 {
                     SummaryRow(icon: "photo.badge.plus", tint: .lake,
                                title: plan.photosShots.isEmpty ? "Nothing added to Photos" : "\(plan.photosShots.count) \(plan.photosShots.count == 1 ? "shot" : "shots") also added to Photos",
                                details: photosDetails)
                 }
                 if !plan.skipped.isEmpty {
-                    SummaryRow(icon: "checkmark.circle.fill", tint: .fern,
+                    SummaryRow(icon: "checkmark.circle.fill", tint: .fernIcon,
                                title: "\(plan.skipped.count) \(plan.skipped.count == 1 ? "file is" : "files are") already \(plan.destination.located)",
-                               details: [toPhotos ? "Takeup added them before, so they aren't added again" : "Skipped, so nothing is stored twice"])
+                               details: [toPhotos ? "They aren't added again" : "They aren't uploaded again"])
                 }
                 if !plan.leftOut.isEmpty {
-                    SummaryRow(icon: "sdcard.fill", tint: .marigold,
+                    SummaryRow(icon: "sdcard.fill", tint: .marigoldIcon,
                                title: "\(plan.leftOut.count) \(plan.leftOut.count == 1 ? "file stays" : "files stay") on the card",
                                details: leftOutDetails)
                 }
@@ -123,30 +122,30 @@ struct ImportPlanView: View {
                                details: rejectDetails)
                 }
                 if plan.readsCard, plan.hasRoomOnMac, plan.shots > 0 {
-                    SummaryRow(icon: "sdcard.fill", tint: .marigold,
+                    SummaryRow(icon: "sdcard.fill", tint: .marigoldIcon,
                                title: toPhotos ? "Keep the card in until its shots are added" : "Keep the card in until it's uploaded",
                                details: cardReadingDetails)
                 }
                 if !plan.hasRoomOnMac {
-                    SummaryRow(icon: "exclamationmark.triangle.fill", tint: .marigold,
+                    SummaryRow(icon: Symbol.trouble, tint: .marigoldIcon,
                                title: "Not enough space on this \(Device.name)",
                                details: spaceDetails)
                 }
                 if let problem = plan.destinationProblem {
-                    SummaryRow(icon: "xmark.octagon.fill", tint: .red, title: "Can't import to \(plan.destination.phrase)", details: [problem])
+                    SummaryRow(icon: Symbol.trouble, tint: .red, title: "Can't import to \(plan.destination.phrase)", details: [problem])
                 }
                 ForEach(warnings, id: \.self) { warning in
-                    SummaryRow(icon: "exclamationmark.triangle.fill", tint: .marigold, title: warning)
+                    SummaryRow(icon: Symbol.trouble, tint: .marigoldIcon, title: warning)
                 }
             }
-            .padding(.horizontal, 28)
-
-            Spacer(minLength: 20)
+            .sheetTile()
 
             EraseModePicker(destination: plan.destination, readsCard: plan.readsCard)
-                .padding(.horizontal, 28)
-                .padding(.bottom, 16)
+                .sheetTile()
         }
+        .padding(.horizontal, Space.sheet)
+        .padding(.top, Space.sheet)
+        .padding(.bottom, Space.group)
     }
 
     private var buttons: some View {
@@ -157,8 +156,8 @@ struct ImportPlanView: View {
             confirmButton
         }
         .controlSize(.large)
-        .padding(20)
-        .background(.bar)
+        .padding(.horizontal, Space.sheet)
+        .padding(.bottom, Space.sheet)
     }
 
     private var confirmButton: some View {
@@ -185,12 +184,6 @@ struct ImportPlanView: View {
         let share = destination.smb.share(testMode: Sandbox.isTestMode)
         return share.isEmpty ? "Uploads to \(destination.phrase)" : "Uploads to the “\(share)” share"
     }
-
-    #if os(macOS)
-    static let photosHow = "Click the Photos button on a shot, or press V, to add it to Photos as well"
-    #else
-    static let photosHow = "Tap the Photos button on a shot to add it to Photos as well"
-    #endif
 
     private var photosDetails: [String] {
         var details: [String] = []
@@ -228,9 +221,9 @@ struct ImportPlanView: View {
         if plan.readsCard {
             return ["There's no room to set them aside on this \(Device.name). They're still marked as rejects when you put the card in again, and erasing the card leaves them on it."]
         }
-        var details = ["Kept on this \(Device.name) for \(RejectedBin.keepDays) days in case you change your mind"]
+        var details = ["Kept on this \(Device.name) for \(RejectedBin.keepDays) days"]
         if plan.rejectsKeptEarlier > 0 {
-            details.append("\(plan.rejectsKeptEarlier) of them were already set aside by an earlier import and stay with it")
+            details.append("\(plan.rejectsKeptEarlier) set aside by an earlier import already")
         }
         return details
     }
@@ -240,13 +233,12 @@ struct ImportPlanView: View {
         let free = (plan.macFreeBytes ?? 0).formatted(.byteCount(style: .file))
         if toPhotos {
             return [
-                "This \(Device.name) has \(free) free, not the \(required) it takes to copy the import here first, so shots are added to Photos straight from the card.",
-                "Leave the card in until they're all added. If it's removed, adding waits until it's back. The card isn't erased, as Takeup can't check what it adds to Photos without copies of its own.",
+                "Copying it here first takes \(required), and this \(Device.name) has \(free) free.",
+                "The card isn't erased, as Takeup can't check what's in Photos without copies of its own.",
             ]
         }
         return [
-            "This \(Device.name) has \(free) free, not the \(required) it takes to copy the import here first, so shots are uploaded straight from the card.",
-            "Leave the card in until uploading finishes. If it's removed, uploading waits until it's back. The card can only be erased once its shots are uploaded and checked.",
+            "Copying it here first takes \(required), and this \(Device.name) has \(free) free.",
         ]
     }
 
@@ -288,17 +280,16 @@ private struct SummaryRow: View {
     var details: [String] = []
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.icon) {
             Image(systemName: icon)
-                .font(.title3)
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.medium))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: Space.line) {
+                Text(title).font(.rowTitle)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(details, id: \.self) { detail in
-                    Text(detail).font(.callout).foregroundStyle(.secondary)
+                    Text(detail).font(.detail).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

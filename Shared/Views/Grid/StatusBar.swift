@@ -4,15 +4,15 @@
 
 import SwiftUI
 
-/// Along the bottom of the window: the destination, the import, the card and a hint. On the
-/// iPhone, `isCompact` gives the one line that matters most, over the tab bar.
+/// Along the bottom of the window: how importing goes, which opens the status screen again, or else
+/// the destination. On the iPhone, `isCompact` gives the same over the tab bar, in two short lines.
 struct StatusBar: View {
     let session: CardSession
     let library: NASIndex
     let importer: Importer
     var isCompact = false
-    /// Shows imports, where they're a tab rather than a panel.
-    var showImports: (() -> Void)?
+    /// Says what running low on space means.
+    var explainLowSpace: () -> Void = {}
     /// Shows settings, where they're a tab rather than a sheet.
     var showSettings: (() -> Void)?
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
@@ -21,144 +21,89 @@ struct StatusBar: View {
         if isCompact { compactBar } else { fullBar }
     }
 
-    @ViewBuilder
-    private var compactBar: some View {
-        if let link = compactLink {
-            Button(action: link.go) { compactLine(isLink: true) }
-                .buttonStyle(.plain)
-                .accessibilityHint(link.hint)
-        } else {
-            compactLine(isLink: false)
-                .accessibilityElement(children: .combine)
-        }
-    }
-
-    /// A chevron, as on a list row, marks the line as going somewhere when tapped.
-    private func compactLine(isLink: Bool) -> some View {
-        HStack(spacing: 10) {
-            if case .upload = mostPressing, let status = importer.uploadStatus(showsPercent: false), let card = shownCardState {
-                // Two lines rather than lose whether the card can come out.
-                ViewThatFits(in: .horizontal) {
-                    if case .uploading = importer.activity {
-                        HStack(spacing: 10) {
-                            compactUploadLabel(status, card).frame(maxWidth: .infinity, alignment: .leading)
-                            // Beside the words, which leave out the percentage it shows.
-                            ProgressView(value: importer.uploadProgress)
-                                .frame(width: 70)
-                        }
-                    }
-                    compactUploadLabel(status, card).frame(maxWidth: .infinity, alignment: .leading)
-                    compactUploadLabel(status, card).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else if case .upload = mostPressing, case .uploading = importer.activity {
-                HStack(spacing: 10) {
-                    mostPressingLabel.frame(maxWidth: .infinity, alignment: .leading)
-                    ProgressView(value: importer.uploadProgress)
-                        .frame(width: 70)
-                }
-            } else {
-                mostPressingLabel
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if case .copyAhead = mostPressing, CopyAhead.shared.state == .copying {
-                    ProgressView(value: CopyAhead.shared.progress)
-                        .frame(width: 70)
-                }
-            }
-            if isLink {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }
-        }
-        .font(.footnote.weight(.medium))
-        .lineLimit(1)
-        .padding(.horizontal, 16)
-        .contentShape(Rectangle())
-    }
-
-    /// Where tapping the compact line goes: only where there's more to see about what it says.
-    private var compactLink: (go: () -> Void, hint: String)? {
-        switch mostPressing {
-        case .upload, .arrived:
-            showImports.map { ($0, "Shows imports") }
-        case .card(let state) where state.tone == .keep && importer.step == .idle:
-            showImports.map { ($0, "Shows imports") }
-        case .destination where library.status == .notConnected:
-            showSettings.map { ($0, "Shows settings") }
-        case .card, .copyAhead, .destination:
-            nil
-        }
-    }
-
-    private enum Subject {
-        case upload, card(CardState), arrived, copyAhead, destination
-    }
-
-    /// An upload that needs looking at, then a card that has to stay in, then an upload under way,
-    /// then everything having arrived, then a card that can come out, then copying ahead, then the
-    /// destination.
-    private var mostPressing: Subject {
-        if importer.uploadStatus(showsPercent: false)?.tone == .attention { return .upload }
-        let card = shownCardState
-        if let card, card.tone == .keep { return .card(card) }
-        if importer.activity != .idle { return .upload }
-        if importer.uploadReceipt != nil { return .arrived }
-        if let card, card.tone == .safe { return .card(card) }
-        if session.source != nil, session.past == nil, copyAheadStatus(showsPercent: false) != nil { return .copyAhead }
-        return .destination
-    }
-
-    @ViewBuilder
-    private var mostPressingLabel: some View {
-        switch mostPressing {
-        case .upload, .arrived: uploadLabel(showsPercent: false, onGlass: Self.isOnGlass)
-        case .card(let state): cardLabel(state)
-        case .copyAhead: copyAheadLabel(showsPercent: false)
-        case .destination: nasStatus
-        }
-    }
-
-    /// The upload, and in a few words whether the card can come out, e.g. "Uploading · safe to remove
-    /// SANDCARD" or "Stopped before erasing SANDCARD · it can come out". While uploading, the status is
-    /// always the plain verb, as `uploadStatus` gives it.
-    private func compactUploadLabel(_ status: StatusLine, _ card: CardState) -> some View {
-        let isUploading = if case .uploading = importer.activity { true } else { false }
-        let name = session.card.map(CardScanner.name(of:)) ?? ""
-        var words = isUploading ? card.sentence : card.title
-        if !name.isEmpty, status.text.contains(name) { words = words.replacingOccurrences(of: name, with: "it") }
-        if !words.hasPrefix(name) || name.isEmpty { words = words.lowercasedFirst }
-        // The bar beside it says where to; trouble keeps its own icon.
-        return Label {
-            Text("\(isUploading ? importer.uploadingTo?.sendingVerb ?? "Uploading" : status.text) · \(words)")
-        } icon: {
-            if isUploading {
-                Image(systemName: card.symbol).foregroundStyle(card.tone.color)
-            } else {
-                Image(systemName: status.symbol).foregroundStyle(status.tone.color)
-            }
-        }
-        .accessibilityLabel("\(importer.uploadStatus(showsPercent: true)?.text ?? status.text). \(card.spoken)")
-    }
-
-    /// Whether the compact line has more to say than that all is well, which is the only time
-    /// the iPhone gives it room over the tabs.
-    var hasNews: Bool {
-        if case .destination = mostPressing { return library.destination.isConfigured && library.status == .notConnected }
-        return true
-    }
+    private var summary: StatusSummary? { importer.statusSummary(openCard: shownCardState) }
+    private var lowSpace: StatusLine? { session.source == nil || session.past != nil ? nil : CopyAhead.status(of: CopyAhead.shared.state) }
 
     /// Whether the open card may come out, once that's worth saying: nothing while it hasn't been
-    /// imported, where copying ahead says so, and nothing once it's ejected, when it isn't open.
+    /// imported, and nothing once it's ejected, when it isn't open.
     private var shownCardState: CardState? {
         guard let card = session.card, session.past == nil else { return nil }
         let state = CardState(importer.safety(of: card), cardName: CardScanner.name(of: card))
         return state.tone == .quiet ? nil : state
     }
 
+    // MARK: iPhone
+
+    @ViewBuilder
+    private var compactBar: some View {
+        if let summary {
+            if importer.hasStatus {
+                Button { importer.openStatus(in: .sheet) } label: { compactLine(summary) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows how the import goes")
+            } else {
+                compactLine(summary).accessibilityElement(children: .combine)
+            }
+        } else if let lowSpace {
+            Button(action: explainLowSpace) {
+                compactLine(StatusSummary(symbol: lowSpace.symbol, tone: .trouble, title: lowSpace.text))
+            }
+            .buttonStyle(.plain)
+        } else if library.status == .notConnected, let showSettings {
+            Button(action: showSettings) { compactDestination }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows settings")
+        } else {
+            compactDestination
+        }
+    }
+
+    private var compactDestination: some View {
+        nasStatus
+            .font(.subheadline)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Space.tile)
+            .contentShape(.rect)
+    }
+
+    private func compactLine(_ summary: StatusSummary) -> some View {
+        HStack(spacing: Space.icon) {
+            Image(systemName: summary.symbol)
+                .font(.title3)
+                .foregroundStyle(summary.tone.color)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(summary.title).font(.subheadline.weight(.semibold))
+                if let detail = summary.detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let percent = summary.percent {
+                Text("\(percent)%").font(.subheadline.weight(.medium)).monospacedDigit()
+            }
+        }
+        // The bar it's in has the one height.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .padding(.horizontal, Space.tile)
+        .contentShape(.rect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(summary.spoken)
+    }
+
+    /// Whether the compact line has more to say than that all is well, which is the only time
+    /// the iPhone gives it room over the tabs.
+    var hasNews: Bool {
+        summary != nil || lowSpace != nil || library.destination.isConfigured && library.status == .notConnected
+    }
+
+    // MARK: Mac and iPad
+
     private var fullBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Space.tile) {
             #if TEST_MODE
             if Sandbox.isTestMode {
                 Label("Test Mode", systemImage: "testtube.2").font(.caption.weight(.semibold)).foregroundStyle(.marigoldBadgeText)
@@ -170,32 +115,30 @@ struct StatusBar: View {
                     .help("Data, log and destination are in \(Sandbox.root?.path(percentEncoded: false) ?? "")")
             }
             #endif
-            // Fewer things rather than cut-off ones, down to the one that matters most. While a card
-            // is in that an import has dealt with, whether it can come out is among them.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { statusItems(countingShots: true) }
-                HStack(spacing: 14) { statusItems(countingShots: false) }
-                if showsUploadStatus, let card = shownCardState {
-                    HStack(spacing: 14) {
-                        if showsImports { cardLabel(card) }
-                        uploadStatus
-                        if !showsImports { cardLabel(card) }
-                    }
-                }
-                if showsImports, let card = shownCardState {
-                    // Imports shows the upload beside it.
-                    cardLabel(card)
-                    Label {
-                        Text(card.title)
-                    } icon: {
-                        Image(systemName: card.symbol).foregroundStyle(card.tone.color)
-                    }
-                    .accessibilityLabel(card.spoken)
+            if let summary {
+                if importer.hasStatus {
+                    Button { importer.openStatus(in: .bar) } label: { fullLine(summary) }
+                        .buttonStyle(.plain)
+                        .help("Show how the import goes")
+                        .accessibilityHint("Shows how the import goes")
+                        .popover(isPresented: Binding(get: { importer.statusShown == .bar }, set: { if !$0, importer.statusShown == .bar { importer.hideStatus() } })) {
+                            ImportStatusView(importer: importer, place: .bar) { showsImports = true }
+                        }
                 } else {
-                    mostPressingLabel
+                    fullLine(summary)
                 }
+            } else if let lowSpace {
+                Button(action: explainLowSpace) {
+                    Label(lowSpace.text, systemImage: lowSpace.symbol).foregroundStyle(.marigold)
+                }
+                .buttonStyle(.plain)
+            } else {
+                nasStatus
             }
-            Spacer()
+            #if TEST_MODE
+            testFilesStatus
+            #endif
+            Spacer(minLength: 0)
             if session.source != nil { hint }
         }
         .font(.detail)
@@ -203,63 +146,42 @@ struct StatusBar: View {
         #if os(iOS)
         // Floating over the grid in glass, as the iPhone's does over its tab bar.
         .padding(.horizontal, 18)
-        .padding(.vertical, 10)
+        .padding(.vertical, Space.icon)
         .glassEffect(in: .capsule)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
         #else
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .padding(.horizontal, Space.tile)
+        .padding(.vertical, 7)
         #endif
     }
 
-    private func cardLabel(_ state: CardState) -> some View {
-        CardStateView(state: state, style: Self.isOnGlass ? .onGlass : .inline)
-    }
-
-    @ViewBuilder
-    private func statusItems(countingShots: Bool) -> some View {
-        // With Imports open beside it showing the upload, the card comes first.
-        if showsImports, shownCardState != nil {
-            cardItems(countingShots: countingShots)
-            destinationItems
-        } else {
-            destinationItems
-            cardItems(countingShots: countingShots)
+    /// Less of it rather than cut off, down to its title.
+    private func fullLine(_ summary: StatusSummary) -> some View {
+        ViewThatFits(in: .horizontal) {
+            fullLine(summary, showsDetail: true, showsBar: true)
+            fullLine(summary, showsDetail: true, showsBar: false)
+            fullLine(summary, showsDetail: false, showsBar: false)
         }
+        .contentShape(.rect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(summary.spoken)
     }
 
-    @ViewBuilder
-    private var destinationItems: some View {
-        // An upload's status says enough about the destination.
-        if showsUploadStatus { uploadStatus } else { nasStatus }
-        #if TEST_MODE
-        testFilesStatus
-        #endif
-    }
-
-    @ViewBuilder
-    private func cardItems(countingShots: Bool) -> some View {
-        if session.source != nil, session.loading == nil, session.past == nil {
-            if countingShots {
-                Text("\(session.items.count) \(session.items.count == 1 ? "shot" : "shots") on card")
+    private func fullLine(_ summary: StatusSummary, showsDetail: Bool, showsBar: Bool) -> some View {
+        HStack(spacing: Space.icon) {
+            Label {
+                Text(summary.title).fontWeight(.medium)
+            } icon: {
+                // Only the icon takes the colour, so the words stay legible over glass.
+                Image(systemName: summary.symbol).foregroundStyle(summary.tone.color)
             }
-            if let state = shownCardState {
-                cardLabel(state)
-            } else {
-                // The Imports panel has no bar for it, so the percentage stays.
-                copyAheadLabel(showsPercent: true)
+            if showsDetail, let detail = summary.detail { Text(detail).foregroundStyle(.secondary) }
+            if let percent = summary.percent {
+                if showsBar { ProgressView(value: Double(percent) / 100).frame(width: 72) }
+                Text("\(percent)%").monospacedDigit().foregroundStyle(.secondary)
             }
         }
-    }
-
-    /// The iPad's and iPhone's float in glass over the shots.
-    private static var isOnGlass: Bool {
-        #if os(iOS)
-        true
-        #else
-        false
-        #endif
     }
 
     /// Gives way to the rest where there isn't room for it.
@@ -311,57 +233,16 @@ struct StatusBar: View {
         case .refreshing:
             Label("Checking what's \(library.destination.located)", systemImage: "arrow.triangle.2.circlepath")
         case .ready:
-            Label("\(library.destination.displayName) connected", systemImage: "circle.fill").foregroundStyle(.fern)
+            Label {
+                Text("\(library.destination.displayName) connected")
+            } icon: {
+                Image(systemName: "circle.fill").foregroundStyle(.fernIcon).imageScale(.small)
+            }
+            .foregroundStyle(.secondary)
         case .notConnected:
-            Label("\(library.destination.displayName) not connected", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.marigold)
+            Label("\(library.destination.displayName) not connected", systemImage: Symbol.trouble).foregroundStyle(.marigold)
         case .idle:
             Label(updatedText.map { "\(library.destination.displayName) checked \($0)" } ?? "\(library.destination.displayName) not checked yet", systemImage: "circle")
-        }
-    }
-
-    private func copyAheadStatus(showsPercent: Bool) -> StatusLine? {
-        guard shownCardState == nil else { return nil }
-        let copyAhead = CopyAhead.shared
-        return CopyAhead.status(of: copyAhead.state, progress: copyAhead.progress, totalBytes: copyAhead.totalBytes, showsPercent: showsPercent)
-    }
-
-    @ViewBuilder
-    private func copyAheadLabel(showsPercent: Bool) -> some View {
-        if let status = copyAheadStatus(showsPercent: showsPercent) {
-            Label(status.text, systemImage: status.symbol)
-                .foregroundStyle(status.tone.color)
-                .help(CopyAhead.shared.state == .outOfRoom
-                      ? "Copying ahead stops with \(CopyAhead.freeSpaceFloor.formatted(.byteCount(style: .file))) left free on this \(Device.name). Import copies the rest, if there's room."
-                      : "Copied while you sort, so Import doesn't have to wait for the card. Nothing counts as imported until you choose Import.")
-        }
-    }
-
-    /// Not while the card's state already says it's being erased.
-    private var showsUploadStatus: Bool {
-        guard importer.uploadStatus(showsPercent: false) != nil else { return false }
-        if case .erasing = importer.activity, shownCardState != nil { return false }
-        return true
-    }
-
-    /// Opens Imports, which has more to say about it. The percentage is left out while Imports is
-    /// open, as its bar shows it.
-    private var uploadStatus: some View {
-        Button { showsImports = true } label: { uploadLabel(showsPercent: !showsImports, onGlass: Self.isOnGlass) }
-            .buttonStyle(.plain)
-            .help("Show imports")
-    }
-
-    @ViewBuilder
-    private func uploadLabel(showsPercent: Bool, onGlass: Bool = false) -> some View {
-        if let status = importer.uploadStatus(showsPercent: showsPercent) {
-            // Over glass, only the icon takes the colour, so the words stay legible.
-            Label {
-                Text(status.text)
-            } icon: {
-                Image(systemName: status.symbol).foregroundStyle(status.tone.color)
-            }
-            .foregroundStyle(onGlass ? AnyShapeStyle(.primary) : AnyShapeStyle(status.tone.color))
-            .monospacedDigit()
         }
     }
 

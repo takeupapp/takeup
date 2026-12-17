@@ -6,44 +6,6 @@ import Foundation
 
 nonisolated extension CardReceipt {
     var cardState: CardState { CardState(safety, cardName: cardName) }
-
-    /// The card's state, which is what the receipt is for.
-    var title: String { cardState.title }
-
-    /// What became of the shots and the card, in a sentence or three.
-    var detail: String {
-        let shots = "\(self.shots) \(self.shots == 1 ? "shot" : "shots")"
-        let are = self.shots == 1 && rejectsSetAside == 0 ? "is" : "are"
-        let rejects = rejectsSetAside == 0 ? "" : " and \(rejectsSetAside) \(rejectsSetAside == 1 ? "reject" : "rejects")"
-        let arrived = "\(self.shots == 1 ? "It's" : unread.isEmpty ? "Every shot is" : "They're all") \(arrival?.located ?? destination.located)."
-        let imported = if hasArrived {
-            "\(shots)\(rejects) \(are) \(readsCard ? "read" : "copied to this \(Device.name)") and checked. \(arrived)"
-        } else if readsCard {
-            "\(shots) \(are) read and checked, and uploaded to \(destination.phrase) straight from the card."
-        } else if destination.kind == .photos {
-            "\(shots)\(rejects) \(are) copied to this \(Device.name) and checked, to be added to Photos from there."
-        } else {
-            "\(shots)\(rejects) \(are) copied to this \(Device.name) and checked. \(destination.sending) carries on in Imports."
-        }
-        let kept = "\(keptOnCard) \(keptOnCard == 1 ? "shot" : "shots")"
-        let card: String? = switch (outcome, safety) {
-        case (.erased?, _) where keptOnCard > 0: "\(cardName) is erased, except \(kept) that couldn't be confirmed elsewhere."
-        case (.erased?, _): "\(cardName) is erased."
-        case (.partlyErased?, _): "\(cardName) is only partly erased."
-        case (_, .neededUntilErased): "It's erased once every shot is confirmed \(destination.located). Taking it out sooner leaves it as it is."
-        case (_, .eraseStopped): "Erasing it has stopped until you try again in Imports."
-        case (.left?, _) where !readsCard: "Nothing on \(cardName) was changed."
-        default: nil
-        }
-        return [imported, card].compactMap(\.self).joined(separator: " ")
-    }
-
-    /// Files the card wouldn't give up, which are still on it.
-    var unreadWarning: String? {
-        guard !unread.isEmpty else { return nil }
-        let one = unread.count == 1
-        return "\(one ? "1 file" : "\(unread.count) files") couldn't be read, so \(one ? "it's" : "they're") still on the card and \(one ? "wasn't" : "weren't") imported."
-    }
 }
 
 nonisolated extension UploadReceipt {
@@ -70,10 +32,13 @@ nonisolated extension UploadReceipt {
         return unread == 0 ? title : "\(title), \(unread) only on the card"
     }
 
-    private func arrived(from cards: String?) -> String? {
+    /// e.g. "All 42 shots are on the NAS.", of one card that's named already.
+    var sentence: String? { arrived(from: nil, isSentence: true).map { "\($0)." } }
+
+    private func arrived(from cards: String?, isSentence: Bool = false) -> String? {
         guard let located else { return nil }
         let from = cards.map { " from \($0)" } ?? ""
-        let be = cards == nil ? "" : shots == 1 ? " is" : " are"
+        let be = cards == nil && !isSentence ? "" : shots == 1 ? " is" : " are"
         // Not "all" while some of the card couldn't be read.
         let all = shots == 1 || unread > 0 ? "" : "All "
         return "\(all)\(shots) \(shots == 1 ? "shot" : "shots")\(from)\(be) \(located)"

@@ -41,7 +41,7 @@ struct EraseModeSection: View {
 struct EraseModePicker: View {
     let destination: Destination
     /// Set when the import is uploaded straight from the card, so there's never a copy to erase it for
-    /// before then. A saved Erase Now then counts as Erase After Upload, and is kept for next time.
+    /// before then. A saved `.now` then counts as Erase After Upload, and is kept for next time.
     var readsCard = false
 
     @AppStorage(EraseMode.key) private var mode = EraseMode.default
@@ -55,10 +55,10 @@ struct EraseModePicker: View {
     private var shown: EraseMode { readsCard && mode == .now ? .afterUpload : mode }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.line) {
             // Spelled out: iPadOS leaves a menu picker's own label out.
             HStack {
-                Text("The card").font(.body.weight(.medium))
+                Text("After importing").font(.rowTitle)
                 Spacer()
                 Picker("The card after importing", selection: Binding(get: { shown }, set: { mode = $0 })) {
                     ForEach(choices) { mode in
@@ -80,7 +80,7 @@ struct EraseModePicker: View {
                         .accessibilityHidden(choice != shown)
                 }
             }
-            .font(.callout)
+            .font(.detail)
             .foregroundStyle(.secondary)
         }
     }
@@ -94,8 +94,8 @@ extension EraseMode {
         guard ejects else { return explanation }
         switch self {
         case .never where readsCard: return explanation
-        case .never: return "\(explanation) The card is ejected once its shots are copied to this \(Device.name)."
-        case .afterUpload, .now: return "\(explanation) The card is ejected once it's erased, unless shots are left on it."
+        case .never: return "\(explanation) It's ejected once they're copied."
+        case .afterUpload, .now: return "\(explanation) It's ejected once nothing is left on it."
         }
     }
 }

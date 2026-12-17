@@ -59,7 +59,7 @@ struct UploadGalleryTests {
             stage.start()
             try await stage.untilUploaded(0.3)
             try await stage.save("05a-card-receipt", "Copied and left as it is: the card's receipt, with the upload going on behind", dark: true)
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("05-uploading", "Copied, card left as it is, uploading at 30%", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17c-menu-bar-uploading", "Menu bar window while uploading")
@@ -92,7 +92,7 @@ struct UploadGalleryTests {
             try await stage.untilUploaded(0.3)
             try #require(stage.importer.waitsToErase)
             try await stage.save("07a-receipt-keep-in", "Copied, to be erased once uploaded: the receipt says to keep the card in")
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("07-uploading-then-erase", "Copied, uploading at 30%, the card to be erased once it's all uploaded")
         }
     }
@@ -108,7 +108,7 @@ struct UploadGalleryTests {
             try await stage.untilUploaded(0.3)
             try await stage.save("08a-uploading-from-card-sheet", "No room to copy first: the card has been read and is uploading")
             stage.importer.finish(.leave)
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await until("the card's part is done") { stage.importer.step == .idle }
             try await stage.save("08b-uploading-from-card", "Uploading straight from the card, after Done")
         }
@@ -140,7 +140,7 @@ struct UploadGalleryTests {
             }
             stage.pinStartTimes()
             try await stage.save("09c-erasing-after-upload-receipt", "Uploaded, and checking the card before erasing it, with the card's receipt still up")
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("09b-erasing-after-upload", "Uploaded, and checking the card before erasing it")
         }
     }
@@ -156,7 +156,7 @@ struct UploadGalleryTests {
             try await until("erasing is given up on", timeout: .seconds(120)) {
                 stage.importer.history.first.map { stage.importer.hasGivenUp(on: $0.id) } ?? false
             }
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("09d-erasing-given-up", "The NAS refused the login before erasing, three rounds running: the card is left as it is", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17f-menu-bar-erase-given-up", "Menu bar window with erasing a card given up on")
@@ -176,7 +176,7 @@ struct UploadGalleryTests {
             await stage.model.session.open(second)
             stage.start()
             try await until("the second is queued") { stage.importer.step == .idle && stage.importer.pendingJobs.count == 2 }
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("10-two-imports", "One card uploading at 30%, the next one copied and queued")
         }
     }
@@ -192,7 +192,7 @@ struct UploadGalleryTests {
             }
             try FileManager.default.removeItem(at: stage.nas)
             await stage.model.refreshLibrary()
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("11-waiting", "The NAS went away partway through the upload")
             #if os(iOS)
             if Device.isPhone { try await stage.savePhoneTabs("18b-waiting", "waiting for the NAS") }
@@ -209,7 +209,7 @@ struct UploadGalleryTests {
             try await until("it stops") {
                 if case .stopped(let problem) = stage.importer.activity { problem.needsUser } else { false }
             }
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("12-disk-full", "The NAS filled up partway through the upload: trying again", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17d-menu-bar-stopped", "Menu bar window with uploads stopped")
@@ -226,7 +226,7 @@ struct UploadGalleryTests {
             stage.importer.startWorking()
             stage.start()
             try await until("it's given up on", timeout: .seconds(60)) { !stage.importer.givenUp.isEmpty }
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("12b-disk-full-given-up", "The NAS stayed full for three rounds: left until the user tries again", dark: true)
             #if os(macOS)
             try await stage.saveMenu("17e-menu-bar-given-up", "Menu bar window with an upload given up on")
@@ -245,7 +245,7 @@ struct UploadGalleryTests {
             try await until("all but one arrive") {
                 if case .stopped = stage.importer.activity { stage.importer.pendingJobs.first?.stagedCount == 1 } else { false }
             }
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("13-one-file-failing", "One file keeps failing; the rest have arrived")
         }
     }
@@ -258,7 +258,7 @@ struct UploadGalleryTests {
             try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
             stage.pinStartTimes()
             try await stage.save("14a-uploaded-card-receipt", "Everything uploaded, the card left as it was, its receipt still up")
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("14-uploaded-card-left", "Everything uploaded, the card left as it was", dark: true)
             #if os(iOS)
             if Device.isPhone { try await stage.savePhoneTabs("18d-finished", "finished") }
@@ -276,7 +276,7 @@ struct UploadGalleryTests {
             }
             stage.pinStartTimes()
             try await stage.save("15a-uploaded-card-erased-receipt", "Everything uploaded and the card erased, its receipt still up")
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             try await stage.save("15-uploaded-card-erased", "Everything uploaded and the card erased")
         }
     }
@@ -308,7 +308,7 @@ struct UploadGalleryTests {
             try await until("the card is ejected") { stage.importer.doneCard?.isEjected == true }
             stage.model.session.close()
             try await stage.save("17-ejected-receipt", "Card ejected: its receipt, with the upload going on behind")
-            stage.importer.dismissCardReceipt()
+            stage.importer.hideStatus()
             // The window says how the upload goes only while Imports is closed.
             Sandbox.defaults.set(false, forKey: ImportsPanel.isShownKey)
             try await stage.save("17a-ejected-uploading", "Card ejected, no card open, Imports closed, upload at 30%")

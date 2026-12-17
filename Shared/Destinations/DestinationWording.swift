@@ -182,26 +182,20 @@ nonisolated extension FolderPlace {
 }
 
 nonisolated extension EraseMode {
-    /// A few sentences on what the choice does at `destination`.
+    /// What the choice does at `destination`, in a sentence or two.
     func explanation(at destination: Destination) -> String {
         switch self {
         case .never:
-            let seen = destination.cloudService != nil ? "once you've seen your shots \(destination.located) on another device"
-                : destination.copiesStayHere ? "once your shots are somewhere besides this \(Device.name) too"
-                : "once you've seen your shots \(destination.located)"
-            return "Every shot stays on the card. Erase it in the camera \(seen)."
-        case .afterUpload where destination.kind == .photos:
-            // Takeup can't read Photos back, so what's checked is its own copy of each shot.
-            return "Shots are erased from the card once they're added to Photos, and the copies Takeup made on this \(Device.name) are checked against the card. Leave the card in until then; a card removed sooner isn't erased. \(destination.onlyHereNote)"
+            return "Every shot stays on the card."
         case .afterUpload:
-            let begins = "Shots are erased from the card once they're \(destination.copiesStayHere ? "copied" : "uploaded") and checked \(destination.located). Leave the card in until then; a card removed sooner isn't erased."
+            // Takeup can't read Photos back, so what's checked is its own copy of each shot.
+            let checked = destination.kind == .photos ? "in Photos and Takeup's copy of it is checked"
+                : "\(destination.copiesStayHere ? "copied" : "uploaded") and checked \(destination.located)"
+            let begins = "Each shot is erased once it's \(checked). Keep the card in until then."
             return destination.copiesStayHere ? "\(begins) \(destination.onlyHereNote)" : begins
         case .now:
-            let begins = "The card is erased as soon as everything is copied to this \(Device.name) and checked."
-            guard destination.copiesStayHere else {
-                return "\(begins) Until the upload finishes, the only copy is on this \(Device.name)."
-            }
-            return "\(begins) \(destination.onlyHereNote)"
+            let begins = "The card is erased once it's copied to this \(Device.name) and checked, so it can come out sooner."
+            return "\(begins) \(destination.copiesStayHere ? destination.onlyHereNote : "Until the upload finishes, the only copy is on this \(Device.name).")"
         }
     }
 }

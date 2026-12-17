@@ -25,13 +25,6 @@ struct ImportsPanel: View {
 
     var body: some View {
         List {
-            if let receipt = importer.uploadReceipt {
-                Section {
-                    ArrivedRow(receipt: receipt) { importer.dismissUploadReceipt() }
-                        .tile()
-                        .panelRow()
-                }
-            }
             if !importer.unreadableImports.isEmpty {
                 Section {
                     UnreadableRow(imports: importer.unreadableImports, importer: importer, rescue: rescue)
@@ -48,20 +41,12 @@ struct ImportsPanel: View {
                     }
                 }
             }
-            // Nothing at all to say there is left out once there's something else to see.
-            if !InProgressSection.isEmpty(importer) || importer.uploadReceipt == nil && importer.history.isEmpty {
+            if !InProgressSection.isEmpty(importer) {
                 InProgressSection(importer: importer, rescue: rescue)
             }
             #if TEST_MODE
             if let cleaner = importer.testCleaner { TestFilesSection(importer: importer, cleaner: cleaner) }
             #endif
-            if importer.history.isEmpty {
-                Section("Finished") {
-                    Text("Finished imports appear here").foregroundStyle(.secondary)
-                        .tile()
-                        .panelRow()
-                }
-            }
             ForEach(days, id: \.day) { day, jobs in
                 Section(Self.title(of: day)) {
                     ForEach(jobs) { job in
@@ -83,7 +68,14 @@ struct ImportsPanel: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         #else
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(Color.paper)
         #endif
+        .overlay {
+            if isEmpty {
+                ContentUnavailableView("No Imports Yet", systemImage: "arrow.up.circle", description: Text("Each card you import is listed here."))
+            }
+        }
         .task { await importer.refreshKeptCopies() }
         #if os(iOS)
         .task(id: support.state.askedUnder) {
@@ -93,6 +85,10 @@ struct ImportsPanel: View {
         #endif
         .sheet(item: $listingKept) { KeptShotsView(job: $0) }
         .importRescue(rescue, importer: importer)
+    }
+
+    private var isEmpty: Bool {
+        InProgressSection.isEmpty(importer) && importer.history.isEmpty && importer.unreadableImports.isEmpty && importer.keptCopies.isEmpty
     }
 
     private func asksForTip(under jobs: [ImportRecord], of day: Date) -> Bool {
@@ -119,6 +115,7 @@ struct ImportsPanel: View {
             )
         }
         .buttonStyle(TileButtonStyle(isOpen: isOpen))
+        .disabled(importer.isBusy)
         .accessibilityAddTraits(isOpen ? .isSelected : [])
         .panelRow()
         .help(bin != nil ? "Show this import's shots and recover its rejects" : "Show this import's shots")
@@ -192,16 +189,11 @@ private struct InProgressSection: View {
         Section("In Progress") {
             Group {
                 if let work = importer.cardAtWork {
-                    // Without a bar: the import sheet has it, or it's over in moments.
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(work.cardName).font(.body.weight(.medium))
-                        Text(work.doing).font(.detail).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        CardStateView(state: work.state, style: .inline)
+                    VStack(alignment: .leading, spacing: Space.line * 2) {
+                        JobRow(title: work.cardName, detail: work.doing, progress: importer.cardWorkProgress)
+                        CardStateView(state: work.state)
                             .font(.detail)
                     }
-                    .padding(.vertical, 3)
-                    .accessibilityElement(children: .combine)
                 }
                 // Uploaded, with erasing its card the trouble.
                 ForEach(Self.troubled(importer)) { job in
@@ -212,9 +204,6 @@ private struct InProgressSection: View {
                 ForEach(importer.pendingJobs.reversed()) { job in
                     PendingRow(job: job, importer: importer, rescue: rescue)
                         .contextMenu { menu(for: job) }
-                }
-                if Self.isEmpty(importer) {
-                    Text("Nothing uploading").foregroundStyle(.secondary)
                 }
             }
             .tile()
@@ -251,10 +240,10 @@ private struct EraseTroubleRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(job.cardName).font(.body.weight(.medium))
+            VStack(alignment: .leading, spacing: Space.line) {
+                Text(job.cardName).font(.rowTitle)
                 if let state = importer.cardState(of: job) {
-                    CardStateView(state: state, style: .inline)
+                    CardStateView(state: state)
                         .font(.detail)
                 }
             }
@@ -263,7 +252,6 @@ private struct EraseTroubleRow: View {
                 TroubleCard(note: trouble, job: job, importer: importer, rescue: rescue)
             }
         }
-        .padding(.vertical, 3)
     }
 }
 
@@ -278,7 +266,7 @@ private struct PendingRow: View {
             JobRow(title: job.cardName, shots: job.shots, detail: importer.uploadDetail(of: job), progress: importer.uploadProgress(of: job), notes: notes)
                 .accessibilityActions { RescueButtons(job: job, importer: importer, rescue: rescue) }
             if let state = importer.cardState(of: job) {
-                CardStateView(state: state, style: .inline)
+                CardStateView(state: state)
                     .font(.detail)
             }
             if let trouble = importer.troubleNote(for: job) {
@@ -311,8 +299,8 @@ private struct TroubleCard: View {
                     }
                 }
             } icon: {
-                Image(systemName: note.hasGivenUp ? "exclamationmark.triangle.fill" : "clock")
-                    .foregroundStyle(note.hasGivenUp ? AnyShapeStyle(.marigold) : AnyShapeStyle(.secondary))
+                Image(systemName: note.hasGivenUp ? Symbol.trouble : Symbol.waiting)
+                    .foregroundStyle(note.hasGivenUp ? AnyShapeStyle(.marigoldIcon) : AnyShapeStyle(.secondary))
                     .accessibilityHidden(true)
             }
             .accessibilityElement(children: .combine)
@@ -332,9 +320,9 @@ private struct TroubleCard: View {
             }
             .controlSize(.small)
         }
-        .padding(10)
+        .padding(Space.icon)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(note.hasGivenUp ? AnyShapeStyle(.marigoldBadge.opacity(0.6)) : AnyShapeStyle(.primary.opacity(0.05)), in: .rect(cornerRadius: 9))
+        .background(note.hasGivenUp ? AnyShapeStyle(.marigoldBadge.opacity(0.6)) : AnyShapeStyle(.primary.opacity(0.05)), in: .rect(cornerRadius: Radius.inner))
     }
 }
 
@@ -346,58 +334,27 @@ struct JobRow: View {
     /// What else there is to say, such as what's to become of the card.
     var notes: [String] = []
 
+    /// It's listed only while there's more to come.
+    private var percent: Int { min(99, progress.wholePercent) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.line * 2) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.body.weight(.medium))
-                Spacer(minLength: 8)
-                if let shots {
-                    Text("\(shots) \(shots == 1 ? "shot" : "shots")").font(.detail).foregroundStyle(.secondary).fixedSize()
-                }
+                Text(title).font(.rowTitle)
+                Spacer(minLength: Space.icon)
+                Text("\(percent)%").foregroundStyle(.secondary).monospacedDigit().fixedSize()
             }
             ProgressView(value: progress)
-            Text(detail).font(.detail).foregroundStyle(.secondary).monospacedDigit()
+            Text([detail, shots.map { "\($0) \($0 == 1 ? "shot" : "shots")" }].compactMap(\.self).joined(separator: " · "))
+                .font(.detail).foregroundStyle(.secondary).monospacedDigit()
             ForEach(notes, id: \.self) { note in
                 Text(note).font(.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 3)
         .accessibilityElement()
         .accessibilityLabel([title, shots.map { "\($0) \($0 == 1 ? "shot" : "shots")" }].compactMap(\.self).joined(separator: ", "))
-        .accessibilityValue(([progress.formatted(.percent.precision(.fractionLength(0))), detail] + notes).joined(separator: ", "))
+        .accessibilityValue((["\(percent)%", detail] + notes).joined(separator: ", "))
         .accessibilityAddTraits(.updatesFrequently)
-    }
-}
-
-/// Everything that arrived since the last import began, until it's dismissed.
-private struct ArrivedRow: View {
-    let receipt: UploadReceipt
-    let dismiss: () -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.title2)
-                .foregroundStyle(.fern)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(receipt.title).font(.body.weight(.semibold))
-                Text(receipt.detail).font(.detail).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            Button(action: dismiss) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss")
-            .help("Dismiss")
-        }
     }
 }
 
@@ -409,33 +366,21 @@ private struct HistoryRow: View {
     /// Why the card hasn't been erased yet, if something stops it.
     let erasing: String?
 
-    private var isRecovery: Bool { job.recoveredFrom != nil }
-
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: isRecovery ? "arrow.uturn.up" : "sdcard.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(isRecovery ? .marigoldBadgeText : .lakeBadgeText)
-                .frame(width: 30, height: 30)
-                .background(isRecovery ? AnyShapeStyle(.marigoldBadge) : AnyShapeStyle(.lakeBadge), in: .rect(cornerRadius: 7))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.icon) {
+            Image(systemName: summary.needsAttention ? Symbol.trouble : Symbol.done)
+                .foregroundStyle(summary.needsAttention ? .marigoldIcon : .fernIcon)
+                .accessibilityLabel(summary.needsAttention ? "Needs attention" : "Done")
+            VStack(alignment: .leading, spacing: Space.line) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(job.cardName).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                    Text(job.cardName).font(.rowTitle).foregroundStyle(.primary).lineLimit(1)
                     Spacer(minLength: 8)
                     Text(job.started.formatted(date: .omitted, time: .shortened))
                         .font(.detail)
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
-                // Not a Label, whose icon a list on iOS sets in a wide column of its own.
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Image(systemName: summary.needsAttention ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(summary.needsAttention ? .marigold : .fern)
-                        .accessibilityLabel(summary.needsAttention ? "Needs attention" : "Done")
-                    Text(summary.headline).foregroundStyle(.primary)
-                }
-                .font(.subheadline)
+                Text(summary.headline).font(.subheadline).foregroundStyle(.primary)
                 if let details = summary.details {
                     Text(details).font(.detail).foregroundStyle(summary.detailsAreUrgent ? .marigold : .secondary)
                         .lineLimit(3)
@@ -444,7 +389,7 @@ private struct HistoryRow: View {
                     Text(job.folders.isEmpty ? note : "\(note), the rest to \((job.destination ?? NAS.destination).phrase)").font(.detail).foregroundStyle(.secondary)
                 }
                 if let cardState {
-                    CardStateView(state: cardState, style: .inline).font(.detail)
+                    CardStateView(state: cardState).font(.detail)
                 }
                 if let erasing {
                     Text(erasing).font(.detail).foregroundStyle(.secondary)
@@ -516,7 +461,7 @@ private struct KeptCopiesRow: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text(kept.cardName).font(.body.weight(.medium))
+                Text(kept.cardName).font(.rowTitle)
                 Text("\(kept.files) \(kept.files == 1 ? "file" : "files") copied · \(kept.bytes.formatted(.byteCount(style: .file))) · \(kept.date.formatted(date: .abbreviated, time: .shortened))")
                     .font(.detail).foregroundStyle(.secondary)
                 Text("An import didn't finish with these copies. Import the card again to use them, or export them if it can't be read any more.")
@@ -536,7 +481,7 @@ private struct KeptCopiesRow: View {
                 .padding(.top, 4)
             }
         } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.marigold)
+            Image(systemName: Symbol.trouble).foregroundStyle(.marigoldIcon)
                 .accessibilityHidden(true)
         }
     }
@@ -560,7 +505,7 @@ private struct UnreadableRow: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(imports.count) \(one ? "import" : "imports") can't be read").font(.body.weight(.medium))
+                Text("\(imports.count) \(one ? "import" : "imports") can't be read").font(.rowTitle)
                 Text("Takeup can't open its record of \(one ? "this import" : "these imports"), so it can't finish uploading \(one ? "it" : "them"). Any shots copied to this \(Device.name) are kept. If you've used a newer Takeup, update this one.")
                     .font(.detail).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -585,7 +530,7 @@ private struct UnreadableRow: View {
                     .controlSize(.small)
             }
         } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.marigold)
+            Image(systemName: Symbol.trouble).foregroundStyle(.marigoldIcon)
                 .accessibilityHidden(true)
         }
     }
@@ -601,24 +546,21 @@ enum TileEmphasis {
 }
 
 extension View {
-    /// A rounded tile slightly lighter than the panel, so each row stands apart.
+    /// A rounded tile lighter than the paper it's on, so each row stands apart.
     func tile(_ emphasis: TileEmphasis = .normal) -> some View {
-        // Tints of the text colour, as the system fills turn dark on the Mac's translucent panel.
-        let opacity = switch emphasis {
-        case .normal: 0.06
-        case .hovered: 0.1
-        case .open: 0.18
+        let tint = switch emphasis {
+        case .normal: 0.0
+        case .hovered: 0.05
+        case .open: 0.12
         }
-        // On the iPhone's Imports tab, white as Settings' rows are.
-        let fill = Device.isPhone && emphasis == .normal ? Color.surface : Color.primary.opacity(opacity)
         // The Mac's sidebar lists cut each text to one line otherwise.
         return lineLimit(nil)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(Space.tile)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(fill, in: .rect(cornerRadius: 12))
+            .background(.primary.opacity(tint), in: .rect(cornerRadius: Radius.tile))
+            .background(.surface, in: .rect(cornerRadius: Radius.tile))
             .modifier(IncreasedContrastBorder(isStrong: emphasis == .open))
-            .contentShape(.rect(cornerRadius: 12))
+            .contentShape(.rect(cornerRadius: Radius.tile))
     }
 
     /// Lets a tile's own background show, with a little room between tiles.
@@ -641,7 +583,7 @@ private struct IncreasedContrastBorder: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay {
             if contrast == .increased {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(isStrong ? 1 : 0.5), lineWidth: isStrong ? 2 : 1)
+                RoundedRectangle(cornerRadius: Radius.tile).strokeBorder(.primary.opacity(isStrong ? 1 : 0.5), lineWidth: isStrong ? 2 : 1)
             }
         }
     }

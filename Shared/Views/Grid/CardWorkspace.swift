@@ -93,13 +93,15 @@ extension EnvironmentValues {
 /// menu where the toolbar hasn't room for every tab.
 struct TabPicker: View {
     @Bindable var session: CardSession
+    /// Always as a menu.
+    var isCompact = false
 
     var body: some View {
         #if os(macOS)
         TabChoices(session: session).pickerStyle(.segmented).fixedSize()
         #else
         ViewThatFits(in: .horizontal) {
-            TabChoices(session: session).pickerStyle(.segmented).fixedSize()
+            if !isCompact { TabChoices(session: session).pickerStyle(.segmented).fixedSize() }
             menu
         }
         #endif
@@ -236,7 +238,7 @@ struct ImportButton: View {
             // A disabled prominent button still looks pressable.
             Button("Import") {}
                 .disabled(true)
-                .help("Nothing to import")
+                .help(model.isImportingPicks ? "These shots are being imported" : model.importer.isBusy ? "A card is being imported" : "Nothing to import")
         }
     }
 }

@@ -11,13 +11,10 @@ import UIKit
 extension Importer {
     // MARK: The card
 
-    /// Leaves a card whose shots are uploaded straight from it. Its sheet said all a receipt would
-    /// but the card's state, which VoiceOver hears instead.
+    /// Leaves a card whose shots are uploaded straight from it, as the status screen has just said.
     func finishReadingCard() {
         finish(.leave)
-        guard let receipt = cardReceipt else { return }
-        Announcer.say(receipt.cardState.spoken, .important)
-        dismissCardReceipt()
+        hideStatus()
     }
 
     /// Leaves the card, or erases what's safe to, or leaves it in the reader to be erased once the
@@ -44,7 +41,7 @@ extension Importer {
         case .leave where currentJob?.readsCard != nil:
             Self.note("Leaving \(CardScanner.name(of: card)) in, as its shots are uploaded from it")
             record(.left, kept: nil)
-            // The receipt says what's to become of the card, and VoiceOver hears it there.
+            // The status screen says what's to become of the card, and VoiceOver hears it there.
             issueCardReceipt()
             done()
             nudge()
@@ -277,7 +274,7 @@ extension Importer {
             Self.note("Done with \(CardScanner.name(of: card)), which is left in\(keepsShots ? " with shots still on it" : "")")
         }
         doneCard = DoneCard(card: card, name: cardName, isEjected: isEjected, volume: choice?.volume)
-        // The receipt says what became of the card, and VoiceOver hears it there.
+        // The status screen says what became of the card, and VoiceOver hears it there.
         issueCardReceipt()
         done()
     }
@@ -306,8 +303,11 @@ extension Importer {
         }
     }
 
-    /// Closes the card's part of the import; the upload carries on.
-    func dismiss() { done() }
+    /// Closes the card's part of the import, and what was said of it; the upload carries on.
+    func dismiss() {
+        done()
+        statusShown = nil
+    }
 
     /// Stops asking what happens to `card` once it's been pulled out. Left unrecorded, so
     /// putting it back asks again. Whatever is being done with it won't go on to erase what's in
@@ -319,13 +319,21 @@ extension Importer {
             choice.gone.set(true)
             if step == .choosing {
                 Self.note("\(cardName) was removed before it was decided whether to erase it")
-                done()
+                dismiss()
             }
         }
         for deletion in deleting.values where deletion.card.isSameCard(as: card) { deletion.gone.set(true) }
         if let doneCard, doneCard.card.isSameCard(as: card) { self.doneCard?.hasLeftReader = true }
-        if let cardReceipt, cardReceipt.card.isSameCard(as: card) { self.cardReceipt?.hasLeftReader = true }
+        noteReceiptCardLeft(where: { $0.isSameCard(as: card) })
         return cancelErasing(card, because: .cardRemoved)
+    }
+
+    /// The card the status screen told of is out, which is what it was there to say could be done. One
+    /// Takeup ejected has still to be taken out.
+    private func noteReceiptCardLeft(where isCard: (URL) -> Bool) {
+        guard let receipt = cardReceipt, isCard(receipt.card), receipt.safety != .safeToRemove(isEjected: true) else { return }
+        cardReceipt?.hasLeftReader = true
+        if step == .idle, statusShown == .sheet, pickedStatus == nil, receipt.safety.isSafeToRemove { hideStatus() }
     }
 
     /// `card` was closed, which on the iPad lets go of it, so a card waiting to be erased once
@@ -346,6 +354,7 @@ extension Importer {
     /// The card, or a folder on it, went with `volume`, even if it's mounted again at once.
     func volumeUnmounted(_ volume: URL) {
         if doneCard?.card.isOnVolume(volume) == true { doneCard?.hasLeftReader = true }
+        noteReceiptCardLeft(where: { $0.isOnVolume(volume) })
         let gone = ([choice?.card] + deleting.values.map(\.card) + jobs.filter(\.erasesWhenUploaded).map { $0.pendingErase?.card }).compactMap(\.self)
         for card in gone where card.isOnVolume(volume) {
             cardRemoved(card)

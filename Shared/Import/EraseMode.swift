@@ -33,9 +33,9 @@ nonisolated enum EraseMode: String, Codable, CaseIterable, Identifiable, Sendabl
 
     var title: String {
         switch self {
-        case .never: "Leave It"
+        case .never: "Don't Erase"
         case .afterUpload: "Erase After Upload"
-        case .now: "Erase Now"
+        case .now: "Erase After Copying"
         }
     }
 }

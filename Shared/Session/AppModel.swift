@@ -27,7 +27,7 @@ final class AppModel {
     var setupPutOff = false
 
     /// A change to the NAS from another device to ask about, once nothing else is being asked.
-    var sharedNASPrompt: SharedNAS? { showsSetup || plan != nil || importer.isBusy || !recovering.isEmpty ? nil : sync.prompt }
+    var sharedNASPrompt: SharedNAS? { showsSetup || plan != nil || importer.isBusy || importer.statusShown != nil || !recovering.isEmpty ? nil : sync.prompt }
 
     var showsSetup: Bool { destinations.needsSetup && !setupPutOff }
 
@@ -206,8 +206,29 @@ final class AppModel {
         return [importing, rejecting].compactMap(\.self).joined(separator: ", ")
     }
 
+    /// What was picked out on the card when it was last imported.
+    private struct Picks: Equatable {
+        let card: URL?
+        let selected: Set<MediaItem.ID>
+        let rejected: Set<MediaItem.ID>
+
+        init(_ session: CardSession) {
+            card = session.card
+            selected = Set(session.allShots(in: .selected).map(\.id))
+            rejected = Set(session.allShots(in: .rejected).map(\.id))
+        }
+    }
+
+    private var lastImported: (picks: Picks, date: Date)?
+
+    /// The same shots are on their way already, and would be copied and sent twice.
+    var isImportingPicks: Bool {
+        guard let lastImported, importer.pendingJobs.contains(where: { $0.started >= lastImported.date && $0.recoveredFrom == nil }) else { return false }
+        return lastImported.picks == Picks(session)
+    }
+
     var canImport: Bool {
-        !importer.isRemovingTestFiles && refreshesAfterRemoval == 0 && (!session.allShots(in: .selected).isEmpty || !session.allShots(in: .rejected).isEmpty)
+        !isImportingPicks && !importer.isBusy && !importer.isRemovingTestFiles && refreshesAfterRemoval == 0 && (!session.allShots(in: .selected).isEmpty || !session.allShots(in: .rejected).isEmpty)
     }
 
     /// An import keeps the destination it was planned for, so one is set up first.
@@ -225,7 +246,7 @@ final class AppModel {
             guard !Task.isCancelled else { return }
             planning = nil
             // Another card, or a change to the destination, may have come while it was asked.
-            guard session.source == card, !session.isScanning, canImport, !importer.isBusy,
+            guard session.source == card, !session.isScanning, canImport,
                   NAS.target(for: nil).key == target.key else { return }
             plan = ImportPlan(session: session, target: NAS.target(for: nil), place: place)
         })
@@ -233,6 +254,7 @@ final class AppModel {
 
     func confirm(_ plan: ImportPlan) {
         isStartingImport = true
+        lastImported = (Picks(session), .now)
         Task {
             defer { isStartingImport = false }
             // Wait for the sheet to finish closing, or what follows it is dropped.
@@ -244,7 +266,9 @@ final class AppModel {
 
     // MARK: Past imports
 
+    /// Not while a card is copied or erased, as it would be closed, which on the iPad lets go of it.
     func openPast(_ job: ImportRecord) {
+        guard !importer.isBusy else { return }
         Task {
             await ActivityLog.timed("card", "Opening the import from \(job.cardName) (\(job.id))", expected: .seconds(10)) {
                 await session.open(past: job, bin: RejectedBin.folder(of: job), recoveries: importer.recoveries(of: job),

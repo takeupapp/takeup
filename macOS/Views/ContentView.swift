@@ -38,7 +38,7 @@ struct ContentView: View {
         .clipped()
         .containerBackground(Color.paper, for: .window)
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            StatusBar(session: session, library: model.library, importer: model.importer)
+            StatusBar(session: session, library: model.library, importer: model.importer, explainLowSpace: { model.showingLowSpace = true })
         }
         // Paper reaches the window's edges, rather than the toolbar drawing the system's bar.
         .toolbarBackground(Color.paper, for: .windowToolbar)
@@ -125,6 +125,7 @@ struct ContentView: View {
                 ForEach(volumes.cards, id: \.self) { card in
                     Button(card.lastPathComponent) { Task { await session.open(card) } }
                 }
+                .disabled(model.importer.isBusy)
                 #if TEST_MODE
                 ForEach(volumes.otherModeCards, id: \.self) { card in
                     Button("\(card.lastPathComponent) — \(Sandbox.isOn ? "turn off" : "turn on") Test Mode in Settings to open") {}
@@ -136,6 +137,7 @@ struct ContentView: View {
                     Button("Open Sample Card") { Task { await session.open(visit.card) } }
                 } else {
                     Button("Open Folder…") { choosingFolder = true }
+                        .disabled(model.importer.isBusy)
                 }
                 if let card = session.card {
                     Divider()
@@ -199,8 +201,6 @@ private struct NoCardView: View {
     let chooseFolder: () -> Void
     let setUp: () -> Void
 
-    @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
-
     /// The card Takeup ejected once it was done with it.
     private var ejected: CardState? {
         guard let done = importer.doneCard, done.isEjected else { return nil }
@@ -217,62 +217,14 @@ private struct NoCardView: View {
         } description: {
             Text(ejected.map { "\($0.reason ?? "") Takeup opens the next card as soon as it's in." } ?? "Takeup opens it as soon as it's in.")
         } actions: {
-            VStack(spacing: 32) {
-                HStack {
-                    if destination == nil {
-                        Button("Choose Where Imports Go…", action: setUp)
-                            .buttonStyle(.borderedProminent)
-                            .onAccentLabel()
-                    }
-                    Button("Open Folder…", action: chooseFolder)
+            HStack {
+                if destination == nil {
+                    Button("Choose Where Imports Go…", action: setUp)
+                        .buttonStyle(.borderedProminent)
+                        .onAccentLabel()
                 }
-                // Imports, when it's open, already says all this.
-                if !showsImports {
-                    UploadSummary(importer: importer)
-                        .frame(maxWidth: 380)
-                }
+                Button("Open Folder…", action: chooseFolder)
             }
-        }
-    }
-}
-
-/// What's on screen once a card is ejected: how its upload goes, and then that it all arrived.
-private struct UploadSummary: View {
-    let importer: Importer
-
-    var body: some View {
-        if case .idle = importer.activity, let receipt = importer.uploadReceipt {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(.fern)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(receipt.title).font(.headline)
-                    Text(receipt.detail).font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .background(.fernBadge.opacity(0.5), in: .rect(cornerRadius: 12))
-            .accessibilityElement(children: .combine)
-        } else if let status = importer.uploadStatus(showsPercent: false) {
-            VStack(alignment: .leading, spacing: 8) {
-                Label(status.text, systemImage: status.symbol)
-                    .foregroundStyle(status.tone.color)
-                    .font(.headline)
-                if !importer.pendingJobs.isEmpty {
-                    ProgressView(value: importer.uploadProgress)
-                    Text(importer.pendingJobs.map(\.cardName).formatted(.list(type: .and)))
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(importer.uploadProgress.formatted(.percent.precision(.fractionLength(0))))
         }
     }
 }

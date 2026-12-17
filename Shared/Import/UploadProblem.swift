@@ -34,7 +34,7 @@ nonisolated enum UploadProblem: Equatable, Sendable {
     var symbol: String {
         switch self {
         case .waiting(let destination): destination.kind == .smb ? "wifi.slash" : "externaldrive.badge.xmark"
-        case .needsAttention, .unexpected: "exclamationmark.triangle.fill"
+        case .needsAttention, .unexpected: Symbol.trouble
         }
     }
 

@@ -71,8 +71,8 @@ nonisolated struct CardState: Equatable, Sendable {
 
     var symbol: String {
         switch tone {
-        case .keep: "hand.raised.fill"
-        case .safe: "checkmark.circle.fill"
+        case .keep: Symbol.keepIn
+        case .safe: Symbol.done
         case .quiet: "sdcard"
         }
     }

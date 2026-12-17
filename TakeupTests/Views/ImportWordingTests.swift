@@ -21,37 +21,6 @@ struct ImportWordingTests {
         return record
     }
 
-    // MARK: The sheet's steps
-
-    @Test func copyingListsOnlyTheStepsTheImportHas() {
-        let left = Importer.steps(for: .copying, readsCard: false, eraseMode: .never, destination: nas, isUploaded: false)
-        #expect(left == [
-            ImportStep(title: "Copying to this \(Device.name)", state: .now),
-            ImportStep(title: nas.sendTo, state: .toCome),
-        ])
-        let erased = Importer.steps(for: .copying, readsCard: false, eraseMode: .afterUpload, destination: nas, isUploaded: false)
-        #expect(erased.map(\.title) == ["Copying to this \(Device.name)", nas.sendTo, "Erase the card"])
-        #expect(erased.last?.state == .toCome)
-        let read = Importer.steps(for: .copying, readsCard: true, eraseMode: .never, destination: Destination(kind: .photos), isUploaded: false)
-        #expect(read.map(\.title) == ["Reading the card", "Add to Photos"])
-    }
-
-    @Test func erasingNowComesBeforeTheUploadEnds() {
-        let steps = Importer.steps(for: .cleaning, readsCard: false, eraseMode: .now, destination: nas, isUploaded: false)
-        #expect(steps == [
-            ImportStep(title: "Copied to this \(Device.name) and checked", state: .done),
-            ImportStep(title: "Checking the card, then erasing it", state: .now),
-            ImportStep(title: nas.sending, state: .behind),
-        ])
-        // What's already done reads first, not under the check still running.
-        let uploaded = Importer.steps(for: .cleaning, readsCard: false, eraseMode: .now, destination: nas, isUploaded: true)
-        #expect(uploaded == [
-            ImportStep(title: "Copied to this \(Device.name) and checked", state: .done),
-            ImportStep(title: nas.sent, state: .done),
-            ImportStep(title: "Checking the card, then erasing it", state: .now),
-        ])
-    }
-
     @Test func importsListsTheCardBeingCopiedOrErased() {
         let importer = importer()
         #expect(importer.cardAtWork == nil)
@@ -63,30 +32,17 @@ struct ImportWordingTests {
         #expect(importer.cardAtWork?.state == CardState(.reading, cardName: importer.cardName))
     }
 
-    @Test func choosingWaitsWithTheUploadBehind() {
-        let steps = Importer.steps(for: .choosing, readsCard: false, eraseMode: .afterUpload, destination: nas, isUploaded: false)
-        #expect(steps.map(\.state) == [.done, .behind, .toCome])
-        // Only one step at a time has the sheet's bar.
-        for step in [Importer.Step.copying, .choosing, .cleaning] {
-            for mode in [EraseMode.never, .now, .afterUpload] {
-                let steps = Importer.steps(for: step, readsCard: false, eraseMode: mode, destination: nas, isUploaded: false)
-                #expect(steps.count { $0.state == .now } <= 1, "\(step) \(mode)")
-            }
-        }
-    }
-
     // MARK: The status bar
 
-    @Test func theStatusBarCountsTheUploadOnlyWhereImportsDoesnt() {
+    @Test func theStatusBarCountsTheUpload() {
         let importer = importer()
         let job = record(entries: [.uploaded, .staged])
         importer.jobs = [job]
-        #expect(importer.uploadStatus(showsPercent: true) == nil)
+        #expect(importer.uploadStatus == nil)
         importer.set(.uploading(job.id))
-        #expect(importer.uploadStatus(showsPercent: true) == StatusLine(text: "\(nas.sending) 50%", symbol: "arrow.up.circle", tone: .plain))
-        #expect(importer.uploadStatus(showsPercent: false)?.text == nas.sending)
+        #expect(importer.uploadStatus == StatusLine(text: nas.sending, symbol: Symbol.upload, tone: .plain, percent: 50))
         importer.set(.erasing(job.id))
-        #expect(importer.uploadStatus(showsPercent: true)?.text == "Erasing SANDCARD")
+        #expect(importer.uploadStatus?.text == "Erasing SANDCARD")
     }
 
     @Test func theStatusBarSaysWhetherUploadingWaitsHasTroubleOrHasStopped() {
@@ -94,12 +50,12 @@ struct ImportWordingTests {
         let job = record(entries: [.staged])
         importer.jobs = [job]
         importer.set(.stopped(.waiting(for: nas)))
-        #expect(importer.uploadStatus(showsPercent: true) == StatusLine(text: "Waiting for \(nas.phrase)", symbol: UploadProblem.waiting(for: nas).symbol, tone: .plain))
+        #expect(importer.uploadStatus == StatusLine(text: "Waiting for \(nas.phrase)", symbol: UploadProblem.waiting(for: nas).symbol, tone: .plain))
         importer.set(.stopped(.needsAttention(nas.fullMessage)))
-        #expect(importer.uploadStatus(showsPercent: true)?.text == "Having trouble \(nas.sending.lowercasedFirst)")
-        #expect(importer.uploadStatus(showsPercent: true)?.tone == .plain)
+        #expect(importer.uploadStatus?.text == "Having trouble \(nas.sending.lowercasedFirst)")
+        #expect(importer.uploadStatus?.tone == .plain)
         importer.troubles[job.id] = UploadTrouble(problem: .needsAttention(nas.fullMessage), attempt: 3, hasGivenUp: true)
-        #expect(importer.uploadStatus(showsPercent: true) == StatusLine(text: "Stopped \(nas.sending.lowercasedFirst)", symbol: "exclamationmark.triangle.fill", tone: .attention))
+        #expect(importer.uploadStatus == StatusLine(text: "Stopped \(nas.sending.lowercasedFirst)", symbol: Symbol.trouble, tone: .attention))
     }
 
     @Test func onceEverythingHasArrivedTheStatusBarSaysSo() {
@@ -107,19 +63,17 @@ struct ImportWordingTests {
         var job = record(shots: 42)
         job.finished = .now
         importer.noteArrived(job)
-        #expect(importer.uploadStatus(showsPercent: true) == StatusLine(text: "All 42 shots \(nas.located)", symbol: "checkmark.circle.fill", tone: .done))
+        #expect(importer.uploadStatus == StatusLine(text: "All 42 shots \(nas.located)", symbol: "checkmark.circle.fill", tone: .done))
         #expect(importer.headline == "All 42 shots \(nas.located)")
-        importer.dismissUploadReceipt()
-        #expect(importer.uploadStatus(showsPercent: true) == nil)
+        importer.uploadReceipt = nil
+        #expect(importer.uploadStatus == nil)
         #expect(importer.headline == "Uploads finished")
     }
 
-    @Test func copyingAheadDoesntLookLikeImporting() {
-        #expect(CopyAhead.status(of: .copying, progress: 0.45, totalBytes: 10)?.text == "Copying ahead 45%, not imported yet")
-        #expect(CopyAhead.status(of: .copying, progress: 0.45, totalBytes: 10, showsPercent: false)?.text == "Copying ahead, not imported yet")
-        #expect(CopyAhead.status(of: .done, progress: 1, totalBytes: 10)?.text == "Copied ahead, not imported yet")
-        #expect(CopyAhead.status(of: .done, progress: 1, totalBytes: 0) == nil)
-        #expect(CopyAhead.status(of: .outOfRoom, progress: 0.5, totalBytes: 10)?.tone == .attention)
+    @Test func copyingAheadIsSaidOnlyWhenItRunsOutOfRoom() {
+        #expect(CopyAhead.status(of: .copying) == nil)
+        #expect(CopyAhead.status(of: .done) == nil)
+        #expect(CopyAhead.status(of: .outOfRoom)?.tone == .attention)
     }
 
     // MARK: Imports under way
@@ -154,9 +108,9 @@ struct ImportWordingTests {
         importer.troubles[stuck.id] = UploadTrouble(problem: .needsAttention("No room"), attempt: 3, hasGivenUp: true)
         importer.set(.uploading(moving.id))
         #expect(importer.troubleNote(for: moving) == nil)
-        #expect(importer.uploadDetail(of: moving).hasPrefix("\(nas.sendingVerb) "))
+        #expect(importer.uploadDetail(of: moving).contains(" of "))
         #expect(importer.troubleNote(for: stuck)?.hasGivenUp == true)
-        #expect(importer.uploadDetail(of: stuck).hasSuffix("sent"))
+        #expect(importer.uploadDetail(of: stuck).contains(" of "))
     }
 
     @Test func anImportLeftWhileItsDestinationIsAwayWaitsToo() {

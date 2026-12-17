@@ -169,7 +169,7 @@ extension ImporterEraseTests {
         #expect(said.titles.filter { $0.contains("erased") } == ["SANDCARD wasn't erased"])
         #expect(left == [1, 2, 3])
         try await until("it's shown as stopped") { importer.activity == .stopped(trouble.problem) }
-        #expect(importer.uploadStatus(showsPercent: false)?.text == "Stopped before erasing SANDCARD")
+        #expect(importer.uploadStatus?.text == "Stopped before erasing SANDCARD")
         #expect(importer.troubleNote(for: try #require(importer.history.first))?.title == "Stopped before erasing SANDCARD")
         #expect(importer.safety(of: card) == .eraseStopped)
         #expect(!importer.hasWorkLeft)

@@ -11,28 +11,15 @@ nonisolated struct CardReceipt: Equatable, Sendable {
     /// `CardErase.volumeID(of:)` the card, to tell it from another put in its place.
     let volume: String?
     let cardName: String
-    let shots: Int
-    /// Rejected shots set aside in the Rejected bin.
-    let rejectsSetAside: Int
-    /// Files left on the card as they couldn't be read.
-    let unread: [String]
-    /// Where the shots go.
-    let destination: Destination
-    /// Its shots are uploaded straight from the card, rather than copied here first.
-    let readsCard: Bool
-    /// Kept up to date while the receipt is shown, until it's safe to remove, which nothing undoes:
+    /// Kept up to date until it's safe to remove, which nothing undoes:
     /// the card may then leave the reader, and another take its place.
     var safety: CardSafety
     /// What erasing did to the card, once it's done.
     var outcome: ImportRecord.CardOutcome?
-    /// Shots erasing left on the card, as they couldn't be confirmed elsewhere.
-    var keptOnCard = 0
-    /// Where its import's files are, once every one has arrived.
-    var arrival: UploadReceipt.Arrival?
     /// The card was pulled out since, so one without a volume ID can't be told from the next there.
     var hasLeftReader = false
-
-    var hasArrived: Bool { arrival != nil }
+    /// It was erased before its shots were uploaded, rather than after.
+    var wasErasedFirst = false
 }
 
 /// Imports whose every file has arrived, newest first, with what can honestly be said of them.
@@ -81,19 +68,20 @@ nonisolated struct UploadReceipt: Equatable, Sendable {
 }
 
 extension Importer {
-    /// Shows the import in hand's card as done with, or copied from, until dismissed.
+    /// Notes the import in hand's card as done with, or copied from, for the status screen to tell.
     func issueCardReceipt() {
         guard let choice, let job = currentJob else { return }
         cardReceipt = CardReceipt(
-            importID: job.id, card: choice.card, volume: choice.volume, cardName: job.cardName, shots: job.shots,
-            rejectsSetAside: job.rejectedShots, unread: job.unread ?? [],
-            destination: target(job.destination).destination, readsCard: job.readsCard != nil, safety: safety(of: choice.card),
-            outcome: job.card, keptOnCard: job.keptOnCard ?? 0, arrival: job.isFinished ? arrival(of: job) : nil
+            importID: job.id, card: choice.card, volume: choice.volume, cardName: job.cardName, safety: safety(of: choice.card),
+            outcome: job.card, wasErasedFirst: job.card != nil && job.card != .left
         )
     }
 
-    func dismissCardReceipt() { cardReceipt = nil }
-    func dismissUploadReceipt() { uploadReceipt = nil }
+    /// What was said of the card no longer holds, as when another is opened.
+    func dismissCardReceipt() {
+        cardReceipt = nil
+        if step == .idle, statusShown == .sheet { statusShown = nil }
+    }
 
     /// Once nothing relies on the card any more, its import no longer counts it as needed: whatever
     /// called that off left it as it was.
@@ -101,7 +89,6 @@ extension Importer {
         guard let receipt = cardReceipt else { return }
         if let job = job(receipt.importID), job.card != receipt.outcome {
             cardReceipt?.outcome = job.card
-            cardReceipt?.keptOnCard = job.keptOnCard ?? 0
         }
         // Erasing after the upload ejects the card only after its import has let go of it.
         if receipt.safety == .safeToRemove(isEjected: false), let doneCard, doneCard.isEjected, doneCard.card.isSameCard(as: receipt.card) {
@@ -137,7 +124,6 @@ extension Importer {
     func noteArrived(_ job: ImportRecord) -> UploadReceipt.Arrival {
         let arrival = arrival(of: job)
         uploadReceipt = UploadReceipt(arrivals: [arrival] + (uploadReceipt?.arrivals ?? []).filter { $0.importID != job.id })
-        if cardReceipt?.importID == job.id { cardReceipt?.arrival = arrival }
         return arrival
     }
 }
