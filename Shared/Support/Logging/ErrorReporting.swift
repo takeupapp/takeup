@@ -41,6 +41,12 @@ nonisolated enum ErrorReporting {
         SentrySDK.start { options in
             options.dsn = dsn
             options.environment = environment
+            // The release has the build number, which builds with uncommitted changes share with their commit's.
+            options.initialScope = { scope in
+                scope.setTag(value: AppVersion.commit ?? "unknown", key: "commit")
+                scope.setTag(value: AppVersion.isModified ? "yes" : "no", key: "modified")
+                return scope
+            }
             options.sendDefaultPii = false
             options.beforeSend = { scrub($0) }
             options.beforeBreadcrumb = { breadcrumb in

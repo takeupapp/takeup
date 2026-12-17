@@ -26,8 +26,6 @@ auth=(-authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID
 host=$(tailscale status --json | plutil -extract Self.DNSName raw -)
 host=${host%.}
 base=https://$host/takeup
-# Rising with each share, so a device takes it as a newer build.
-number=$($project/Tools/build-number.sh)
 
 cd $project
 xcodegen generate
@@ -35,7 +33,7 @@ rm -rf $work
 mkdir -p $work
 xcodebuild archive -project Takeup.xcodeproj -scheme TakeupPad -configuration Internal \
     -destination 'generic/platform=iOS' -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages \
-    -archivePath $work/Takeup.xcarchive CURRENT_PROJECT_VERSION=$number \
+    -archivePath $work/Takeup.xcarchive \
     -allowProvisioningUpdates $auth -quiet
 
 plutil -create xml1 $work/ExportOptions.plist
@@ -51,6 +49,7 @@ xcodebuild -exportArchive -archivePath $work/Takeup.xcarchive -exportOptionsPlis
 
 app=$work/Takeup.xcarchive/Products/Applications/Takeup.app
 version=$(plutil -extract CFBundleShortVersionString raw $app/Info.plist)
+number=$(plutil -extract CFBundleVersion raw $app/Info.plist)
 expires=$(security cms -D -i $app/embedded.mobileprovision | plutil -extract ExpirationDate raw -)
 commit=$(git rev-parse --short HEAD)
 [[ -z $(git status --porcelain) ]] || commit="$commit with uncommitted changes"

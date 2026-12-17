@@ -13,12 +13,7 @@ struct AboutSettings: View {
     static let supportURL = URL(string: "https://buymeacoffee.com/keeganjones")!
     #endif
 
-    nonisolated static var version: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(version) (\(build))"
-    }
+    nonisolated static var version: String { AppVersion.description }
 
     @AppStorage(ErrorReporting.key, store: ErrorReporting.defaults) private var sendsErrorReports = true
     #if os(macOS)

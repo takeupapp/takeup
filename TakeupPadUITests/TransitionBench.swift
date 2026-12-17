@@ -118,7 +118,7 @@ final class TransitionBench: XCTestCase {
         }
         let sandbox = bench + name
         try? FileManager.default.removeItem(atPath: sandbox)
-        // Stands in for the NAS, as `Tools/ipad-sandbox.sh` makes it.
+        // Stands in for the NAS, as `Tools/ios-sandbox.sh` makes it.
         try FileManager.default.createDirectory(atPath: sandbox + "/NAS/Camera", withIntermediateDirectories: true)
         let app = XCUIApplication(bundleIdentifier: "com.keeganjones.Takeup")
         app.launchEnvironment = [

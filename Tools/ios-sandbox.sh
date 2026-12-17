@@ -3,22 +3,30 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Runs the iPad app in the simulator against a throwaway sandbox (see Shared/Support/Sandbox.swift):
-# its own data folder, log and stand-in NAS folder, and a card folder SANDCARD1 holding a copy
-# of the camera folder given. The UI driver (TakeupPadUITests/Driver.swift) then carries out
-# steps sent with `send`, so the app can be tried without a Simulator window.
+# Runs the iOS app in the iPad or iPhone simulator against a throwaway sandbox (see
+# Shared/Support/Sandbox.swift): its own data folder, log and stand-in NAS folder, and a card folder
+# SANDCARD1 holding a copy of the camera folder given. The UI driver (TakeupPadUITests/Driver.swift)
+# then carries out steps sent with `send`, so the app can be tried without a Simulator window.
 #
-#   Tools/ipad-sandbox.sh /Volumes/SOMECARD    # fresh sandbox, build, start the driver, launch
-#   Tools/ipad-sandbox.sh send "tap Open SANDCARD1" "wait 3" "shot /tmp/shot.png"
-#   Tools/ipad-sandbox.sh --clean              # stop the driver, shut the simulator, delete the sandbox
+#   Tools/ios-sandbox.sh /Volumes/SOMECARD         # on the iPad: fresh sandbox, build, start the driver, launch
+#   Tools/ios-sandbox.sh iphone /Volumes/SOMECARD  # the same on the iPhone
+#   Tools/ios-sandbox.sh send "tap Open SANDCARD1" "wait 3" "shot /tmp/shot.png"
+#   Tools/ios-sandbox.sh --clean                   # stop the driver, shut the simulator, delete the sandbox
 #
 # Add TAKEUP_TEST_SMB=host:port to a `launch` step to use a throwaway SMB server instead of
-# the stand-in folder.
+# the stand-in folder. TAKEUP_SIMULATOR names another simulator.
 set -euo pipefail
-root=/tmp/takeup-pad-sandbox
+root=/tmp/takeup-ios-sandbox
 driver=/tmp/takeup-driver
-device=${TAKEUP_SIMULATOR:-"iPad Pro 13-inch (M5)"}
 project=$(cd "$(dirname "$0")/.." && pwd)
+
+case ${1:-} in
+    iphone) device=${TAKEUP_SIMULATOR:-"iPhone 17"}; shift ;;
+    ipad) device=${TAKEUP_SIMULATOR:-"iPad Pro 13-inch (M5)"}; shift ;;
+    # The one the driver was started on.
+    send|--clean) [[ -f $driver/device ]] && device=$(<$driver/device) || device="iPad Pro 13-inch (M5)" ;;
+    *) device=${TAKEUP_SIMULATOR:-"iPad Pro 13-inch (M5)"} ;;
+esac
 
 send() {
     rm -f $driver/done.txt
@@ -40,7 +48,7 @@ case ${1:-} in
 send)
     shift
     if ! running; then
-        echo "The driver isn't running. Start it with: Tools/ipad-sandbox.sh <camera card>" >&2
+        echo "The driver isn't running. Start it with: Tools/ios-sandbox.sh [iphone|ipad] <camera card>" >&2
         exit 1
     fi
     send "$@"
@@ -53,6 +61,7 @@ send)
 ?*)
     rm -rf $root $driver
     mkdir -p $root/NAS/Camera $root/SANDCARD1 $driver
+    print -r -- $device > $driver/device
     rsync -a --exclude '._*' "$1/DCIM" $root/SANDCARD1/
     (cd $project && xcodegen generate -q)
     # The driver test skips itself without this, so that running the scheme's tests in Xcode ends.
@@ -61,8 +70,7 @@ send)
     xcrun simctl bootstatus "$device" -b >/dev/null
     destination="platform=iOS Simulator,name=$device"
     cd $project
-    xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages \
-        CURRENT_PROJECT_VERSION=$(Tools/build-number.sh) build-for-testing -quiet
+    xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages build-for-testing -quiet
     nohup xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages \
         test-without-building -only-testing:TakeupPadUITests/Driver/testServe > $driver/driver.log 2>&1 &
     print $! > $driver/pid
@@ -81,6 +89,6 @@ send)
     send "launch $root" "wait 2"
     ;;
 *)
-    sed -n '2,13p' "$0"
+    sed -n '2,17p' "$0"
     ;;
 esac

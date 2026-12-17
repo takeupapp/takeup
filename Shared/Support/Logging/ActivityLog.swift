@@ -28,9 +28,7 @@ nonisolated enum ActivityLog {
     }
 
     static func noteLaunch() {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        note("app", "Launched version \(public: version) (\(public: build)) on \(public: Device.system)")
+        note("app", "Launched version \(public: AppVersion.description) on \(public: Device.system)")
     }
 
     /// Also sent as an error report, as most problems are never reported by the people who hit them.

@@ -24,14 +24,17 @@ if [[ -n $changes ]]; then
     echo "$changes" >&2
     exit 1
 fi
-# App Store Connect takes each build number once per version, and only rising ones.
-number=$(Tools/build-number.sh)
+# Build numbers are counts of commits, which only main keeps from being given twice.
+if ! git merge-base --is-ancestor HEAD main; then
+    echo "Only what's on main can be shipped, as other branches' build numbers can repeat main's." >&2
+    exit 1
+fi
 
 xcodegen generate
 rm -rf $work
 xcodebuild archive -project Takeup.xcodeproj -scheme TakeupPad -configuration Release \
     -destination 'generic/platform=iOS' -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages \
-    -archivePath $work/Takeup.xcarchive CURRENT_PROJECT_VERSION=$number \
+    -archivePath $work/Takeup.xcarchive \
     -allowProvisioningUpdates $auth -quiet
 
 app=$work/Takeup.xcarchive/Products/Applications/Takeup.app
@@ -49,5 +52,6 @@ xcodebuild -exportArchive -archivePath $work/Takeup.xcarchive -exportOptionsPlis
     -exportPath $work/export -allowProvisioningUpdates $auth -quiet
 
 version=$(plutil -extract CFBundleShortVersionString raw $app/Info.plist)
+number=$(plutil -extract CFBundleVersion raw $app/Info.plist)
 rm -rf $work
 echo "Takeup $version ($number) from $(git rev-parse --short HEAD) is uploaded. It shows in TestFlight once Apple has processed it."

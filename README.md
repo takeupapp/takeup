@@ -26,6 +26,8 @@ open Takeup.xcodeproj
   bundle IDs (`com.keeganjones.…`) to your own. Sharing the NAS through iCloud Keychain needs a paid
   developer account; the rest works without one.
 - Debug builds don't send error reports.
+- A build's number is the count of commits behind it, so the Mac, iPhone and iPad apps of one commit
+  share it. About shows it with the commit, and "modified" if there were uncommitted changes.
 
 ## Trying it safely
 
@@ -53,7 +55,7 @@ Takeup copies and erases real files, so there are ways to work on it without tou
 | `Shared/Views/`, `Shared/Support/` | The views, and the log, sandbox and helpers |
 | `macOS/`, `iOS/` | What differs: card access, SMB (Finder's mounts on Mac, [AMSMB2](https://github.com/amosavian/AMSMB2) on iPad and iPhone), background work and a few views |
 | `TakeupTests/` | Unit tests for both apps, in folders named like `Shared/`'s |
-| `TakeupPadUITests/` | A driver for trying the iPad app in the simulator (`Tools/ipad-sandbox.sh`) |
+| `TakeupPadUITests/` | A driver for trying the iOS app in the iPad or iPhone simulator (`Tools/ios-sandbox.sh`) |
 | `Sample Shots/` | The card that comes with the app |
 | `Tools/` | Scripts for the sandbox, tests and Mac releases |
 | `Design/` | The code that draws the icon and the sample shots |

@@ -41,12 +41,15 @@ if [[ -n $changes ]]; then
     echo "$changes" >&2
     exit 1
 fi
-number=$(Tools/build-number.sh)
+# Build numbers are counts of commits, which only main keeps from being given twice.
+if ! git merge-base --is-ancestor HEAD main; then
+    echo "Only what's on main can be shipped, as other branches' build numbers can repeat main's." >&2
+    exit 1
+fi
 xcodegen generate
 rm -rf $build
 xcodebuild archive -project Takeup.xcodeproj -scheme Takeup -configuration Release \
-    -destination 'generic/platform=macOS' -derivedDataPath $build/dd -archivePath $build/Takeup.xcarchive \
-    CURRENT_PROJECT_VERSION=$number -allowProvisioningUpdates -quiet
+    -destination 'generic/platform=macOS' -derivedDataPath $build/dd -archivePath $build/Takeup.xcarchive -allowProvisioningUpdates -quiet
 xcodebuild -exportArchive -archivePath $build/Takeup.xcarchive -exportOptionsPlist Tools/ExportOptions.plist \
     -exportPath $build/export -allowProvisioningUpdates -quiet
 

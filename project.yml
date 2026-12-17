@@ -28,7 +28,8 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: YES
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.1.1"
+    # The apps' build numbers are stamped by Tools/stamp-build.sh. This is only for builds outside git.
     CURRENT_PROJECT_VERSION: "1"
     DEAD_CODE_STRIPPING: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -75,8 +76,16 @@ targets:
         SUFeedURL: https://downloads.takeupapp.com/appcast.xml
         SUPublicEDKey: $(SPARKLE_PUBLIC_ED_KEY)
         SUEnableAutomaticChecks: $(SPARKLE_AUTOMATIC_CHECKS)
+    postBuildScripts:
+      - name: Stamp the build
+        script: '"$SRCROOT/Tools/stamp-build.sh"'
+        # Waits for the processed Info.plist, which it then changes.
+        inputFiles: [$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)]
+        basedOnDependencyAnalysis: false
     settings:
       base:
+        # Stamping the build reads the git history and changes the Info.plist Xcode made.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         PRODUCT_BUNDLE_IDENTIFIER: com.keeganjones.Takeup
         PRODUCT_NAME: Takeup
         ENABLE_HARDENED_RUNTIME: YES
@@ -142,8 +151,16 @@ targets:
         UIApplicationSupportsIndirectInputEvents: true
         NSBonjourServices:
           - _smb._tcp
+    postBuildScripts:
+      - name: Stamp the build
+        script: '"$SRCROOT/Tools/stamp-build.sh"'
+        # Waits for the processed Info.plist, which it then changes.
+        inputFiles: [$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)]
+        basedOnDependencyAnalysis: false
     settings:
       base:
+        # Stamping the build reads the git history and changes the Info.plist Xcode made.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         # The Mac app's too, as a universal purchase would need if the Mac app joined the App Store.
         PRODUCT_BUNDLE_IDENTIFIER: com.keeganjones.Takeup
         PRODUCT_NAME: Takeup
@@ -212,7 +229,7 @@ schemes:
     test:
       targets: [TakeupPadUITests]
   # The unit tests on the iPad simulator. Kept apart from TakeupPad's, whose UI driver runs
-  # until told to stop (see Tools/ipad-sandbox.sh).
+  # until told to stop (see Tools/ios-sandbox.sh).
   TakeupPadTests:
     build:
       targets:
