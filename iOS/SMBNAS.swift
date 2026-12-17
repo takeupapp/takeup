@@ -283,11 +283,21 @@ nonisolated final class SMBNAS: NASStore {
 
     func hash(of path: String) async throws -> String {
         try await perform { manager in
-            var hasher = SHA256()
-            for try await chunk in manager.contents(atPath: path, range: Range<UInt64>?.none) {
-                hasher.update(data: chunk)
+            let hasher = Mutex(SHA256())
+            // Not the `AsyncThrowingStream` `contents(atPath:range:)`: it ends before the file is closed, so renaming the
+            // file next can fail with a sharing violation (amosavian/AMSMB2 at 8d8e19e). This one closes it first.
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                manager.contents(
+                    atPath: path,
+                    fetchedData: { _, _, chunk in
+                        hasher.withLock { $0.update(data: chunk) }
+                        return true
+                    },
+                    completionHandler: { error in
+                        if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+                    })
             }
-            return FileTransfer.hex(hasher.finalize())
+            return FileTransfer.hex(hasher.withLock { $0.finalize() })
         }
     }
 
