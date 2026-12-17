@@ -97,7 +97,9 @@ extension Importer {
                 StatusSummary(symbol: card.symbol, tone: tone, title: card.title, detail: detail, percent: progress.map { min(99, $0.wholePercent) })
             }
             if let work { return summary(work.doing, cardWorkProgress) }
-            return StatusSummary(symbol: card.symbol, tone: tone, title: card.title, detail: upload?.text ?? card.reason?.capitalizedFirst, percent: upload?.percent)
+            // The percentage is of everything on its way, which may be more than this card's.
+            let several = upload?.percent != nil && pendingJobs.count > 1 ? ", \(pendingJobs.count) imports" : ""
+            return StatusSummary(symbol: card.symbol, tone: tone, title: card.title, detail: upload.map { $0.text + several } ?? card.reason?.capitalizedFirst, percent: upload?.percent)
         }
         guard let upload else { return nil }
         let pending = pendingJobs

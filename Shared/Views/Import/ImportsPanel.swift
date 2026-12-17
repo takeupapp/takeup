@@ -24,6 +24,30 @@ struct ImportsPanel: View {
     private let support = SupportAsk.shared
 
     var body: some View {
+        #if os(macOS)
+        ScrollViewReader { scroller in
+            list.onChange(of: listed) {
+                // The list otherwise keeps its place as rows move between sections, with its first one
+                // left under the toolbar. From the bottom, which a short list reaches from its top.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if let top = importer.history.first?.id ?? importer.pendingJobs.last?.id { scroller.scrollTo(top, anchor: .bottom) }
+                }
+            }
+        }
+        #else
+        list
+        #endif
+    }
+
+    #if os(macOS)
+    /// What In Progress and the newest of the history show.
+    private var listed: [ImportRecord.ID?] {
+        [importer.cardAtWork?.job] + InProgressSection.troubled(importer).map(\.id) + importer.pendingJobs.map(\.id) + [importer.history.first?.id]
+    }
+    #endif
+
+    private var list: some View {
         List {
             if !importer.unreadableImports.isEmpty {
                 Section {

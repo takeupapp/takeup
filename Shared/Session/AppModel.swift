@@ -209,11 +209,14 @@ final class AppModel {
     /// What was picked out on the card when it was last imported.
     private struct Picks: Equatable {
         let card: URL?
+        /// Cards often share a name.
+        let volume: String?
         let selected: Set<MediaItem.ID>
         let rejected: Set<MediaItem.ID>
 
         init(_ session: CardSession) {
             card = session.card
+            volume = session.visit.volume
             selected = Set(session.allShots(in: .selected).map(\.id))
             rejected = Set(session.allShots(in: .rejected).map(\.id))
         }

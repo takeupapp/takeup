@@ -87,6 +87,15 @@ struct ImportStatusTests {
     }
 
     /// Another sheet can keep it from showing, and it mustn't then be out of reach.
+    @Test func aQuestionTakesTheSheetFromThePopover() async throws {
+        let importer = importer()
+        importer.statusShown = .bar
+        importer.step = .choosing
+        importer.askAboutCard()
+        #expect(importer.statusShown == nil)
+        try await until("it asks") { importer.statusShown == .sheet }
+    }
+
     @Test func askingForItAgainShowsItAfresh() async throws {
         let (importer, _) = uploading()
         importer.openStatus(in: .sheet)
@@ -222,6 +231,8 @@ struct ImportStatusTests {
         #expect(status?.steps.last == ImportStep(kind: .upload, title: nas.sendTo, detail: "After SANDCARD", state: .waiting))
         #expect(status?.others == [ImportStatus.Other(id: job.id, cardName: "SANDCARD", detail: "50%")])
         #expect(importer.statusSummary(openCard: nil)?.detail == "2 imports")
+        let open = CardState(.safeToRemove(isEjected: false), cardName: "CARD2")
+        #expect(importer.statusSummary(openCard: open)?.detail == "\(nas.sending), 2 imports")
     }
 
     /// A card being sorted that hasn't been imported has nothing to say over the last one's upload.

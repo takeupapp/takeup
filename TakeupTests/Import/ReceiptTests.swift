@@ -87,7 +87,7 @@ extension ImporterEraseTests {
         importer.finish(.leave)
         #expect(importer.cardReceipt?.safety == .neededUntilUploaded)
         #expect(importer.cardReceipt?.cardState.sentence == "Keep SANDCARD in until it's uploaded")
-        #expect(importer.importStatus?.steps.first?.title == "Read and checked")
+        #expect(importer.importStatus?.steps.first?.title == "Card read")
 
         // Another card opened clears it, through `ImportFlow`; dismissing it does the same.
         importer.dismissCardReceipt()

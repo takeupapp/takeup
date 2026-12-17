@@ -61,6 +61,15 @@ struct CardSafetyTests {
         }
     }
 
+    /// Another card of the same name, whose erase was given up on, says nothing of this one.
+    @Test func aCardReadFromStaysInWhateverWasGivenUpOnForAnotherOfItsName() {
+        let importer = importer()
+        let earlier = record(erases: card, finished: true)
+        importer.jobs = [record(readsCard: card), earlier]
+        importer.troubles[earlier.id] = UploadTrouble(problem: .needsAttention(""), attempt: 3, hasGivenUp: true, isErasing: true)
+        #expect(importer.safety(of: card) == .neededUntilUploaded)
+    }
+
     @Test func aCardErasedNowIsErasing() {
         let importer = importer()
         choosing(importer, .cleaning)

@@ -40,11 +40,13 @@ extension Importer {
         if case .erasing(let id) = activity, job(id)?.pendingErase?.card.isSameCard(as: card) == true { return .erasing }
         if isCurrent, step == .copying { return .reading }
         let toErase = jobs.filter { $0.erasesWhenUploaded && $0.pendingErase?.card.isSameCard(as: card) == true }
+        // One read from is needed until it's all uploaded, whatever was given up on for another of its name.
+        let isRead = pendingJobs.contains { $0.readsCard?.isSameCard(as: card) == true }
         if !toErase.isEmpty {
-            // One read from is needed until it's all uploaded.
-            return toErase.allSatisfy { hasGivenUp(on: $0.id) && ($0.isFinished || $0.readsCard == nil) } ? .eraseStopped : .neededUntilErased
+            if !toErase.allSatisfy({ hasGivenUp(on: $0.id) && ($0.isFinished || $0.readsCard == nil) }) { return .neededUntilErased }
+            if !isRead { return .eraseStopped }
         }
-        if pendingJobs.contains(where: { $0.readsCard?.isSameCard(as: card) == true }) { return .neededUntilUploaded }
+        if isRead { return .neededUntilUploaded }
         if isCurrent, step == .choosing { return .choosing }
         if let doneCard, !doneCard.hasLeftReader, doneCard.card.isSameCard(as: card) { return .safeToRemove(isEjected: doneCard.isEjected) }
         // Copied, and then something went wrong with erasing or ejecting it, which leaves it alone.

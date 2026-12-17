@@ -52,7 +52,11 @@ struct ImportStatusView: View {
                 .presentationDragIndicator(importer.step == .choosing ? .hidden : .visible)
         } else {
             VStack(spacing: 0) {
-                content
+                // With large text, it can be taller than the screen.
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }
+                }
                 buttons
                     .padding(.horizontal, Space.sheet)
                     .padding(.bottom, Space.sheet)

@@ -90,7 +90,16 @@ extension Importer {
     func askAboutCard() {
         guard step == .choosing else { return }
         let wasHidden = statusShown == nil
-        statusShown = .sheet
+        if statusShown == .bar {
+            // A sheet asked for while a popover is still up can be dropped.
+            statusShown = nil
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                if step == .choosing { statusShown = .sheet }
+            }
+        } else {
+            statusShown = .sheet
+        }
         // With it hidden, the Mac's window may have been closed meanwhile.
         guard wasHidden, let status = importStatus else { return }
         tell(status.title, status.subtitle ?? "Open Takeup to carry on.", onlyWhenAway: true)
@@ -234,8 +243,8 @@ extension Importer {
         let readsCard = isBusy ? readsCard : statusJob?.readsCard != nil
         guard step == .copying else {
             let unread = statusJob?.unread?.count ?? 0
-            let except = unread > 0 ? ", except \(unread) \(unread == 1 ? "file" : "files")" : " and checked"
-            return ImportStep(kind: .copy, title: (readsCard ? "Read" : "Copied to this \(Device.name)") + except, state: .done)
+            let except = unread > 0 ? ", except \(unread) \(unread == 1 ? "file" : "files")" : readsCard ? "" : " and checked"
+            return ImportStep(kind: .copy, title: (readsCard ? "Card read" : "Copied to this \(Device.name)") + except, state: .done)
         }
         return ImportStep(kind: .copy, title: readsCard ? "Reading the card" : "Copying to this \(Device.name)",
                           detail: Self.amount(copiedBytes, of: copyTotal), state: .now, progress: copyProgress)

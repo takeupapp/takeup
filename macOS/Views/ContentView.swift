@@ -73,7 +73,7 @@ struct ContentView: View {
         .onKeyPress(keys: CardSession.navigationKeys) { press in
             handle(press)
         }
-        .importFlow(model)
+        .importFlow(model, isBlocked: choosingFolder)
         .cardReportAlert(cardReport)
         .sheet(isPresented: Binding(get: { model.showsSetup }, set: { if !$0 { model.setupPutOff = true } })) {
             OnboardingView(destinations: model.destinations, sync: model.sync) { model.setupPutOff = true }

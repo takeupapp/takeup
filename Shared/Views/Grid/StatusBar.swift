@@ -24,6 +24,10 @@ struct StatusBar: View {
                 .background(Self.backing, in: .capsule)
         } else {
             fullBar
+                // The popover goes with what it hangs from, without saying so.
+                .onChange(of: summary == nil) { _, isGone in
+                    if isGone, importer.statusShown == .bar { importer.hideStatus() }
+                }
         }
     }
 
