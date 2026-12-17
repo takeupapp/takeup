@@ -39,7 +39,7 @@ extension CardSession {
     func keepOnlyThis() -> Bool {
         if openBurst != nil {
             guard let id = viewedID, keepOnly([id]) else { return false }
-            leaveBurstView(step: burstReturn?.direction)
+            leaveBurstView(step: burstReturn?.direction, afterDeciding: true)
             return true
         }
         let targets = targets
@@ -201,7 +201,7 @@ extension CardSession {
     }
 
     /// Back to full screen at the stack, then on `step` from it, if there's a shot that way.
-    func leaveBurstView(step: Int?) {
+    func leaveBurstView(step: Int?, afterDeciding: Bool = false) {
         guard let burst = openBurst, let back = burstReturn else { return }
         openBurst = nil
         burstReturn = nil
@@ -210,7 +210,8 @@ extension CardSession {
         fullScreenOrder = back.order
         showInFullScreen(back.tile, animated: false)
         stepDirection = back.direction
-        if let step { stepFullScreen(step, animated: true) }
+        guard let step else { return }
+        if afterDeciding { advanceFullScreen(step) } else { stepFullScreen(step, animated: true) }
     }
 
     /// To the first shot beyond `frames` the way the user was going, in full screen or the grid.
@@ -218,12 +219,12 @@ extension CardSession {
         let order = viewedID == nil ? displayOrder.map(\.id) : fullScreenOrder
         let indices = frames.compactMap(order.firstIndex(of:))
         guard let first = indices.min(), let last = indices.max() else { return }
-        let next = onwardStep(from: order[first], in: order) < 0 ? first - 1 : last + 1
-        guard order.indices.contains(next) else { return }
+        let step = onwardStep(from: order[first], in: order)
+        guard let next = nextToCull(from: order[step < 0 ? first : last], step: step, in: order) else { return }
         if viewedID != nil {
-            showInFullScreen(order[next])
+            showInFullScreen(next)
         } else {
-            moveCursor(to: order[next])
+            moveCursor(to: next)
         }
     }
 

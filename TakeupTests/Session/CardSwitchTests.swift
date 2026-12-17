@@ -207,7 +207,7 @@ struct CardSwitchTests {
         #expect(session.isCardMissing)
     }
 
-    @Test func aLateCheckMovesTheCursorOnFromAShotItTakesOutOfTheGrid() async throws {
+    @Test func aLateCheckTakesWhatItFindsOutOfWhatIsPickedOut() async throws {
         try fill(card, 1...5, seed: 1)
         let nas = try HeldNAS()
         let live = nas.live
@@ -226,17 +226,15 @@ struct CardSwitchTests {
         #expect(session.highlighted == [order[1]])
         #expect(session.focusedID == order[1])
 
-        // And the last one picked out.
+        // The cursor's own shot stays where it is, marked, as the grid doesn't move.
         try FileManager.default.copyItem(at: card.appending(path: "DCIM/100CANON/IMG_0004.CR3"), to: nas.root.appending(path: "IMG_0004.CR3"))
         await library.refresh()
         await session.checkAgainstNAS()
-        #expect(session.highlighted == [order[3]])
-        #expect(session.focusedID == order[3])
-        session.moveFocus(.left)
-        #expect(session.focusedID == order[0])
+        #expect(session.displayOrder.map(\.id) == order)
+        #expect(session.focusedID == order[1])
     }
 
-    @Test func shotsAlreadyOnTheNASShowOnlyInTheirOwnTabAndCantBeCulled() async throws {
+    @Test func shotsAlreadyOnTheNASShowInAllAndCantBeCulled() async throws {
         try fill(card, 1...4, seed: 1)
         let nas = try HeldNAS()
         let (library, live) = try await upload(1...2, to: nas)
@@ -244,9 +242,13 @@ struct CardSwitchTests {
         await session.open(card)
         let there = Set(session.allShots(in: .onNAS).map(\.id))
         #expect(there.count == 2)
-        #expect(session.displayOrder.count == 2)
+        #expect(session.displayOrder.count == 4)
+        #expect(session.count(of: .all) == 4)
+        session.highlightAll()
+        #expect(session.highlighted.count == 2)
+        #expect(session.highlighted.isDisjoint(with: there))
+        session.tab = .selected
         #expect(Set(session.displayOrder.map(\.id)).isDisjoint(with: there))
-        #expect(session.count(of: .all) == 2)
         session.tab = .onNAS
         #expect(Set(session.displayOrder.map(\.id)) == there)
         session.highlightAll()
@@ -257,7 +259,43 @@ struct CardSwitchTests {
         #expect(session.allShots(in: .onNAS).count == 2)
     }
 
-    /// Where the Already on NAS tab is being looked through, the cursor stays in it.
+    @Test func cullingPassesOverShotsAlreadyOnTheNAS() async throws {
+        try fill(card, 1...5, seed: 1)
+        let nas = try HeldNAS()
+        // All but the oldest, the third and the newest; the newest is culled first.
+        for n in [2, 4] { try FileManager.default.copyItem(at: card.appending(path: "DCIM/100CANON/IMG_000\(n).CR3"), to: nas.root.appending(path: "IMG_000\(n).CR3")) }
+        let live = nas.live
+        let library = NASIndex(live: live, cacheURL: root.appending(path: "index.json"))
+        await library.refresh()
+        let session = CardSession(library: library, rejects: rejects, target: { live.current })
+        session.verdictPause = .zero
+        await session.open(card)
+        let order = session.displayOrder.map(\.id)
+        #expect(session.allShots(in: .onNAS).map(\.id) == [order[1], order[3]])
+
+        session.highlightOnly(order[0])
+        _ = session.perform("x", command: false)
+        #expect(session.focusedID == order[2])
+
+        session.setAutoAdvances(true, saving: false)
+        session.openFullScreenAtOnce()
+        _ = session.perform("x", command: false)
+        #expect(session.fullScreenID == order[4])
+        // The arrows still go through every shot.
+        session.moveFocus(.left)
+        #expect(session.fullScreenID == order[3])
+    }
+
+    @Test func aCardOpensOnTheFirstShotToCull() async throws {
+        try fill(card, 1...4, seed: 1)
+        let nas = try HeldNAS()
+        let (library, live) = try await upload(3...4, to: nas)
+        let session = CardSession(library: library, rejects: rejects, target: { live.current })
+        await session.open(card)
+        #expect(session.focusedID == session.displayOrder[2].id)
+    }
+
+    /// Where the Imported tab is being looked through, the cursor stays in it.
     @Test func aLateCheckLeavesACursorInTheNASTabAlone() async throws {
         try fill(card, 1...4, seed: 1)
         let nas = try HeldNAS()

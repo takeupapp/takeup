@@ -66,6 +66,17 @@ extension CardSession {
         showInFullScreen(fullScreenOrder[index + step], animated: animated)
     }
 
+    /// Steps on after a decision, to the next shot that can be decided.
+    func advanceFullScreen(_ step: Int) {
+        guard fullScreenPhase != .opening, let viewedID else { return stepFullScreen(step, animated: true) }
+        if let next = nextToCull(from: viewedID, step: step, in: fullScreenOrder) {
+            stepDirection = step
+            showInFullScreen(next)
+        } else if openBurst != nil {
+            leaveBurstView(step: step, afterDeciding: true)
+        }
+    }
+
     /// The user picking a shot in the filmstrip: culling carries on the way they jumped.
     func pickInFullScreen(_ id: MediaItem.ID, animated: Bool = true) {
         if let from = fullScreenIndex(of: fullScreenID), let to = fullScreenIndex(of: id), from != to {

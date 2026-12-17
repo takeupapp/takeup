@@ -161,7 +161,7 @@ private struct GridContent: View {
                 .padding(.horizontal, CardGridView.captionInset)
             }
             #if os(iOS)
-            if session.past == nil, session.tab != .onNAS, !session.isPicking, !session.displayOrder.isEmpty, verticalSizeClass != .compact {
+            if session.past == nil, session.hasShotsToPick, !session.isPicking, !session.displayOrder.isEmpty, verticalSizeClass != .compact {
                 TipView(GridTip(offersPhotos: session.offersPhotos))
                     .tipBackground(Color.surface)
                     .padding(.horizontal, CardGridView.captionInset)
@@ -176,7 +176,7 @@ private struct GridContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         #if os(iOS)
-        .gesture(SelectSweep(session: session, isEnabled: session.isPicking && session.past == nil && session.tab != .onNAS))
+        .gesture(SelectSweep(session: session, isEnabled: session.isPicking && session.past == nil && session.hasShotsToPick))
         .gesture(PointerMarquee(session: session))
         .onTapGesture { if !session.isPicking { session.clearHighlight() } }
         #endif
@@ -236,7 +236,7 @@ private struct GridRows: View {
                              alreadyOnNAS: bucket == .onNAS || stack != nil ? [] : session.filesOnNAS(item), note: session.past?.notes[item.id], isPast: session.past != nil,
                              route: session.tileRoute(of: item, forPhotos: forPhotos), offersPhotos: offersPhotos, act: { session.act($0, on: item.id) },
                              burst: stack == nil ? session.burstBand(of: item.id) : nil, isPicking: isPicking,
-                             stack: stack)
+                             stack: stack, isDimmed: bucket == .onNAS && session.tab != .onNAS)
                         .equatable()
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LayoutTracker.space)) } action: { session.layout.tiles[item.id] = $0 }
                         .id(item.id)
@@ -332,24 +332,23 @@ extension CardSession {
         switch bucket {
         case .selected: past == nil ? "Keepers" : "Imported"
         case .rejected: "Rejects"
-        case .onNAS: "Already \(destination.locatedShort)"
+        case .onNAS: "Imported"
         }
     }
 
-    /// Named for where its shots go: e.g. "All", "NAS", "Photos", "Rejects".
+    /// Named for what was decided in culling, as the buttons are, so the tabs read the same whatever
+    /// the destination.
     func title(of tab: Tab) -> String {
         switch tab {
         case .all: "All"
-        case .selected: past == nil ? destination.displayName : "Imported"
         case .photos: "Photos"
-        case .rejected, .onNAS: tab.bucket.map(title(of:)) ?? ""
+        case .selected, .rejected, .onNAS: tab.bucket.map(title(of:)) ?? ""
         }
     }
 
-    /// What VoiceOver says for a tab, e.g. "Going to the NAS".
+    /// What VoiceOver says for a tab.
     func spokenTitle(of tab: Tab) -> String {
         switch tab {
-        case .selected where past == nil: "Going to \(destination.phrase)"
         case .photos: "Going to Photos as well"
         default: title(of: tab)
         }
@@ -384,6 +383,7 @@ extension CardSession {
     func hint(of tab: Tab) -> String {
         guard let past else {
             switch tab {
+            case .all where count(of: .all) > 0 && !hasShotsToPick: return "Every shot is already \(destination.located)"
             case .all, .selected: return routeHint
             case .photos: return "Added to Photos once \(count(of: .photos) == 1 ? "it's" : "they're") \(destination.located)\(PhotosOption.includesRaw() ? ", with RAW files" : "")"
             case .rejected: return CardGridView.rejectedHint
@@ -406,7 +406,7 @@ extension CardSession {
         #endif
     }
 
-    /// "1.3 GB · Oct 2 – 12 · already backed up · view only"
+    /// "1.3 GB · Oct 2 – 12 · Already on the NAS · View only"
     private var nasSummary: String {
         let shots = allShots(in: .onNAS)
         let size = shots.reduce(0) { $0 + $1.totalSize }.formatted(.byteCount(style: .file))
@@ -414,15 +414,15 @@ extension CardSession {
         guard let first = dates.min(), let last = dates.max() else { return "Shots already \(destination.located) show here, view only" }
         let range = (first..<max(last, first)).formatted(.interval.month(.abbreviated).day())
         // Takeup can't look in Photos, so it only knows what it added there itself.
-        let backedUp = destination.kind == .photos ? " · added by Takeup earlier" : destination.copiesStayHere ? "" : " · already backed up"
-        return "\(size) · \(range)\(backedUp) · View only: these aren't imported or rejected"
+        let whereabouts = destination.kind == .photos ? "Added to Photos by Takeup earlier" : "Already \(destination.located)"
+        return "\(size) · \(range) · \(whereabouts) · View only"
     }
 
     /// What an empty tab says, which for Rejected is how to reject a shot.
     var emptyHint: String {
         switch tab {
         case .all:
-            return count(of: .onNAS) > 0 ? "Every shot is already \(destination.located)" : "No shots"
+            return "No shots"
         case .selected:
             return past == nil ? "Every shot is rejected" : "Nothing imported"
         case .photos:

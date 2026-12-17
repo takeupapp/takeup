@@ -11,7 +11,7 @@ extension TileView: @MainActor Equatable {
         lhs.item == rhs.item && lhs.bucket == rhs.bucket && lhs.isFocused == rhs.isFocused
             && lhs.alreadyOnNAS == rhs.alreadyOnNAS && lhs.note == rhs.note && lhs.isPast == rhs.isPast
             && lhs.route == rhs.route && lhs.offersPhotos == rhs.offersPhotos && lhs.burst == rhs.burst
-            && lhs.isPicking == rhs.isPicking && lhs.stack == rhs.stack
+            && lhs.isPicking == rhs.isPicking && lhs.stack == rhs.stack && lhs.isDimmed == rhs.isDimmed
     }
 }
 
@@ -42,6 +42,8 @@ struct TileView: View {
     var isPicking = false
     /// The burst it stands for, stacked; `item` is the frame on top.
     var stack: CardSession.Stack? = nil
+    /// Whether it's already at the destination, among shots that aren't.
+    var isDimmed = false
 
     @State private var hovering = false
     /// Set when the shot under the pointer is rejected, so the reject shows until the pointer
@@ -194,10 +196,15 @@ struct TileView: View {
                 if bucket == .rejected, !isLifted {
                     // Where its reject button shows, filled, the shade is enough.
                     RejectMark(showsGlyph: !(showsButtons && route != nil && !isPicking))
+                } else if isDimmed, !isLifted {
+                    ImportedShade()
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if isPicking {
+                if isDimmed {
+                    ImportedCheck()
+                        .help("Already \(destination.located)")
+                } else if isPicking {
                     PickMark(isPicked: isFocused)
                         .padding(6)
                         .accessibilityHidden(true)
@@ -313,6 +320,26 @@ struct RejectMark: View {
                 if showsGlyph { RejectGlyph().fill(Color.rejectGlyph) }
             }
             .allowsHitTesting(false)
+    }
+}
+
+/// What lies over a shot that's already at the destination, where it's among shots still to cull:
+/// it fades into the page, where a reject is darkened.
+struct ImportedShade: View {
+    var body: some View {
+        Color.paper.opacity(0.6).allowsHitTesting(false)
+    }
+}
+
+/// The check in an imported shot's corner, where the others have their reject button.
+struct ImportedCheck: View {
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 22, weight: .semibold))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, .fern)
+            .padding(6)
+            .accessibilityHidden(true)
     }
 }
 

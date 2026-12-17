@@ -303,6 +303,30 @@ struct UploadGalleryTests {
         }
     }
 
+    /// The card taken out by hand once it's said to be safe, with the status screen still saying so.
+    @Test func cardTakenOutOnceSafe() async throws {
+        try await Stage.run { stage in
+            stage.store.hold(at: 0.3, of: stage.plan().importBytes)
+            try await stage.show()
+            stage.importer.startWorking()
+            stage.start()
+            try await stage.untilUploaded(0.3)
+            try await until("it says the card can come out") { stage.importer.statusShown == .sheet && stage.importer.importStatus?.tone == .done }
+            try FileManager.default.removeItem(at: stage.card)
+            #if os(macOS)
+            // As the Mac says of the volume.
+            stage.importer.volumeUnmounted(stage.card)
+            stage.model.session.close()
+            #endif
+            try await until("the card is noticed to be out") { stage.model.session.source == nil && stage.importer.statusShown == nil }
+            try await stage.save("19-card-taken-out", "The card taken out once it was safe: the status screen has closed, and the upload carries on")
+            stage.store.release()
+            try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
+            stage.pinStartTimes()
+            try await stage.save("19b-card-taken-out-finished", "The same once everything has arrived")
+        }
+    }
+
     @Test func secondCardSorting() async throws {
         try await Stage.run { stage in
             stage.store.hold(at: 0.3, of: stage.plan().importBytes)
@@ -322,6 +346,16 @@ struct UploadGalleryTests {
                 try await stage.showImports(true)
                 try await stage.save("20b-second-card-sorting-imports-open", "The first card uploading at 30%, the next one open and not yet imported, Imports open", dark: true)
             }
+        }
+    }
+
+    @Test func someAlreadyImported() async throws {
+        try await Stage.run { stage in
+            try await stage.putOnNAS(shots: 101...112)
+            try await stage.show()
+            try await stage.save("28-some-already-imported", "Sorting a card with shots from an earlier import still on it", dark: true)
+            stage.model.session.tab = .onNAS
+            try await stage.save("28b-imported-tab", "The same card's Imported tab")
         }
     }
 
@@ -626,6 +660,17 @@ private final class Stage {
         return second
     }
 
+    /// As an earlier import left them.
+    func putOnNAS(shots: ClosedRange<Int>) async throws {
+        let stems = Set(shots.map { "DSC_0\($0)" })
+        for file in model.session.items.filter({ stems.contains($0.stem) }).flatMap(\.files) {
+            try FileManager.default.copyItem(at: file.url, to: nas.appending(path: "Camera/\(file.url.lastPathComponent)"))
+        }
+        await model.library.refresh()
+        await model.session.checkAgainstNAS()
+        try #require(!model.session.allShots(in: .onNAS).isEmpty)
+    }
+
     func untilUploaded(_ fraction: Double) async throws {
         try await until("\(Int(fraction * 100))% is uploaded", timeout: .seconds(120)) {
             guard case .uploading = importer.activity else { return false }
@@ -705,7 +750,9 @@ private final class Stage {
         #else
         let toggles = toggles
         let showingSettings = Binding(get: { toggles.showingSettings }, set: { toggles.showingSettings = $0 })
-        let window = try UIWindow.showing(PadContentView(model: model, access: CardAccess(), showingSettings: showingSettings))
+        // In front, as only then does the app look for a card that was taken out.
+        let window = try UIWindow.showing(PadContentView(model: model, access: CardAccess(), showingSettings: showingSettings)
+            .environment(\.scenePhase, .active))
         window.overrideUserInterfaceStyle = .light
         if largeText { window.traitOverrides.preferredContentSizeCategory = .accessibilityLarge }
         #endif

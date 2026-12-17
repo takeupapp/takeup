@@ -304,6 +304,11 @@ struct FullScreenView: View {
                             .clipShape(RoundedRectangle(cornerRadius: Device.isPhone ? 0 : 7))
                             .opacity(presented ? 0 : 1)
                     }
+                } else if shownBucket == .onNAS, session.tab != .onNAS {
+                    ImportedShade()
+                        .overlay(alignment: .topTrailing) { ImportedCheck() }
+                        .clipShape(RoundedRectangle(cornerRadius: Device.isPhone ? 0 : 7))
+                        .opacity(presented ? 0 : 1)
                 }
             }
             // Zoomed past its frame, under the controls, rather than cropped to it. Let go of as it

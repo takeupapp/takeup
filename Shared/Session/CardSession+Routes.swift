@@ -197,7 +197,7 @@ extension CardSession {
     /// Unless the user has moved off the shot themselves in the meantime.
     private func moveOn(from shot: MediaItem.ID) {
         guard viewedID != nil, fullScreenID == shot else { return }
-        stepFullScreen(onwardStep(from: shot, in: fullScreenOrder), animated: true)
+        advanceFullScreen(onwardStep(from: shot, in: fullScreenOrder))
     }
 
     /// A verdict given in full screen, while it shows over its shot.

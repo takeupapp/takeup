@@ -13,6 +13,12 @@ extension CardSession {
     /// Every shot the tab shows, in the grid's order, stacked bursts' frames included.
     var tabShots: [MediaItem] { ordered.shown }
 
+    /// Whether a shot can be picked out with others. Not one already at the destination, which can't
+    /// be decided, except in its own tab.
+    func canPick(_ id: MediaItem.ID) -> Bool {
+        tab == .onNAS || item(id).map { !isAlreadyThere($0) } ?? false
+    }
+
     func highlightOnly(_ id: MediaItem.ID) {
         highlighted = [id]
         focusedID = id
@@ -35,9 +41,10 @@ extension CardSession {
     func keepToWhatIsShown() {
         let shown = Set(displayOrder.map(\.id))
         let picked = highlighted
-        if !picked.isSubset(of: shown) { highlighted = picked.intersection(shown) }
+        let pickable = picked.count > 1 || isPicking && !picked.isEmpty ? shown.filter(canPick) : shown
+        if !picked.isSubset(of: pickable) { highlighted = picked.intersection(pickable) }
         if let anchorID, !shown.contains(anchorID) { self.anchorID = nil }
-        guard let focusedID, !shown.contains(focusedID) else { return }
+        guard let focusedID, !pickable.contains(focusedID) else { return }
         if highlighted.isEmpty, !picked.isEmpty, !isPicking,
            let next = nearestShown(to: focusedID) ?? displayOrder.first?.id {
             highlightOnly(next)
@@ -62,6 +69,8 @@ extension CardSession {
             highlighted = range(from: anchor, to: id)
             focusedID = id
         } else if modifiers.contains(.command) {
+            guard canPick(id) else { return }
+            highlighted = highlighted.filter(canPick)
             if highlighted.contains(id) { highlighted.remove(id) } else { highlighted.insert(id) }
             focusedID = id
             anchorID = id
@@ -74,6 +83,7 @@ extension CardSession {
 
     /// A tap in Select mode: adds the shot or takes it out, as ⌘-click does.
     func togglePicked(_ id: MediaItem.ID) {
+        guard canPick(id) else { return }
         click(id, modifiers: highlighted.isEmpty ? [] : .command)
     }
 
@@ -105,9 +115,9 @@ extension CardSession {
         if let focusedID { highlightOnly(focusedID) }
     }
 
-    /// ⌘A picks out every shot the tab shows.
+    /// ⌘A picks out every shot the tab shows that can be.
     func highlightAll() {
-        let shown = displayOrder
+        let shown = displayOrder.filter { canPick($0.id) }
         highlighted = Set(shown.map(\.id))
         anchorID = shown.first?.id
     }
@@ -115,7 +125,7 @@ extension CardSession {
     func range(from start: MediaItem.ID, to end: MediaItem.ID) -> Set<MediaItem.ID> {
         let order = displayOrder.map(\.id)
         guard let a = order.firstIndex(of: start), let b = order.firstIndex(of: end) else { return [end] }
-        return Set(order[min(a, b)...max(a, b)])
+        return Set(order[min(a, b)...max(a, b)].filter(canPick))
     }
 
     /// ⇧ or ⌘ keeps what is already picked out and adds to it.
@@ -128,7 +138,7 @@ extension CardSession {
         // Not those scrolled out of sight, which the rectangle can be drawn over.
         let seen = rect.intersection(layout.viewport)
         let touched = Set(tileFrames().filter { $0.frame.intersects(seen) }.map(\.id))
-        let hits = displayOrder.filter { touched.contains($0.id) }
+        let hits = displayOrder.filter { touched.contains($0.id) && canPick($0.id) }
         // Every visible tile redraws when these change, so they're only set when they do.
         let picked = marqueeBase.union(hits.map(\.id))
         if picked != highlighted { highlighted = picked }

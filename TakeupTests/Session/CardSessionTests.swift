@@ -516,6 +516,12 @@ struct CardSessionTests {
         }
     }
 
+    /// As the buttons say, whatever the destination.
+    @Test func tabsAreNamedForWhatWasDecided() async throws {
+        let (session, _) = try await makeSession()
+        #expect(CardSession.Tab.allCases.map(session.title(of:)) == ["All", "Keepers", "Photos", "Rejects", "Imported"])
+    }
+
     /// So the grid doesn't reflow while the user culls in it.
     @Test func aShotCulledInATabStaysThereUntilItIsShownAgain() async throws {
         let (session, order) = try await makeSession()

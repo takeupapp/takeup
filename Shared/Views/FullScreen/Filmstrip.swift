@@ -48,6 +48,7 @@ struct Filmstrip: View {
                         let route = inBurstView ? session.route(of: shot, forPhotos: forPhotos) : session.tileRoute(of: shot, forPhotos: forPhotos)
                         FilmstripThumb(item: stack?.cover ?? shot,
                                        rejected: stack.map { $0.kept == 0 } ?? (session.bucket(of: shot) == .rejected),
+                                       imported: session.tab != .onNAS && session.bucket(of: shot) == .onNAS,
                                        frames: stack?.frames.count,
                                        isForPhotos: offersPhotos && route == .destinationAndPhotos,
                                        isCurrent: index == current)
@@ -209,6 +210,8 @@ private struct CentreSnapping: ScrollTargetBehavior {
 private struct FilmstripThumb: View, Equatable {
     let item: MediaItem
     let rejected: Bool
+    /// Already at the destination, among shots that aren't.
+    let imported: Bool
     /// A stack's frame count.
     var frames: Int?
     var isForPhotos = false
@@ -223,6 +226,13 @@ private struct FilmstripThumb: View, Equatable {
                             Image(systemName: "xmark")
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(Color.rejectGlyph)
+                        }
+                } else if imported {
+                    Color.black.opacity(0.45)
+                        .overlay {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.white)
                         }
                 }
             }

@@ -99,11 +99,15 @@ extension CardSession {
     }
 
     /// The next shot shown going `step`, which is the way the user last moved, so culling backwards
-    /// carries on backwards.
+    /// carries on backwards. Passes over those already at the destination.
     func shot(from id: MediaItem.ID, step: Int) -> MediaItem.ID? {
-        let shown = displayOrder
-        guard let index = shown.firstIndex(where: { $0.id == id }), shown.indices.contains(index + step) else { return nil }
-        return shown[index + step].id
+        nextToCull(from: id, step: step, in: displayOrder.map(\.id))
+    }
+
+    func nextToCull(from id: MediaItem.ID, step: Int, in order: [MediaItem.ID]) -> MediaItem.ID? {
+        guard let index = order.firstIndex(of: id) else { return nil }
+        let onward = step < 0 ? Array(order[..<index].reversed()) : Array(order[(index + 1)...])
+        return onward.first { item($0).map { !isAlreadyThere($0) } ?? false }
     }
 
     func announceMove(of moved: [MediaItem], to bucket: Bucket) {

@@ -258,7 +258,7 @@ struct PadContentView: View {
                     pickingButtons
                 } else {
                     // An icon, as the bar hasn't room for its name beside Import's.
-                    if session.tab != .onNAS {
+                    if session.hasShotsToPick {
                         Button("Select", systemImage: "checkmark.circle") {
                             session.clearHighlight()
                             session.isPicking = true
@@ -363,7 +363,7 @@ struct PadContentView: View {
                 } else {
                     if !isNarrow { SortMenu() }
                     // Shots already on the NAS are only there to look at.
-                    if session.tab != .onNAS {
+                    if session.hasShotsToPick {
                         Button("Select") {
                             session.clearHighlight()
                             session.isPicking = true

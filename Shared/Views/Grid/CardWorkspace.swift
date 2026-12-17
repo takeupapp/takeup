@@ -89,8 +89,8 @@ extension EnvironmentValues {
     @Entry var destination = Destination()
 }
 
-/// All, then where shots go (the destination, Photos), Rejects and Already on NAS, each with its count. On the iPad it becomes a
-/// menu where the toolbar hasn't room for every tab.
+/// All, Keepers, Photos where shots can go there as well, Rejects and Imported, each with its count.
+/// On the iPad it becomes a menu where the toolbar hasn't room for every tab.
 struct TabPicker: View {
     @Bindable var session: CardSession
     /// Always as a menu.

@@ -35,7 +35,7 @@ struct ImportPlan: Identifiable {
     let rejectedShots: Int
     let rejected: [[CardFile]]
     var rejectedFiles: [CardFile] { Array(rejected.joined()) }
-    /// Files of the shots in Already on NAS.
+    /// Files of the shots in Imported.
     let nasFiles: [CardFile]
     /// Every shot on the card, as the files Erase Card would delete. Each file is either copied
     /// to this Mac by the import or, per `nasCopies`, already on the NAS.

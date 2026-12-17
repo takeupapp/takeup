@@ -15,17 +15,18 @@ struct PickModifiers: OptionSet {
 /// and keyboard focus.
 @Observable
 final class CardSession {
-    /// What the grid shows: every shot up for culling, or those of them going to one place.
+    /// What the grid shows: every shot, or those that stand one way.
     /// Culling never changes which shots a tab holds while it's open, so the grid never reflows
     /// under the cursor.
     enum Tab: String, CaseIterable, Identifiable {
-        /// Every shot that isn't already at the destination.
+        /// Every shot on the card, those already at the destination included.
         case all
-        /// Those going to the destination.
+        /// Keepers.
         case selected
         /// Those going to Photos as well.
         case photos
         case rejected
+        /// Those already at the destination.
         case onNAS
         var id: Self { self }
 
@@ -337,8 +338,12 @@ final class CardSession {
         tab = .all
         loading = nil
         refreshUndoState()
-        if let first = displayOrder.first { placeCursor(on: first.id) }
-        let shown = displayOrder + allShots(in: .onNAS)
+        let toCull = displayOrder.filter { !isAlreadyThere($0) }
+        if let first = toCull.first ?? displayOrder.first {
+            placeCursor(on: first.id)
+            if first.id != displayOrder.first?.id { scrollRequest += 1 }
+        }
+        let shown = toCull + allShots(in: .onNAS)
         prefetch?.cancel()
         prefetch = Task { await Thumbnails.shared.prefetch(shown) }
         if !isCheckingNAS { await copyAhead(url, opening: opening) }
@@ -535,7 +540,7 @@ final class CardSession {
         }
     }
 
-    /// Moves shots in and out of the Already on NAS tab as `copies` has them, while the grid is in use.
+    /// Marks shots as imported, or not, as `copies` has them, while the grid is in use.
     private func show(_ copies: [URL: String]) {
         nasCopies = copies
         if fullScreenID == nil { keepToWhatIsShown() }
@@ -558,7 +563,7 @@ final class CardSession {
 
     func bucket(of item: MediaItem) -> Bucket { buckets[item.id] ?? standing(of: item) }
 
-    /// Whether every file of a shot is on the NAS already, which puts it in the Already on NAS tab
+    /// Whether every file of a shot is on the NAS already, so it's shown as imported
     /// rather than up for culling. Doesn't depend on rejects, so neither does what a tab shows.
     func isAlreadyThere(_ item: MediaItem) -> Bool {
         past == nil && item.files.allSatisfy { isOnNAS($0) }
@@ -576,9 +581,18 @@ final class CardSession {
     /// How many shots a tab holds now, whichever tab is open.
     func count(of tab: Tab) -> Int {
         switch tab {
-        case .all: allShots(in: .selected).count + allShots(in: .rejected).count
+        case .all: items.count
         case .photos: allShots(in: .selected).count(where: forPhotos)
         case .selected, .rejected, .onNAS: allShots(in: tab.bucket ?? .selected).count
+        }
+    }
+
+    /// Whether the open tab has shots to pick out and decide on.
+    var hasShotsToPick: Bool {
+        switch tab {
+        case .onNAS: false
+        case .all: !allShots(in: .selected).isEmpty || !allShots(in: .rejected).isEmpty
+        case .selected, .photos, .rejected: true
         }
     }
 
@@ -592,7 +606,7 @@ final class CardSession {
     /// Whether a shot is one the tab would show now.
     private func belonging(in tab: Tab) -> (MediaItem) -> Bool {
         switch tab {
-        case .all: { self.bucket(of: $0) != .onNAS }
+        case .all: { _ in true }
         case .photos: forPhotos
         case .selected, .rejected, .onNAS: { self.bucket(of: $0) == tab.bucket }
         }
@@ -665,7 +679,7 @@ final class CardSession {
 
     private func isInTab(_ item: MediaItem) -> Bool {
         switch tab {
-        case .all: !isAlreadyThere(item)
+        case .all: true
         case .onNAS: isAlreadyThere(item)
         case .selected, .photos, .rejected: tabMembers.contains(item.id) && !isAlreadyThere(item)
         }
