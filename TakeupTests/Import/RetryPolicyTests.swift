@@ -282,7 +282,7 @@ extension ImporterEraseTests {
         try await until("it's given up on") { importer.trouble(with: id)?.hasGivenUp == true }
         #expect(importer.trouble(with: id)?.problem == .needsAttention(NAS.destination.droppingMessage))
         #expect(said.titles == ["Uploads have stopped"])
-        #expect(!importer.hasWorkLeft)
+        try await until("the round ends") { !importer.hasWorkLeft }
 
         let tried = store.uploads
         importer.nudge()
