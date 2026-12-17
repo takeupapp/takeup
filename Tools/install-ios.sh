@@ -35,13 +35,15 @@ if [[ -z $device || $device == iphone || $device == ipad ]]; then
 fi
 
 cd $project
+number=$(Tools/build-number.sh)
 xcodegen generate
 xcodebuild build -project Takeup.xcodeproj -scheme TakeupPad -configuration Internal \
-    -destination "platform=iOS,id=$device" -derivedDataPath build \
+    -destination "platform=iOS,id=$device" -derivedDataPath build CURRENT_PROJECT_VERSION=$number \
     -clonedSourcePackagesDirPath /tmp/takeup-packages -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
     -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8 \
     -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID -quiet
 expires=$(security cms -D -i $app/embedded.mobileprovision | plutil -extract ExpirationDate raw -)
 
 xcrun devicectl device install app --device $device $app
+echo "Installed build $number."
 echo "It stops opening when its profile expires, on ${expires%%T*}. Install it again before then."

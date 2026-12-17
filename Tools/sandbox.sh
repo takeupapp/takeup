@@ -36,7 +36,8 @@ fi
 cd $project
 xcodegen generate -q
 if ! xcodebuild build -project Takeup.xcodeproj -scheme Takeup -configuration Debug \
-    -destination 'platform=macOS,arch=arm64' -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages -quiet; then
+    -destination 'platform=macOS,arch=arm64' -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages \
+    CURRENT_PROJECT_VERSION=$(Tools/build-number.sh) -quiet; then
     echo "The build failed, so nothing was launched." >&2
     exit 1
 fi

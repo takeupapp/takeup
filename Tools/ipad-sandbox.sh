@@ -61,7 +61,8 @@ send)
     xcrun simctl bootstatus "$device" -b >/dev/null
     destination="platform=iOS Simulator,name=$device"
     cd $project
-    xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages build-for-testing -quiet
+    xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages \
+        CURRENT_PROJECT_VERSION=$(Tools/build-number.sh) build-for-testing -quiet
     nohup xcodebuild -project Takeup.xcodeproj -scheme TakeupPad -destination "$destination" -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages \
         test-without-building -only-testing:TakeupPadUITests/Driver/testServe > $driver/driver.log 2>&1 &
     print $! > $driver/pid

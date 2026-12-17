@@ -25,7 +25,7 @@ if [[ -n $changes ]]; then
     exit 1
 fi
 # App Store Connect takes each build number once per version, and only rising ones.
-number=$(date +%Y%m%d.%H%M)
+number=$(Tools/build-number.sh)
 
 xcodegen generate
 rm -rf $work

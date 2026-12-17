@@ -27,7 +27,7 @@ host=$(tailscale status --json | plutil -extract Self.DNSName raw -)
 host=${host%.}
 base=https://$host/takeup
 # Rising with each share, so a device takes it as a newer build.
-number=$(date +%Y%m%d.%H%M)
+number=$($project/Tools/build-number.sh)
 
 cd $project
 xcodegen generate

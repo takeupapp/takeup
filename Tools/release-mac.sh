@@ -41,10 +41,12 @@ if [[ -n $changes ]]; then
     echo "$changes" >&2
     exit 1
 fi
+number=$(Tools/build-number.sh)
 xcodegen generate
 rm -rf $build
 xcodebuild archive -project Takeup.xcodeproj -scheme Takeup -configuration Release \
-    -destination 'generic/platform=macOS' -derivedDataPath $build/dd -archivePath $build/Takeup.xcarchive -allowProvisioningUpdates -quiet
+    -destination 'generic/platform=macOS' -derivedDataPath $build/dd -archivePath $build/Takeup.xcarchive \
+    CURRENT_PROJECT_VERSION=$number -allowProvisioningUpdates -quiet
 xcodebuild -exportArchive -archivePath $build/Takeup.xcarchive -exportOptionsPlist Tools/ExportOptions.plist \
     -exportPath $build/export -allowProvisioningUpdates -quiet
 
@@ -79,7 +81,7 @@ if [[ -f $releases/$name ]]; then
     exit 1
 fi
 if [[ -f $releases/appcast.xml ]] && grep -q "<sparkle:version>$build_number</sparkle:version>" $releases/appcast.xml; then
-    echo "Build $build_number is already in release/appcast.xml; raise CURRENT_PROJECT_VERSION in project.yml." >&2
+    echo "Build $build_number is already in release/appcast.xml." >&2
     exit 1
 fi
 dmg=$build/$name
@@ -120,5 +122,5 @@ Still to do:
   1. Try the DMG on a Mac that has never run Takeup.
   2. Publish it: Tools/publish-mac.sh
   3. Tag the commit: git tag v$version
-  4. Raise MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.yml for the next release.
+  4. Raise MARKETING_VERSION in project.yml for the next release.
 END
