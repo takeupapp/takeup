@@ -84,7 +84,7 @@ struct AcknowledgementsView: View {
                 Section {
                     LabeledContent("Version", value: item.version)
                     LabeledContent("License", value: item.licence)
-                    Link("Source Code", destination: item.source)
+                    Link("Source Code", destination: item.source).foregroundStyle(.tint)
                         .foregroundStyle(Color.accentColor)
                     DisclosureGroup("License Text") {
                         Text(item.licenceText)

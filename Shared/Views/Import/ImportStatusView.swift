@@ -98,7 +98,7 @@ struct ImportStatusView: View {
     private var content: some View {
         VStack(spacing: Space.group) {
             heading
-            if !status.unread.isEmpty { UnreadNotice(files: status.unread) }
+            if !status.unread.isEmpty { UnreadNotice(files: status.unread, hasHeading: importer.step != .choosing) }
             if !status.steps.isEmpty {
                 VStack(alignment: .leading, spacing: Space.tile) {
                     ForEach(status.steps) { StepRow(step: $0) }
@@ -284,17 +284,23 @@ struct ImportStatusView: View {
 /// Which files an import went on without.
 private struct UnreadNotice: View {
     let files: [String]
+    /// Off where the screen's own title says the same.
+    let hasHeading: Bool
 
     private static let shown = 5
 
     var body: some View {
         let one = files.count == 1
         HStack(alignment: .firstTextBaseline, spacing: Space.icon) {
-            Image(systemName: Symbol.trouble)
-                .accessibilityHidden(true)
+            if hasHeading {
+                Image(systemName: Symbol.trouble)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: Space.line) {
-                Text("\(files.count) \(one ? "file" : "files") couldn't be read, so \(one ? "it's" : "they're") only on the card")
-                    .fontWeight(.medium)
+                if hasHeading {
+                    Text("\(files.count) \(one ? "file" : "files") couldn't be read, so \(one ? "it's" : "they're") only on the card")
+                        .fontWeight(.medium)
+                }
                 Text(files.prefix(Self.shown).joined(separator: "\n"))
                 if files.count > Self.shown { Text("and \(files.count - Self.shown) more, listed in Imports") }
             }

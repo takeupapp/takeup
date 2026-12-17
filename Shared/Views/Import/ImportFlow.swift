@@ -10,13 +10,15 @@ import SwiftUI
 extension View {
     /// The sheets, alerts and follow-ups around importing a card and recovering rejects, as both
     /// apps' windows show them. `showImports` is for where they're a tab rather than a panel.
-    func importFlow(_ model: AppModel, showImports: (() -> Void)? = nil) -> some View {
-        modifier(ImportFlow(model: model, showImports: showImports))
+    /// `isBlocked` while another sheet is up, which the status screen waits for, as it would otherwise be dropped.
+    func importFlow(_ model: AppModel, isBlocked: Bool = false, showImports: (() -> Void)? = nil) -> some View {
+        modifier(ImportFlow(model: model, isBlocked: isBlocked, showImports: showImports))
     }
 }
 
 private struct ImportFlow: ViewModifier {
     @Bindable var model: AppModel
+    let isBlocked: Bool
     let showImports: (() -> Void)?
     @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
 
@@ -29,7 +31,7 @@ private struct ImportFlow: ViewModifier {
                 ImportPlanView(plan: plan) { model.confirm(plan) }
                     .fittedSheet()
             }
-            .sheet(isPresented: Binding(get: { importer.statusShown == .sheet }, set: { if !$0 { importer.hideStatus() } })) {
+            .sheet(isPresented: Binding(get: { importer.statusShown == .sheet && !isBlocked }, set: { if !$0 { importer.hideStatus() } })) {
                 ImportStatusView(importer: importer) {
                     if let showImports { showImports() } else { showsImports = true }
                 }

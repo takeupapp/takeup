@@ -99,6 +99,7 @@ extension Importer {
                         case .afterUpload: finish(.eraseWhenUploaded)
                         }
                     }
+                    askAboutCard()
                 } else {
                     // Left unrecorded, as when it's removed while being asked about.
                     Self.note("\(cardName) was removed before it could be erased")

@@ -67,10 +67,31 @@ struct ImportStatusTests {
         }
         importer.hideStatus()
         importer.step = .choosing
+        importer.askAboutCard()
         #expect(importer.statusShown == .sheet)
         importer.hideStatus()
         #expect(importer.statusShown == .sheet)
         #expect(importer.step == .choosing)
+    }
+
+    /// Dealing with the card as chosen passes through asking, without anything being asked.
+    @Test func itStaysHiddenWhenNothingIsAsked() {
+        let importer = importer()
+        importer.step = .copying
+        importer.statusShown = .sheet
+        importer.hideStatus()
+        importer.step = .choosing
+        importer.step = .idle
+        importer.askAboutCard()
+        #expect(importer.statusShown == nil)
+    }
+
+    /// Another sheet can keep it from showing, and it mustn't then be out of reach.
+    @Test func askingForItAgainShowsItAfresh() async throws {
+        let (importer, _) = uploading()
+        importer.openStatus(in: .sheet)
+        #expect(importer.statusShown == nil)
+        try await until("it's shown again") { importer.statusShown == .sheet }
     }
 
     @Test func aFailureBringsItBack() {

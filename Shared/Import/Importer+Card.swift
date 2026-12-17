@@ -298,7 +298,7 @@ extension Importer {
     /// "Untitled" often is: what was said of the last one isn't said of it.
     func cardOpened(_ card: URL, volume: String?) {
         if let doneCard, !doneCard.isCard(card, volume: volume) { forgetDoneCard() }
-        if let cardReceipt, !(cardReceipt.card.isSameCard(as: card) && cardReceipt.volume == volume) || cardReceipt.volume == nil && cardReceipt.hasLeftReader {
+        if let cardReceipt, !(cardReceipt.card.isSameCard(as: card) && cardReceipt.volume == volume) || cardReceipt.volume == nil && (cardReceipt.hasLeftReader || cardReceipt.safety == .safeToRemove(isEjected: true)) {
             dismissCardReceipt()
         }
     }
@@ -497,6 +497,7 @@ extension Importer {
         currentJobID = job.id
         Self.note("Asking again what happens to \(name), as its import (\(job.id)) ended before that was decided; \(needing.count) files rely on the NAS")
         step = .choosing
+        askAboutCard()
     }
 
     /// Whether the card with `volume`, whose files with copies are `holding`, can be the one `job` is

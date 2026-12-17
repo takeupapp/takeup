@@ -80,7 +80,7 @@ extension Importer {
     /// What was said of the card no longer holds, as when another is opened.
     func dismissCardReceipt() {
         cardReceipt = nil
-        if step == .idle, statusShown == .sheet { statusShown = nil }
+        if step == .idle { statusShown = nil }
     }
 
     /// Once nothing relies on the card any more, its import no longer counts it as needed: whatever

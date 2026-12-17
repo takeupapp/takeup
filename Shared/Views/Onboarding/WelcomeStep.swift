@@ -138,12 +138,12 @@ struct WelcomeStep: View {
     private func offer(_ nas: Destination, from shared: SharedNAS) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(offerTitle(shared))
-                .font(.title2.bold())
+                .font(.sheetTitle)
                 .accessibilityAddTraits(.isHeader)
             point("externaldrive.connected.to.line.below", nas.summary, nas.layout.summary(example: nil))
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.background, in: .rect(cornerRadius: 12))
+                .background(.surface, in: .rect(cornerRadius: Radius.tile))
             Text("If \(Device.system) asks to find devices on your network, allow it so Takeup can reach the NAS.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

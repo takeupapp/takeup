@@ -45,8 +45,8 @@ struct AboutSettings: View {
                 #endif
             }
             Section {
-                Link("Privacy Policy", destination: Self.privacyURL)
-                Link("Help and Support", destination: Self.helpURL)
+                Link("Privacy Policy", destination: Self.privacyURL).foregroundStyle(.tint)
+                Link("Help and Support", destination: Self.helpURL).foregroundStyle(.tint)
             }
             Section {
                 Toggle("Send Error Reports", isOn: $sendsErrorReports)

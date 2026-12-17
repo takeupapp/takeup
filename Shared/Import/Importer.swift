@@ -48,10 +48,7 @@ final class Importer {
     var step: Step = .idle {
         didSet {
             refreshCardReceipt()
-            switch step {
-            case .choosing, .failed: statusShown = .sheet
-            case .idle, .copying, .cleaning: break
-            }
+            if case .failed = step { statusShown = .sheet }
         }
     }
     /// Where the status screen is open, if it is: see `openStatus(in:)`.

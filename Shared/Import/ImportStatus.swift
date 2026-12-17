@@ -74,11 +74,26 @@ extension Importer {
 
     /// Opens the status screen again, on the import that needs the user if one does.
     func openStatus(in place: StatusPlace) {
-        guard statusShown == nil else { return }
+        if let statusShown {
+            // It was kept from showing, as by another sheet, so it's asked for afresh.
+            self.statusShown = nil
+            Task { if self.statusShown == nil, hasStatus { self.statusShown = isBusy ? .sheet : statusShown } }
+            return
+        }
         pickedStatus = givenUp.first ?? eraseTrouble.flatMap { $0.trouble.hasGivenUp ? $0.job.id : nil }
         guard importStatus != nil else { return }
         // Asking what happens to the card takes the sheet, which a popover would be in the way of.
         statusShown = isBusy ? .sheet : place
+    }
+
+    /// Opens the status screen if it has something to ask about the card, even with it hidden.
+    func askAboutCard() {
+        guard step == .choosing else { return }
+        let wasHidden = statusShown == nil
+        statusShown = .sheet
+        // With it hidden, the Mac's window may have been closed meanwhile.
+        guard wasHidden, let status = importStatus else { return }
+        tell(status.title, status.subtitle ?? "Open Takeup to carry on.", onlyWhenAway: true)
     }
 
     /// Closes the status screen, which `openStatus(in:)` brings back. Nothing is called off by it. A
@@ -178,20 +193,22 @@ extension Importer {
 
     /// Asked while `step` is `.choosing`.
     private func question(about job: ImportRecord?) -> ImportStatus {
-        let unread = job?.unread?.count ?? 0
-        let files = "\(unread) \(unread == 1 ? "file" : "files")"
+        if let unread = job?.unread?.count, unread > 0 {
+            let one = unread == 1
+            let stay = "\(one ? "It's" : "They're") only on the card\(eraseMode == .never ? "." : ", and \(one ? "stays" : "stay") there if it's erased.")"
+            return ImportStatus(tone: .trouble, symbol: Symbol.trouble, title: "\(unread) \(one ? "file" : "files") couldn't be read", subtitle: stay,
+                                card: readsCard && eraseMode == .never ? CardState(.neededUntilUploaded, cardName: cardName) : stepCard)
+        }
         if readsCard, eraseMode == .never {
             let state = CardState(.neededUntilUploaded, cardName: cardName)
-            return ImportStatus(tone: .keep, symbol: state.symbol, title: unread > 0 ? "Read, except \(files)" : state.title,
-                                subtitle: unread > 0 ? nil : state.reason?.capitalizedFirst, card: unread > 0 ? state : nil)
+            return ImportStatus(tone: .keep, symbol: state.symbol, title: state.title, subtitle: state.reason?.capitalizedFirst)
         }
         let asks = switch eraseMode {
         case .never: "Nothing on it was changed."
-        case .afterUpload: "\(cardName) can be erased once every shot on it is \(destination.copiesStayHere ? "copied" : "uploaded") and checked."
-        case .now: "\(cardName) can be erased now."
+        case .afterUpload: "Once every shot on it is \(destination.copiesStayHere ? "copied" : "uploaded") and checked."
+        case .now: "Each shot is checked against its copy first."
         }
-        return ImportStatus(tone: .keep, symbol: Symbol.keepIn, title: unread > 0 ? "\(readsCard ? "Read" : "Copied"), except \(files)" : "Erase \(cardName)?",
-                            subtitle: asks, card: stepCard)
+        return ImportStatus(tone: .keep, symbol: Symbol.keepIn, title: "Erase \(cardName)?", subtitle: asks, card: stepCard)
     }
 
     private func otherDetail(of job: ImportRecord) -> String {

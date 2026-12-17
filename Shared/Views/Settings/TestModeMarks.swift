@@ -27,7 +27,7 @@ struct TestModeBanner: View {
             .foregroundStyle(.marigoldBadgeText)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.marigoldBadge, in: .rect(cornerRadius: 10))
+            .background(.marigoldBadge, in: .rect(cornerRadius: Radius.inner))
             .accessibilityElement(children: .combine)
         }
         #else

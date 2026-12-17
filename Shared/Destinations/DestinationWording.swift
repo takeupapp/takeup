@@ -186,7 +186,9 @@ nonisolated extension EraseMode {
     func explanation(at destination: Destination) -> String {
         switch self {
         case .never:
-            return "Every shot stays on the card."
+            let stays = "Every shot stays on the card."
+            guard destination.copiesStayHere else { return stays }
+            return "\(stays) Erase it in the camera once your shots are \(destination.cloudService != nil ? "\(destination.located) on another device" : "somewhere besides this \(Device.name) too")."
         case .afterUpload:
             // Takeup can't read Photos back, so what's checked is its own copy of each shot.
             let checked = destination.kind == .photos ? "in Photos and Takeup's copy of it is checked"

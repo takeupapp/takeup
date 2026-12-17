@@ -101,7 +101,7 @@ struct SharedNASSheet: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.title2.bold())
+                .font(.sheetTitle)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($isHeadingFocused)
                 .task {
@@ -150,11 +150,7 @@ struct SharedNASSheet: View {
         .controlSize(.large)
         .padding()
         .frame(maxWidth: .infinity)
-        #if os(iOS)
         .background(Color.paper)
-        #else
-        .background(.bar)
-        #endif
     }
 
     private func putOff() {

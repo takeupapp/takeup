@@ -94,7 +94,7 @@ struct PadContentView: View {
             }
         }
         .fileDialogDefaultDirectory(access.pickerStart)
-        .importFlow(model, showImports: Device.isPhone ? { phoneTab = .imports } : nil)
+        .importFlow(model, isBlocked: showingSettings || choosingCard, showImports: Device.isPhone ? { phoneTab = .imports } : nil)
         .cardReportAlert(cardReport)
         .sheet(isPresented: Device.isPhone ? .constant(false) : $showingSettings) {
             SettingsView(model: model)
@@ -621,8 +621,8 @@ private struct TestCardList: View {
                     .accessibilityLabel("Open \(card.lastPathComponent)")
                 }
             }
-            .background(Color.surface, in: .rect(cornerRadius: 16))
-            .clipShape(.rect(cornerRadius: 16))
+            .background(Color.surface, in: .rect(cornerRadius: Radius.tile))
+            .clipShape(.rect(cornerRadius: Radius.tile))
         }
         .frame(maxWidth: 340)
     }
