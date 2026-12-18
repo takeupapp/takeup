@@ -55,13 +55,11 @@ nonisolated final class SampleShotsTests: XCTestCase {
         return visit
     }
 
-    /// Imports the card up to where its fate is asked.
-    @MainActor private func copyCard() async throws {
+    /// Imports the card up to where its fate is asked. The erase mode is given rather than saved, as on
+    /// CI a sample visit's settings have read back the value from before the last write.
+    @MainActor private func copyCard(eraseMode: EraseMode = .afterUpload) async throws {
         let model = host.model
-        var plan = ImportPlan(session: model.session)
-        // With little room on the runner, an import reads from the card, and can't erase it until uploaded.
-        plan.macFreeBytes = 100_000_000_000
-        model.importer.start(plan, eraseMode: .saved())
+        model.importer.start(ImportPlan(session: model.session), eraseMode: eraseMode)
         try await until("the card is copied") { model.importer.step != .copying }
         XCTAssertEqual(model.importer.step, .choosing)
     }
@@ -103,8 +101,7 @@ nonisolated final class SampleShotsTests: XCTestCase {
 
     @MainActor func testErasingNow() async throws {
         let visit = try await enter()
-        EraseMode.now.save()
-        try await copyCard()
+        try await copyCard(eraseMode: .now)
         let importer = host.model.importer
         // What Erase Now needs, each checked on its own so a failure says which wasn't so.
         XCTAssertEqual(importer.eraseMode, .now)
