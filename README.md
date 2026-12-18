@@ -2,8 +2,8 @@
 
 # Takeup
 
-Takeup sorts the shots on a camera card, copies only the keepers to your NAS, a folder or your
-Photos library, checks every copy, and erases the card only when it can prove a shot is safe. It's
+Takeup sorts the shots on a camera card, copies only the keepers to your NAS, a drive, a folder
+(iCloud Drive and Dropbox included) or your Photos library, checks every copy, and erases the card only when it can prove a shot is safe. It's
 free, for iPhone, iPad and Mac.
 
 - Website, support and privacy policy: [takeupapp.com](https://takeupapp.com)
@@ -36,10 +36,19 @@ Takeup copies and erases real files, so there are ways to work on it without tou
 - `Tools/sandbox.sh /Volumes/SOMECARD` builds and runs a Debug build with its own data, its own log,
   a folder standing in for the NAS, and a disk-image copy of the card. Nothing else is read or
   written. Without a camera card, `Tools/sandbox.sh "Sample Shots"` uses the shots in the repo.
-- `Tools/test.sh` runs the unit tests, Mac then iPad, in a throwaway sandbox. The Mac tests run inside
-  the app, so run them this way, or with `TAKEUP_SANDBOX` set, never against your real settings.
-  Every pull request, and every change to `main`, gets the same tests and a Release build of both
-  apps from [GitHub Actions](.github/workflows/ci.yml).
+- `Tools/ios-sandbox.sh` does the same for the iOS app in the iPad simulator, or the iPhone's with
+  `iphone` first.
+- `Tools/test.sh` runs the unit tests, Mac then iPad, in a throwaway sandbox. `Tools/test.sh mac`
+  (or `ipad`, or `iphone`) runs one, and a test's name after it runs only that. The Mac tests run
+  inside the app, so run them this way, or with `TAKEUP_SANDBOX` set, never against your real
+  settings. Every pull request, and every change to `main`, gets the same tests and a Release build
+  of both apps from [GitHub Actions](.github/workflows/ci.yml).
+- `Tools/test-destinations.sh` runs whole imports against real destinations on your Mac: an SMB
+  server in a throwaway Docker container, with dropped, cut and slow connections, disk images
+  standing in for drives, and a cloned simulator's Photos library. It takes about a quarter of an
+  hour, everything is on 127.0.0.1, and it removes all it made when it ends.
+- `Tools/upload-gallery.sh` takes a picture of every state of the import and upload screens, on the
+  Mac, iPad and iPhone, and makes a contact sheet of them in `build/gallery`.
 - **Try with Sample Shots**, on the first screen, opens a card that comes with the app.
 
 ## How it's organized
@@ -50,14 +59,15 @@ Takeup copies and erases real files, so there are ways to work on it without tou
 | `Shared/Card/` | Reading a card: scanning it, shot details, thumbnails |
 | `Shared/Session/` | A card while it's open: sorting, bursts, undo, and the app's state |
 | `Shared/Import/` | Copying, verifying and erasing: what decides a shot is safe |
-| `Shared/Destinations/`, `Shared/NAS/`, `Shared/Photos/` | Where shots go: a folder, a NAS (its settings, passwords and sharing between devices) or the Photos library |
+| `Shared/Destinations/`, `Shared/NAS/`, `Shared/Photos/` | Where shots go: a drive or folder (and which cloud service syncs it), a NAS (its settings, passwords and sharing between devices) or the Photos library |
 | `Shared/TestMode/` | Test Mode, and the made-up cards and faults it tries imports with. Not in Release builds |
-| `Shared/Views/`, `Shared/Support/` | The views, and the log, sandbox and helpers |
+| `Shared/Views/` | The grid, full screen, importing, onboarding and Settings |
+| `Shared/Support/` | The log, the sandbox, and helpers |
 | `macOS/`, `iOS/` | What differs: card access, SMB (Finder's mounts on Mac, [AMSMB2](https://github.com/amosavian/AMSMB2) on iPad and iPhone), background work and a few views |
 | `TakeupTests/` | Unit tests for both apps, in folders named like `Shared/`'s |
-| `TakeupPadUITests/` | A driver for trying the iOS app in the iPad or iPhone simulator (`Tools/ios-sandbox.sh`) |
+| `TakeupPadUITests/` | A driver for trying the iOS app in the simulator (`Tools/ios-sandbox.sh`), accessibility tests, and a bench for full screen's transitions |
 | `Sample Shots/` | The card that comes with the app |
-| `Tools/` | Scripts for the sandbox, tests and Mac releases |
+| `Tools/` | Scripts for the sandboxes, tests, benchmarks, installing on your own devices, TestFlight and Mac releases |
 | `Design/` | The code that draws the icon and the sample shots |
 
 ## License
