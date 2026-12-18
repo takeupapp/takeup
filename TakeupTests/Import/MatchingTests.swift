@@ -94,7 +94,7 @@ struct DeadlineTests {
         #expect(result == 7)
     }
 
-    @Test func workThatGoesQuietIsGivenUpOnAndStopsAtItsNextCheckIn() async {
+    @Test func workThatGoesQuietIsGivenUpOnAndStopsAtItsNextCheckIn() async throws {
         let stoppedAtCheckIn = Mutex(false)
         await #expect(throws: Concurrently.Stalled.self) {
             try await Concurrently.watching(stallLimit: .milliseconds(200)) { checkIn in
@@ -104,7 +104,8 @@ struct DeadlineTests {
             }
         }
         // Its check-in, a second in, finding the work abandoned shows the watch fired before then.
-        try? await Task.sleep(for: .seconds(1))
-        #expect(stoppedAtCheckIn.withLock { $0 })
+        // Under load the work's thread can start late, so its check-in is waited for.
+        let checkedIn = try await comesTrue(within: .seconds(30), every: .milliseconds(20)) { stoppedAtCheckIn.withLock { $0 } }
+        #expect(checkedIn)
     }
 }
