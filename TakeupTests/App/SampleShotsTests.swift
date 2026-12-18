@@ -105,7 +105,15 @@ nonisolated final class SampleShotsTests: XCTestCase {
         let visit = try await enter()
         EraseMode.now.save()
         try await copyCard()
-        host.model.importer.finish(.eraseNow)
+        let importer = host.model.importer
+        // What Erase Now needs, each checked on its own so a failure says which wasn't so.
+        XCTAssertEqual(importer.eraseMode, .now)
+        XCTAssertFalse(importer.readsCard)
+        XCTAssertNotNil(importer.choice)
+        XCTAssertNotNil(importer.currentJob)
+        XCTAssertFalse(importer.isRetired)
+        importer.finish(.eraseNow)
+        XCTAssertEqual(importer.step, .cleaning)
         try await until("the card is erased") { host.model.importer.step != .cleaning }
         XCTAssertEqual(host.model.importer.step, .idle)
         XCTAssertEqual(files(visit.card), [])

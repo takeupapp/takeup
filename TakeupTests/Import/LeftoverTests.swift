@@ -54,8 +54,7 @@ struct LeftoverTests {
         try Data("theirs".utf8).write(to: lookalike)
 
         try await nas.send(try clip(), to: "Camera/2026/next.MOV")
-        try await until("The hidden copy was removed") { !partial.fileExists && !appleDouble.fileExists }
-        #expect(!isRemembered(partial))
+        try await until("The hidden copy was removed and forgotten") { !partial.fileExists && !appleDouble.fileExists && !isRemembered(partial) }
         #expect(lookalike.fileExists)
         #expect(root.appending(path: "Camera/2026/next.MOV").fileExists)
     }
@@ -67,8 +66,8 @@ struct LeftoverTests {
         let partial = try await cutOff(store, root: root, folder: "2026", file: try clip())
 
         try await store.send(try clip(), to: "2026/next.MOV")
-        try await until("The hidden copy was removed") { !partial.fileExists }
-        #expect(!isRemembered(partial))
+        // It's forgotten just after it's removed.
+        try await until("The hidden copy was removed and forgotten") { !partial.fileExists && !isRemembered(partial) }
     }
 
     @Test func onlyThoseInTheShareThatIsBackAreRemoved() async throws {
