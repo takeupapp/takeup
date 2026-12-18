@@ -25,11 +25,14 @@ jobs:
       # passes these on to xcodebuild, so the tests are signed to run locally instead.
       TAKEUP_XCODEBUILD_ARGS: CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
     steps:
+      # Tools/stamp-build.sh numbers a build by the count of commits behind it, which needs the history.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       # The image's default is an earlier 27.
-      - name: Select Xcode 27.2
-        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+      - name: Select Xcode 27.3
+        run: sudo xcode-select -s /Applications/Xcode_27.3.app
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -38,7 +41,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/takeup-packages
-          key: packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}
+          key: packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml', 'Takeup.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
       - name: Generate the project
         run: xcodegen generate
@@ -51,7 +54,7 @@ jobs:
           -derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages
           CODE_SIGNING_ALLOWED=NO -quiet
 
-      - name: Build the iPad app for release
+      - name: Build the iPhone and iPad app for release
         run: >
           xcodebuild build -project Takeup.xcodeproj -scheme TakeupPad -configuration Release
           -destination 'generic/platform=iOS'
