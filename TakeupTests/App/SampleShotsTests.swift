@@ -58,7 +58,10 @@ nonisolated final class SampleShotsTests: XCTestCase {
     /// Imports the card up to where its fate is asked.
     @MainActor private func copyCard() async throws {
         let model = host.model
-        model.importer.start(ImportPlan(session: model.session), eraseMode: .saved())
+        var plan = ImportPlan(session: model.session)
+        // With little room on the runner, an import reads from the card, and can't erase it until uploaded.
+        plan.macFreeBytes = 100_000_000_000
+        model.importer.start(plan, eraseMode: .saved())
         try await until("the card is copied") { model.importer.step != .copying }
         XCTAssertEqual(model.importer.step, .choosing)
     }
