@@ -112,8 +112,10 @@ final class CopyAhead {
         Self.available.withLock { $0 = store.available() }
         let stopping = Flag()
         run = Run(copies: store, stopping: stopping, task: Task {
-            await copy(into: store, stopping: stopping, wanted: wanted)
+            let finished = await copy(into: store, stopping: stopping, wanted: wanted)
             await Self.save(store)
+            // Done only once the manifest lists every copy, as an import goes by the manifest.
+            if finished && !stopping.isSet { state = .done }
         })
     }
 
@@ -415,7 +417,7 @@ final class CopyAhead {
 
     // MARK: Copying
 
-    private func copy(into store: CardCopies, stopping: Flag, wanted: () -> [CardFile]) async {
+    private func copy(into store: CardCopies, stopping: Flag, wanted: () -> [CardFile]) async -> Bool {
         state = .copying
         var failed: Set<URL> = []
         let started = ContinuousClock.now
@@ -436,14 +438,13 @@ final class CopyAhead {
                 left = missing.filter { !failed.contains($0.url) }[...]
             }
             guard let next = left.popFirst() else {
-                state = .done
                 Self.note("All \(count) files of \(CardScanner.name(of: store.card)) are copied to this \(Device.name) (\(copiedNow) copied this time, in \(started.duration(to: .now).formatted(.units(allowed: [.minutes, .seconds]))))")
-                return
+                return true
             }
             guard Self.hasRoom(for: next.size, above: floor) else {
                 state = .outOfRoom
                 Self.note("Stopped copying \(CardScanner.name(of: store.card)) ahead, to keep \(floor.formatted(.byteCount(style: .file))) free on this \(Device.name)")
-                return
+                return false
             }
             do {
                 try await ActivityLog.timed("copy ahead", "Copying \(next.url.lastPathComponent) ahead", expected: .seconds(30)) {
@@ -453,17 +454,18 @@ final class CopyAhead {
                 copiedBytes += next.size
                 copiedNow += 1
             } catch is CancellationError {
-                return
+                return false
             } catch {
                 guard next.url.fileExists else {
                     // The card was removed.
                     state = .idle
-                    return
+                    return false
                 }
                 Self.note("Couldn't copy \(next.url.lastPathComponent) ahead; Import will copy it instead: \(error)")
                 failed.insert(next.url)
             }
         }
+        return false
     }
 
     @concurrent
