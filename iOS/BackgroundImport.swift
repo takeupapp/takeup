@@ -6,10 +6,10 @@ import BackgroundTasks
 import Foundation
 
 /// Keeps an import going after the user leaves the app, through iPadOS's continued processing
-/// task, which shows its progress in a Live Activity. iPadOS only grants one in answer to a tap,
-/// so it's asked for as Import, Upload or an erase is tapped. It ends once everything is done. If
-/// iPadOS stops it early, nothing is lost: the import record picks up where it stopped the next
-/// time the app is open.
+/// task, which shows its progress in a Live Activity. iPadOS only grants one to an app the user is
+/// using, so it's asked for as Import, Upload or an erase is tapped, and again whenever the user
+/// comes back to the app with work left. It ends once everything is done. If iPadOS stops it early,
+/// nothing is lost: the import record picks up where it stopped the next time the app is open.
 final class BackgroundImport {
     static let shared = BackgroundImport()
 
@@ -36,6 +36,17 @@ final class BackgroundImport {
             // Not fatal: the import runs while the app is open, and carries on next time if not.
             ActivityLog.note("import", "\(public: Device.system) won't keep the import running in the background: \(localized: error)")
         }
+    }
+
+    /// Asks again as the user comes back to the app with work left, as iPadOS may have stopped the
+    /// last task, and until it's asked for again the app is suspended whenever it's left.
+    func resume(_ importer: Importer) {
+        guard importer.hasWorkLeft else { return }
+        let title = switch importer.step {
+        case .copying, .cleaning: "Importing \(importer.cardName)"
+        case .choosing, .idle, .failed: importer.nextDestination.sending
+        }
+        begin(importer, title: title)
     }
 
     private func register() {
@@ -100,7 +111,7 @@ final class BackgroundImport {
             subtitle = "Removing test files"
         case (_, .erasing), (.cleaning, _):
             subtitle = importer.step == .cleaning ? "Erasing \(importer.cardName)" : importer.headline
-            progress.erased(Double(importer.filesChecked) / Double(max(importer.filesToCheck, 1)))
+            progress.erased(Double(importer.filesChecked) / Double(max(importer.filesToCheck, 1)), sendingLeft: !importer.pendingJobs.isEmpty)
         case (_, .idle):
             subtitle = "Erasing the card"
         }
@@ -118,24 +129,43 @@ final class BackgroundImport {
     }
 }
 
-/// How far a background task is, as iPadOS may end one whose progress stands still. Never goes
+/// How far a background task is, as iPadOS ends one whose progress stands still. Never goes
 /// backwards: a retried file starts its bytes over.
 struct BackgroundProgress {
     private(set) var fraction = 0.0
-    /// How far it was when the card's turn came, from which erasing takes it to the end.
+    /// Of the copying and uploading.
+    private var sent = 0.0
+    /// Of erasing a card while there's still some to upload, which has a small share of the bar.
+    private var erasedEarly = 0.0
+    /// How far it was when the card's turn came with nothing left to upload, from which erasing
+    /// takes it to the end.
     private var beforeErasing: Double?
+    private static let eraseShare = 0.1
 
     /// `done` of the copying and uploading, which leave room for erasing the card after them.
     mutating func moved(_ done: Double, erasesNext: Bool) {
         beforeErasing = nil
-        fraction = max(fraction, done * (erasesNext ? 0.9 : 1))
+        sent = done
+        let share = erasesNext || erasedEarly > 0 ? Self.eraseShare : 0
+        advance(to: done * (1 - share) + erasedEarly * share)
     }
 
-    /// `done` of erasing the card.
-    mutating func erased(_ done: Double) {
-        let start = beforeErasing ?? fraction
-        beforeErasing = start
-        fraction = max(fraction, start + done * (1 - start))
+    /// `done` of erasing the card, which comes before the upload when the card was copied to this
+    /// device and is erased once copied.
+    mutating func erased(_ done: Double, sendingLeft: Bool) {
+        if sendingLeft {
+            beforeErasing = nil
+            erasedEarly = max(erasedEarly, done)
+            advance(to: sent * (1 - Self.eraseShare) + erasedEarly * Self.eraseShare)
+        } else {
+            let start = beforeErasing ?? fraction
+            beforeErasing = start
+            advance(to: start + done * (1 - start))
+        }
+    }
+
+    private mutating func advance(to done: Double) {
+        fraction = max(fraction, min(done, 1))
     }
 }
 

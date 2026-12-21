@@ -129,6 +129,7 @@ struct PadContentView: View {
                 return
             }
             if !showingSettings, !showingSetup { keyboardFocus = true }
+            BackgroundImport.shared.resume(model.importer)
             closeIfRemoved()
             Task { await reopenRemembered() }
             Task { await model.refreshLibrary() }

@@ -11,11 +11,11 @@ struct BackgroundProgressTests {
     /// One asked for as Erase Now is confirmed, with everything uploaded.
     @Test func erasingAloneTakesTheWholeBar() {
         var progress = BackgroundProgress()
-        progress.erased(0)
+        progress.erased(0, sendingLeft: false)
         #expect(progress.fraction == 0)
-        progress.erased(0.5)
+        progress.erased(0.5, sendingLeft: false)
         #expect(progress.fraction == 0.5)
-        progress.erased(1)
+        progress.erased(1, sendingLeft: false)
         #expect(progress.fraction == 1)
     }
 
@@ -24,11 +24,25 @@ struct BackgroundProgressTests {
         progress.moved(1, erasesNext: true)
         let uploaded = progress.fraction
         #expect(uploaded < 1)
-        progress.erased(0)
+        progress.erased(0, sendingLeft: false)
         #expect(progress.fraction == uploaded)
-        progress.erased(0.5)
+        progress.erased(0.5, sendingLeft: false)
         #expect(progress.fraction > uploaded && progress.fraction < 1)
-        progress.erased(1)
+        progress.erased(1, sendingLeft: false)
+        #expect(progress.fraction == 1)
+    }
+
+    /// A card copied to this device and erased once copied, before its upload.
+    @Test func erasingBeforeTheUploadLeavesItRoomToMove() {
+        var progress = BackgroundProgress()
+        progress.moved(0.05, erasesNext: true)
+        progress.erased(0, sendingLeft: true)
+        progress.erased(1, sendingLeft: true)
+        let erased = progress.fraction
+        #expect(erased < 0.2)
+        progress.moved(0.5, erasesNext: false)
+        #expect(progress.fraction > erased && progress.fraction < 1)
+        progress.moved(1, erasesNext: false)
         #expect(progress.fraction == 1)
     }
 
