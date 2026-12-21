@@ -9,6 +9,7 @@ import SwiftUI
 struct AboutSettings: View {
     static let privacyURL = URL(string: "https://takeupapp.com/privacy.html")!
     static let helpURL = URL(string: "https://takeupapp.com/support.html")!
+    static let repoURL = URL(string: "https://github.com/takeupapp/takeup")!
     #if os(macOS)
     static let supportURL = URL(string: "https://buymeacoffee.com/keeganjones")!
     #endif
@@ -42,6 +43,7 @@ struct AboutSettings: View {
             Section {
                 Link("Privacy Policy", destination: Self.privacyURL).foregroundStyle(.tint)
                 Link("Help and Support", destination: Self.helpURL).foregroundStyle(.tint)
+                Link("Star Takeup on GitHub", destination: Self.repoURL).foregroundStyle(.tint)
             }
             Section {
                 Toggle("Send Error Reports", isOn: $sendsErrorReports)

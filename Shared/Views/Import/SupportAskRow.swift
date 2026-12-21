@@ -27,6 +27,15 @@ struct SupportAskRow: View {
             }
             .buttonStyle(.borderless)
             .foregroundStyle(Color.accentColor)
+            // Free, for anyone who can't tip now. Following it isn't a tip, so the asking goes on.
+            Button { openURL(AboutSettings.repoURL) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "star").accessibilityHidden(true)
+                    Text("Or Star Takeup on GitHub")
+                }
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
         }
         .font(.detail)
         .padding(.horizontal, 12)
