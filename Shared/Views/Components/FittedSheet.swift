@@ -37,7 +37,7 @@ struct FittedSheet<Content: View, Buttons: View>: View {
                 .presentationDetents([height.map { .height($0) } ?? .large])
         } else {
             scrolling
-                .presentationSizing(HeightSizing(width: Self.width, height: height))
+                .presentationSizing(HeightSizing(height: height))
         }
     }
     #else
@@ -55,12 +55,13 @@ struct FittedSheet<Content: View, Buttons: View>: View {
 }
 
 #if os(iOS)
-/// `.fitted` measures the iPad's sheet only as it opens, so from then on it's told its height.
+/// A form sheet's width, as the system's own sheets have. `.fitted` measures the iPad's sheet only as
+/// it opens, so from then on it's told its height.
 private struct HeightSizing: PresentationSizing {
-    let width: CGFloat
     let height: CGFloat?
 
     func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+        let width = FormPresentationSizing.form.proposedSize(for: root, context: context).width
         let size = root.sizeThatFits(ProposedViewSize(width: width, height: nil))
         return ProposedViewSize(width: width, height: height ?? size.height)
     }

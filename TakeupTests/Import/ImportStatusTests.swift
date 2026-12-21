@@ -32,7 +32,7 @@ struct ImportStatusTests {
         let job = record([.uploaded, .staged])
         importer.jobs = [job]
         importer.cardReceipt = receipt(job, safety)
-        importer.statusShown = .sheet
+        importer.showsStatus = true
         importer.set(.uploading(job.id))
         return (importer, job)
     }
@@ -46,10 +46,10 @@ struct ImportStatusTests {
         #expect(before.title == CardState(.safeToRemove(isEjected: false), cardName: "SANDCARD").title)
         #expect(before.subtitle == "\(nas.sending) carries on without it.")
         importer.hideStatus()
-        #expect(importer.statusShown == nil)
+        #expect(!importer.showsStatus)
         #expect(importer.activity == .uploading(job.id))
-        importer.openStatus(in: .bar)
-        #expect(importer.statusShown == .bar)
+        importer.openStatus()
+        #expect(importer.showsStatus)
         #expect(importer.importStatus == before)
     }
 
@@ -57,20 +57,19 @@ struct ImportStatusTests {
         let importer = importer()
         for step in [Importer.Step.copying, .cleaning] {
             importer.step = step
-            importer.statusShown = .sheet
+            importer.showsStatus = true
             importer.hideStatus()
-            #expect(importer.statusShown == nil)
+            #expect(!importer.showsStatus)
             #expect(importer.step == step)
-            // Asking about the card may follow, which takes the sheet.
-            importer.openStatus(in: .bar)
-            #expect(importer.statusShown == .sheet)
+            importer.openStatus()
+            #expect(importer.showsStatus)
         }
         importer.hideStatus()
         importer.step = .choosing
         importer.askAboutCard()
-        #expect(importer.statusShown == .sheet)
+        #expect(importer.showsStatus)
         importer.hideStatus()
-        #expect(importer.statusShown == .sheet)
+        #expect(importer.showsStatus)
         #expect(importer.step == .choosing)
     }
 
@@ -78,29 +77,20 @@ struct ImportStatusTests {
     @Test func itStaysHiddenWhenNothingIsAsked() {
         let importer = importer()
         importer.step = .copying
-        importer.statusShown = .sheet
+        importer.showsStatus = true
         importer.hideStatus()
         importer.step = .choosing
         importer.step = .idle
         importer.askAboutCard()
-        #expect(importer.statusShown == nil)
+        #expect(!importer.showsStatus)
     }
 
     /// Another sheet can keep it from showing, and it mustn't then be out of reach.
-    @Test func aQuestionTakesTheSheetFromThePopover() async throws {
-        let importer = importer()
-        importer.statusShown = .bar
-        importer.step = .choosing
-        importer.askAboutCard()
-        #expect(importer.statusShown == nil)
-        try await until("it asks") { importer.statusShown == .sheet }
-    }
-
     @Test func askingForItAgainShowsItAfresh() async throws {
         let (importer, _) = uploading()
-        importer.openStatus(in: .sheet)
-        #expect(importer.statusShown == nil)
-        try await until("it's shown again") { importer.statusShown == .sheet }
+        importer.openStatus()
+        #expect(!importer.showsStatus)
+        try await until("it's shown again") { importer.showsStatus }
     }
 
     @Test func aFailureBringsItBack() {
@@ -108,19 +98,19 @@ struct ImportStatusTests {
         importer.step = .copying
         importer.hideStatus()
         importer.step = .failed("No room")
-        #expect(importer.statusShown == .sheet)
+        #expect(importer.showsStatus)
         #expect(importer.importStatus?.subtitle == "No room")
         importer.hideStatus()
         #expect(importer.step == .idle)
-        #expect(importer.statusShown == nil)
+        #expect(!importer.showsStatus)
     }
 
     @Test func pullingOutACardThatMayComeOutClosesIt() {
         let (importer, _) = uploading()
         importer.cardRemoved(card)
-        #expect(importer.statusShown == nil)
+        #expect(!importer.showsStatus)
         // Opened again, it's about the upload, as the card is out.
-        importer.openStatus(in: .sheet)
+        importer.openStatus()
         #expect(importer.importStatus?.title == nas.sending)
         #expect(importer.importStatus?.subtitle == "27 shots from SANDCARD")
     }
@@ -129,7 +119,7 @@ struct ImportStatusTests {
     @Test func ejectingTheCardLeavesItOpen() {
         let (importer, _) = uploading(.safeToRemove(isEjected: true))
         importer.volumeUnmounted(card)
-        #expect(importer.statusShown == .sheet)
+        #expect(importer.showsStatus)
         #expect(importer.importStatus?.title == "SANDCARD is ejected")
         importer.hideStatus()
         #expect(importer.importStatus?.title == nas.sending)
@@ -142,7 +132,7 @@ struct ImportStatusTests {
         importer.jobs = [job]
         importer.noteArrived(job)
         #expect(importer.statusSummary(openCard: nil)?.tone == .done)
-        importer.openStatus(in: .bar)
+        importer.openStatus()
         #expect(importer.importStatus?.title == "All 27 shots from SANDCARD are \(nas.located)")
         importer.hideStatus()
         #expect(importer.statusSummary(openCard: nil) == nil)
@@ -235,16 +225,32 @@ struct ImportStatusTests {
         #expect(importer.statusSummary(openCard: open)?.detail == "\(nas.sending), 2 imports")
     }
 
+    /// As tapping its row in Imports does.
+    @Test func itOpensOnTheImportAskedFor() {
+        let (importer, job) = uploading()
+        let second = record([.staged], name: "CARD2")
+        importer.jobs.insert(second, at: 0)
+        importer.cardReceipt = receipt(second, .safeToRemove(isEjected: false))
+        importer.hideStatus()
+        importer.openStatus(of: job.id)
+        #expect(importer.showsStatus)
+        #expect(importer.statusJob?.id == job.id)
+        #expect(importer.importStatus?.others.map(\.cardName) == ["CARD2"])
+        importer.hideStatus()
+        importer.openStatus()
+        #expect(importer.statusJob?.id == second.id)
+    }
+
     /// A card being sorted that hasn't been imported has nothing to say over the last one's upload.
     @Test func aSecondCardBeingSortedLeavesTheUploadInTheStatusBar() {
         let (importer, _) = uploading()
         let other = URL(filePath: "/Volumes/CARD2", directoryHint: .isDirectory)
         importer.cardOpened(other, volume: "B")
-        #expect(importer.statusShown == nil)
+        #expect(!importer.showsStatus)
         let summary = importer.statusSummary(openCard: CardState(importer.safety(of: other), cardName: "CARD2"))
         #expect(summary?.title == nas.sending)
         #expect(summary?.detail == "27 shots from SANDCARD")
-        importer.openStatus(in: .sheet)
+        importer.openStatus()
         #expect(importer.importStatus?.title == nas.sending)
     }
 

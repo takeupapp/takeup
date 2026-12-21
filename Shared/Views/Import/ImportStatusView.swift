@@ -8,17 +8,13 @@ import SwiftUI
 /// while it asks something, and opened again from the status bar: see `ImportStatus`.
 struct ImportStatusView: View {
     let importer: Importer
-    var place = StatusPlace.sheet
     let showImports: () -> Void
 
-    @AppStorage(ImportsPanel.isShownKey) private var showsImports = false
     @State private var confirming = false
     @State private var milestones = ProgressMilestones()
     #if os(macOS)
     @AppStorage(EjectOption.key) private var ejects = EjectOption.default
     #endif
-
-    private static let popoverWidth: CGFloat = 360
 
     private var status: ImportStatus {
         importer.importStatus ?? ImportStatus(tone: .done, symbol: Symbol.done, title: "Nothing is being imported")
@@ -45,26 +41,28 @@ struct ImportStatusView: View {
             }
     }
 
-    @ViewBuilder
     private var layout: some View {
-        if place == .sheet {
-            FittedSheet { content } buttons: { buttons }
-                .presentationDragIndicator(importer.step == .choosing ? .hidden : .visible)
-        } else {
-            VStack(spacing: 0) {
-                // With large text, it can be taller than the screen.
-                ViewThatFits(in: .vertical) {
-                    content
-                    ScrollView { content }
+        FittedSheet { content } buttons: { buttons }
+            #if os(iOS)
+            .overlay(alignment: .topTrailing) {
+                if canClose {
+                    // As the plan's sheet closes on the iPhone.
+                    Button("Close", systemImage: "xmark", role: .close) { importer.hideStatus() }
+                        .labelStyle(.iconOnly)
+                        .font(.body.weight(.medium))
+                        .frame(width: 44, height: 44)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .buttonStyle(.plain)
+                        .padding(Space.tile)
+                        .accessibilityHint("It carries on. Tap the status bar to see this again.")
                 }
-                buttons
-                    .padding(.horizontal, Space.sheet)
-                    .padding(.bottom, Space.sheet)
             }
-            .frame(width: Self.popoverWidth)
-            .background(Color.paper)
-        }
+            .presentationDragIndicator(Device.isPhone && canClose ? .visible : .hidden)
+            #endif
     }
+
+    /// Closing it calls nothing off, but a question about the card has to be answered.
+    private var canClose: Bool { importer.step != .choosing }
 
     private var content: some View {
         VStack(spacing: Space.group) {
@@ -129,41 +127,58 @@ struct ImportStatusView: View {
 
     // MARK: Buttons
 
+    /// On iOS only what does something more than close it, which the close button does. On the Mac, a
+    /// modal sheet's buttons on its trailing side, the default last.
     @ViewBuilder
     private var buttons: some View {
-        Group {
+        #if os(macOS)
+        HStack(spacing: Space.icon) {
+            Spacer(minLength: 0)
             switch importer.step {
             case .copying, .cleaning:
-                fullWidth("Hide") { importer.hideStatus() }
+                Button("Hide") { importer.hideStatus() }
+                    .keyboardShortcut(.defaultAction)
                     .help("It carries on. Click the status bar to see this again.")
             case .choosing: choices
             case .failed: prominent("OK") { importer.hideStatus() }
             case .idle:
-                VStack(spacing: Space.icon) {
-                    if status.tone == .trouble, let job = importer.statusJob {
-                        prominent("Try Again") {
-                            importer.tryAgain(job.id)
-                            importer.pickedStatus = job.id
-                        }
-                        // Sending it elsewhere, exporting its copies and the rest are there.
-                        fullWidth("More Options in Imports") {
-                            importer.hideStatus()
-                            showImports()
-                        }
-                    } else if place == .bar {
-                        if !showsImports {
-                            fullWidth("Show All Imports") {
-                                importer.hideStatus()
-                                showImports()
-                            }
-                        }
-                    } else {
-                        prominent("Done") { importer.hideStatus() }
-                    }
+                if status.tone == .trouble, let job = importer.statusJob {
+                    moreOptions
+                    prominent("Try Again") { tryAgain(job) }
+                } else {
+                    prominent("Done") { importer.hideStatus() }
                 }
             }
         }
         .controlSize(.large)
+        .padding(.top, Space.icon)
+        #else
+        VStack(spacing: Space.icon) {
+            switch importer.step {
+            case .choosing: choices
+            case .idle:
+                if status.tone == .trouble, let job = importer.statusJob {
+                    prominent("Try Again") { tryAgain(job) }
+                    moreOptions
+                }
+            case .copying, .cleaning, .failed: EmptyView()
+            }
+        }
+        .controlSize(.large)
+        #endif
+    }
+
+    private func tryAgain(_ job: ImportRecord) {
+        importer.tryAgain(job.id)
+        importer.pickedStatus = job.id
+    }
+
+    /// Sending it elsewhere, exporting its copies and the rest are there.
+    private var moreOptions: some View {
+        wide("More Options in Imports") {
+            importer.hideStatus()
+            showImports()
+        }
     }
 
     @ViewBuilder
@@ -174,29 +189,38 @@ struct ImportStatusView: View {
             }
             .help("Leaves every shot on the card")
         } else {
-            VStack(spacing: Space.icon) {
-                Button(role: .destructive) { confirming = true } label: {
-                    Text(importer.eraseMode == .now ? "Erase Now…" : "Erase When Uploaded…").frame(maxWidth: .infinity)
-                }
-                .accessibilityLabel(importer.eraseMode == .now ? "Erase \(importer.cardName) Now" : "Erase \(importer.cardName) When Uploaded")
-                .accessibilityHint("Asks you to confirm first. \(eraseHint)")
-                .accessibilityInputLabels([importer.eraseMode == .now ? "Erase Now" : "Erase When Uploaded"])
-                fullWidth(leaveTitle) { importer.finish(.leave) }
-                    .help("Leaves every shot on the card")
-            }
+            #if os(macOS)
+            wide(leaveTitle) { importer.finish(.leave) }
+                .help("Leaves every shot on the card")
+            eraseButton
+            #else
+            eraseButton
+            wide(leaveTitle) { importer.finish(.leave) }
+            #endif
         }
     }
 
+    private var eraseButton: some View {
+        Button(role: .destructive) { confirming = true } label: {
+            Text(importer.eraseMode == .now ? "Erase Now…" : "Erase When Uploaded…").fullWidthOnPhoneAndPad()
+        }
+        .accessibilityLabel(importer.eraseMode == .now ? "Erase \(importer.cardName) Now" : "Erase \(importer.cardName) When Uploaded")
+        .accessibilityHint("Asks you to confirm first. \(eraseHint)")
+        .accessibilityInputLabels([importer.eraseMode == .now ? "Erase Now" : "Erase When Uploaded"])
+    }
+
     private func prominent(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title).frame(maxWidth: .infinity) }
+        Button(action: action) { Text(title).fullWidthOnPhoneAndPad() }
             .keyboardShortcut(.defaultAction)
             .buttonStyle(.borderedProminent)
             .onAccentLabel()
     }
 
-    private func fullWidth(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title).frame(maxWidth: .infinity) }
+    private func wide(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).fullWidthOnPhoneAndPad() }
+            #if os(iOS)
             .buttonStyle(.bordered)
+            #endif
     }
 
     // MARK: Asking about the card
@@ -252,6 +276,17 @@ struct ImportStatusView: View {
     /// When there's no erasing to turn down.
     private var doneTitle: String { "Done" }
     #endif
+}
+
+private extension View {
+    /// As wide as the sheet on iOS; at their own width, as a Mac sheet's are, on the Mac.
+    func fullWidthOnPhoneAndPad() -> some View {
+        #if os(iOS)
+        frame(maxWidth: .infinity)
+        #else
+        self
+        #endif
+    }
 }
 
 /// Which files an import went on without.

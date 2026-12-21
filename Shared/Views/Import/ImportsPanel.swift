@@ -218,22 +218,23 @@ private struct InProgressSection: View {
                         CardStateView(state: work.state)
                             .font(.detail)
                     }
+                    .opensStatus(of: work.job, importer)
                 }
                 // Uploaded, with erasing its card the trouble.
                 ForEach(Self.troubled(importer)) { job in
                     EraseTroubleRow(job: job, importer: importer, rescue: rescue)
+                        .opensStatus(of: job.id, importer)
                         .contextMenu { menu(for: job) }
                 }
                 // In the order they're uploaded: oldest first.
                 ForEach(importer.pendingJobs.reversed()) { job in
                     PendingRow(job: job, importer: importer, rescue: rescue)
+                        .opensStatus(of: job.id, importer)
                         .contextMenu { menu(for: job) }
                 }
             }
             // Given outright, as a sidebar's list fades its own while the app isn't in front.
             .foregroundStyle(Color.primary)
-            .tile()
-            .panelRow()
         }
     }
 
@@ -255,6 +256,21 @@ private struct InProgressSection: View {
 
     static func isEmpty(_ importer: Importer) -> Bool {
         importer.cardAtWork == nil && importer.pendingJobs.isEmpty && troubled(importer).isEmpty
+    }
+}
+
+private extension View {
+    /// A tile under In Progress, which opens the status screen on its import wherever it's tapped
+    /// but on its own buttons.
+    func opensStatus(of job: ImportRecord.ID?, _ importer: Importer) -> some View {
+        tile()
+            #if os(iOS)
+            .hoverEffect(.highlight)
+            #endif
+            .onTapGesture { importer.openStatus(of: job) }
+            .help("Show how the import goes")
+            .accessibilityAction(named: "Show How It Goes") { importer.openStatus(of: job) }
+            .panelRow()
     }
 }
 

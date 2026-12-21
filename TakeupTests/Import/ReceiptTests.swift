@@ -103,10 +103,10 @@ extension ImporterEraseTests {
         #expect(importer.importStatus?.title == "Keep SANDCARD in")
         #expect(importer.importStatus?.subtitle == "Until it's uploaded")
         importer.finishReadingCard()
-        #expect(importer.statusShown == nil)
+        #expect(!importer.showsStatus)
         // Which still says to leave it in when it's opened again.
-        importer.openStatus(in: .sheet)
-        #expect(importer.statusShown == .sheet)
+        importer.openStatus()
+        #expect(importer.showsStatus)
         #expect(importer.importStatus?.title == "Keep SANDCARD in")
     }
 }

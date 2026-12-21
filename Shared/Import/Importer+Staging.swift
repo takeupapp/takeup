@@ -61,7 +61,7 @@ extension Importer {
         copyTotal = plan.importBytes + (readsCard ? 0 : plan.rejectBytes)
         shotsStaying = 0
         step = .copying
-        statusShown = .sheet
+        showsStatus = true
         updateKeepAwake()
         Self.note("Import from \(cardName) started: \(plan.shots) shots, \(plan.transfers.count) files (\(plan.importBytes.formatted(.byteCount(style: .file)))) to upload, \(plan.skipped.count) files already on the NAS, \(plan.rejectedShots) rejected shots (\(plan.rejectedFiles.count) files, \(plan.rejectBytes.formatted(.byteCount(style: .file)))) \(readsCard ? "left on the card" : "to the Rejected bin")")
         if readsCard {

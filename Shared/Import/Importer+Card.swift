@@ -306,7 +306,7 @@ extension Importer {
     /// Closes the card's part of the import, and what was said of it; the upload carries on.
     func dismiss() {
         done()
-        statusShown = nil
+        showsStatus = false
     }
 
     /// Stops asking what happens to `card` once it's been pulled out. Left unrecorded, so
@@ -333,7 +333,7 @@ extension Importer {
     private func noteReceiptCardLeft(where isCard: (URL) -> Bool) {
         guard let receipt = cardReceipt, isCard(receipt.card), receipt.safety != .safeToRemove(isEjected: true) else { return }
         cardReceipt?.hasLeftReader = true
-        if step == .idle, statusShown == .sheet, pickedStatus == nil, receipt.safety.isSafeToRemove { hideStatus() }
+        if step == .idle, showsStatus, pickedStatus == nil, receipt.safety.isSafeToRemove { hideStatus() }
     }
 
     /// `card` was closed, which on the iPad lets go of it, so a card waiting to be erased once

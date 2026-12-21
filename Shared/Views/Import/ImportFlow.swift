@@ -30,7 +30,7 @@ private struct ImportFlow: ViewModifier {
             .sheet(item: $model.plan) { plan in
                 ImportPlanView(plan: plan) { model.confirm(plan) }
             }
-            .sheet(isPresented: Binding(get: { importer.statusShown == .sheet && !isBlocked }, set: { if !$0 { importer.hideStatus() } })) {
+            .sheet(isPresented: Binding(get: { importer.showsStatus && !isBlocked }, set: { if !$0 { importer.hideStatus() } })) {
                 ImportStatusView(importer: importer) {
                     if let showImports { showImports() } else { showsImports = true }
                 }
@@ -95,7 +95,7 @@ private struct RatingAsk: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     private var isDue: Bool {
-        SupportAsk.shared.state.wantsRating && scenePhase == .active && model.plan == nil && !model.importer.isBusy && model.importer.statusShown == nil
+        SupportAsk.shared.state.wantsRating && scenePhase == .active && model.plan == nil && !model.importer.isBusy && !model.importer.showsStatus
     }
 
     func body(content: Content) -> some View {

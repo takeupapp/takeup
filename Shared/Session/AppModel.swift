@@ -27,7 +27,7 @@ final class AppModel {
     var setupPutOff = false
 
     /// A change to the NAS from another device to ask about, once nothing else is being asked.
-    var sharedNASPrompt: SharedNAS? { showsSetup || plan != nil || importer.isBusy || importer.statusShown != nil || !recovering.isEmpty ? nil : sync.prompt }
+    var sharedNASPrompt: SharedNAS? { showsSetup || plan != nil || importer.isBusy || importer.showsStatus || !recovering.isEmpty ? nil : sync.prompt }
 
     var showsSetup: Bool { destinations.needsSetup && !setupPutOff }
 

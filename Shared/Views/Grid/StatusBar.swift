@@ -4,8 +4,9 @@
 
 import SwiftUI
 
-/// Along the bottom of the window: how importing goes, which opens the status screen again, or else
-/// the destination. On the iPhone, `isCompact` gives the same over the tab bar, in two short lines.
+/// Along the bottom of the window: how importing goes, which opens the status screen again wherever
+/// it's tapped, or else the destination and how far copying the card ahead has got. On the iPhone,
+/// `isCompact` gives the same over the tab bar, in two short lines.
 struct StatusBar: View {
     let session: CardSession
     let library: NASIndex
@@ -24,10 +25,6 @@ struct StatusBar: View {
                 .background(Self.backing, in: .capsule)
         } else {
             fullBar
-                // The popover goes with what it hangs from, without saying so.
-                .onChange(of: summary == nil) { _, isGone in
-                    if isGone, importer.statusShown == .bar { importer.hideStatus() }
-                }
         }
     }
 
@@ -51,7 +48,7 @@ struct StatusBar: View {
     private var compactBar: some View {
         if let summary {
             if importer.hasStatus {
-                Button { importer.openStatus(in: .sheet) } label: { compactLine(summary) }
+                Button { importer.openStatus() } label: { compactLine(summary) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows how the import goes")
             } else {
@@ -129,14 +126,10 @@ struct StatusBar: View {
             }
             #endif
             if let summary {
-                if importer.hasStatus {
-                    Button { importer.openStatus(in: .bar) } label: { fullLine(summary) }
+                if opensStatus {
+                    Button { importer.openStatus() } label: { fullLine(summary) }
                         .buttonStyle(.plain)
-                        .help("Show how the import goes")
                         .accessibilityHint("Shows how the import goes")
-                        .popover(isPresented: Binding(get: { importer.statusShown == .bar }, set: { if !$0, importer.statusShown == .bar { importer.hideStatus() } })) {
-                            ImportStatusView(importer: importer, place: .bar) { showsImports = true }
-                        }
                 } else {
                     fullLine(summary)
                 }
@@ -147,6 +140,7 @@ struct StatusBar: View {
                 .buttonStyle(.plain)
             } else {
                 nasStatus
+                if let copyingAhead { copyAheadStatus(copyingAhead) }
             }
             #if TEST_MODE
             testFilesStatus
@@ -161,13 +155,45 @@ struct StatusBar: View {
         .padding(.horizontal, 18)
         .padding(.vertical, Space.icon)
         .background(Self.backing, in: .capsule)
+        .contentShape(.capsule)
+        .hoverEffect(.highlight, isEnabled: opensStatus)
+        .onTapGesture { if opensStatus { importer.openStatus() } }
         .glassEffect(in: .capsule)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
         #else
         .padding(.horizontal, Space.tile)
         .padding(.vertical, 7)
+        .contentShape(.rect)
+        .onTapGesture { if opensStatus { importer.openStatus() } }
+        .help(opensStatus ? "Show how the import goes" : "")
         #endif
+    }
+
+    private var opensStatus: Bool { summary != nil && importer.hasStatus }
+
+    /// Copying the open card to this device while it's sorted, beside the destination. Not while it's
+    /// imported, when the status says how that goes.
+    private var copyingAhead: CopyAhead.State? {
+        guard session.source != nil, session.past == nil, !importer.isBusy else { return nil }
+        let state = CopyAhead.shared.state
+        return state == .copying || state == .done ? state : nil
+    }
+
+    @ViewBuilder
+    private func copyAheadStatus(_ state: CopyAhead.State) -> some View {
+        HStack(spacing: Space.icon) {
+            Divider().frame(height: 12)
+            if state == .done {
+                Label("Card copied to this \(Device.name)", systemImage: "checkmark.circle")
+            } else {
+                Label("Copying card to this \(Device.name)", systemImage: "square.and.arrow.down")
+                Text("\(min(99, CopyAhead.shared.progress.wholePercent))%").monospacedDigit()
+            }
+        }
+        .foregroundStyle(.secondary)
+        .fixedSize()
+        .help("Import only has to put these copies in place, so the card can come out sooner")
     }
 
     /// Less of it rather than cut off, down to its title.

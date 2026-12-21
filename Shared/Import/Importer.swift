@@ -48,11 +48,11 @@ final class Importer {
     var step: Step = .idle {
         didSet {
             refreshCardReceipt()
-            if case .failed = step { statusShown = .sheet }
+            if case .failed = step { showsStatus = true }
         }
     }
-    /// Where the status screen is open, if it is: see `openStatus(in:)`.
-    var statusShown: StatusPlace?
+    /// Whether the status screen is open: see `openStatus(of:)`.
+    var showsStatus = false
     /// The import it was opened on, rather than the last one.
     var pickedStatus: ImportRecord.ID?
     /// The import in hand is uploaded straight from the card, as this device had no room to copy it.

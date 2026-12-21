@@ -62,59 +62,44 @@ nonisolated struct ImportStep: Equatable, Sendable, Identifiable {
     var id: Kind { kind }
 }
 
-/// Where the status screen is open.
-nonisolated enum StatusPlace: Equatable, Sendable {
-    case sheet
-    /// From the status bar, on the Mac and iPad.
-    case bar
-}
-
 extension Importer {
     // MARK: Opening and closing it
 
-    /// Opens the status screen again, on the import that needs the user if one does.
-    func openStatus(in place: StatusPlace) {
-        if let statusShown {
+    /// Opens the status screen again: on `job` if given, else on the import that needs the user if one
+    /// does. While a card is copied or erased, it's about that card, whichever import was asked for.
+    func openStatus(of job: ImportRecord.ID? = nil) {
+        if showsStatus {
             // It was kept from showing, as by another sheet, so it's asked for afresh.
-            self.statusShown = nil
-            Task { if self.statusShown == nil, hasStatus { self.statusShown = isBusy ? .sheet : statusShown } }
+            showsStatus = false
+            if let job { pickedStatus = job }
+            Task { if !self.showsStatus, hasStatus { self.showsStatus = true } }
             return
         }
-        pickedStatus = givenUp.first ?? eraseTrouble.flatMap { $0.trouble.hasGivenUp ? $0.job.id : nil }
+        pickedStatus = job ?? givenUp.first ?? eraseTrouble.flatMap { $0.trouble.hasGivenUp ? $0.job.id : nil }
         guard importStatus != nil else { return }
-        // Asking what happens to the card takes the sheet, which a popover would be in the way of.
-        statusShown = isBusy ? .sheet : place
+        showsStatus = true
     }
 
     /// Opens the status screen if it has something to ask about the card, even with it hidden.
     func askAboutCard() {
         guard step == .choosing else { return }
-        let wasHidden = statusShown == nil
-        if statusShown == .bar {
-            // A sheet asked for while a popover is still up can be dropped.
-            statusShown = nil
-            Task {
-                try? await Task.sleep(for: .milliseconds(350))
-                if step == .choosing { statusShown = .sheet }
-            }
-        } else {
-            statusShown = .sheet
-        }
+        let wasHidden = !showsStatus
+        showsStatus = true
         // With it hidden, the Mac's window may have been closed meanwhile.
         guard wasHidden, let status = importStatus else { return }
         tell(status.title, status.subtitle ?? "Open Takeup to carry on.", onlyWhenAway: true)
     }
 
-    /// Closes the status screen, which `openStatus(in:)` brings back. Nothing is called off by it. A
+    /// Closes the status screen, which `openStatus(of:)` brings back. Nothing is called off by it. A
     /// question about the card is left only by answering it.
     func hideStatus() {
         guard step != .choosing else { return }
         if case .failed = step { return dismiss() }
-        guard statusShown != nil else { return }
+        guard showsStatus else { return }
         // Seen, so what's said from now on is how the upload goes.
         if cardReceipt?.safety == .safeToRemove(isEjected: true) { cardReceipt = nil }
         if pendingJobs.isEmpty, !waitsToErase { uploadReceipt = nil }
-        statusShown = nil
+        showsStatus = false
         pickedStatus = nil
     }
 

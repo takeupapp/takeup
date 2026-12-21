@@ -311,14 +311,14 @@ struct UploadGalleryTests {
             stage.importer.startWorking()
             stage.start()
             try await stage.untilUploaded(0.3)
-            try await until("it says the card can come out") { stage.importer.statusShown == .sheet && stage.importer.importStatus?.tone == .done }
+            try await until("it says the card can come out") { stage.importer.showsStatus && stage.importer.importStatus?.tone == .done }
             try FileManager.default.removeItem(at: stage.card)
             #if os(macOS)
             // As the Mac says of the volume.
             stage.importer.volumeUnmounted(stage.card)
             stage.model.session.close()
             #endif
-            try await until("the card is noticed to be out") { stage.model.session.source == nil && stage.importer.statusShown == nil }
+            try await until("the card is noticed to be out") { stage.model.session.source == nil && !stage.importer.showsStatus }
             try await stage.save("19-card-taken-out", "The card taken out once it was safe: the status screen has closed, and the upload carries on")
             stage.store.release()
             try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
@@ -719,7 +719,7 @@ private final class Stage {
 
     /// Opens it again as pressing the status bar does: over the bar, or as the iPhone's sheet.
     func reopenStatus() {
-        importer.openStatus(in: Device.isPhone ? .sheet : .bar)
+        importer.openStatus()
     }
 
     func showImports(_ shown: Bool) async throws {
