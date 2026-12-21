@@ -214,7 +214,7 @@ struct FullScreenView: View {
 
                 ZStack {
                     if let verdict = session.verdictShown, verdict.shot == item.id {
-                        DecisionConfirmation(route: verdict.route, destination: session.destination)
+                        DecisionConfirmation(route: verdict.route)
                             .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
                             .id(verdict.id)
                     }
@@ -598,7 +598,6 @@ private struct FullScreenStackEdges: View {
 /// Where a decided shot went, shown over it for a moment before auto-advance moves on.
 private struct DecisionConfirmation: View {
     let route: CardSession.Route
-    let destination: Destination
 
     var body: some View {
         let isReject = route == .nowhere
@@ -619,8 +618,8 @@ private struct DecisionConfirmation: View {
     private var title: String {
         switch route {
         case .nowhere: "Rejected"
-        case .destination: destination.displayName
-        case .destinationAndPhotos: "\(destination.displayName) + Photos"
+        case .destination: "Kept"
+        case .destinationAndPhotos: "Kept + Photos"
         }
     }
 }

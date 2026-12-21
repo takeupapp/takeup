@@ -234,6 +234,8 @@ final class CardSession {
     var sortingChanges = 0
     /// +1 when the user last moved forward through the shots, in the grid or full screen; -1 backward.
     var stepDirection = 1
+    /// The shot last decided and which way culling moved on from it.
+    @ObservationIgnored var lastDecision: (shot: MediaItem.ID, step: Int)?
     /// False while an arrow key is held, so the filmstrip keeps up instead of animating.
     var lastStepAnimated = true
     /// Bumped to ask the full-screen clip to play or pause.

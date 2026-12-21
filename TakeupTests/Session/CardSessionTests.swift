@@ -41,6 +41,11 @@ struct CardSessionTests {
         #expect(session.focusedID == order[3])
         _ = session.perform("x", command: false)
         #expect(session.focusedID == order[2])
+        // Stepping back to the shot just rejected to look again carries on the way culling went.
+        session.moveFocus(.right)
+        _ = session.perform("x", command: false)
+        #expect(session.focusedID == order[2])
+        session.moveFocus(.right)
         session.moveFocus(.right)
         _ = session.perform("x", command: false)
         #expect(session.focusedID == order[4])
@@ -255,6 +260,29 @@ struct CardSessionTests {
         session.pickInFullScreen(order[2])
         session.decide(.destination)
         #expect(session.fullScreenID == order[1])
+    }
+
+    /// Looking ahead and coming back to decide carries on the way the decisions were going.
+    @Test func lookingAtTheNextShotAndComingBackDoesntTurnCullingRound() async throws {
+        let (session, order) = try await makeSession()
+        session.setAutoAdvances(true, saving: false)
+        session.highlightOnly(order[1])
+        session.openFullScreenAtOnce()
+        session.decide(.destination)
+        #expect(session.fullScreenID == order[2])
+        session.moveFocus(.right)
+        session.moveFocus(.left)
+        session.decide(.nowhere)
+        #expect(session.fullScreenID == order[3])
+        // Changing the mind about the shot just decided carries on too.
+        session.moveFocus(.left)
+        session.decide(.destination)
+        #expect(session.fullScreenID == order[3])
+        // Going back past it and deciding there turns round.
+        session.moveFocus(.left)
+        session.moveFocus(.left)
+        session.decide(.destination)
+        #expect(session.fullScreenID == order[0])
     }
 
     /// In the grid too, X on the first shot after coming back to it moves on to the second.
