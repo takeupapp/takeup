@@ -208,13 +208,13 @@ extension CardSession {
     }
 
     /// Which way culling moves on from `id`, just decided: the way from the shot decided before it,
-    /// so looking at a neighbour and coming back to decide doesn't turn culling round. Deciding the
-    /// same shot again keeps the way it went; with nothing decided before, it's the way the user
-    /// was going. From the first shot, where going back has nowhere to go, it turns forward. The
+    /// when that's this shot or next to it, so looking at a neighbour and coming back to decide
+    /// doesn't turn culling round. Deciding the same shot again keeps the way it went; otherwise
+    /// it's the way the user was going. From the first shot, where going back has nowhere to go, it turns forward. The
     /// last shot stays put going forward, as the end of the card.
     func onwardStep(from id: MediaItem.ID?, in order: [MediaItem.ID]) -> Int {
         var step = stepDirection
-        if let id, let last = lastDecision, let here = order.firstIndex(of: id), let there = order.firstIndex(of: last.shot) {
+        if let id, let last = lastDecision, let here = order.firstIndex(of: id), let there = order.firstIndex(of: last.shot), abs(here - there) <= 1 {
             step = here == there ? last.step : (here > there ? 1 : -1)
         }
         if step < 0, order.count > 1, id != nil, order.first == id { step = 1 }
