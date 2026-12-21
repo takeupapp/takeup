@@ -234,6 +234,7 @@ nonisolated final class SMBNAS: NASStore {
             let sent = Mutex<Int64>(0)
             // Alongside the send, as hashing first would hold it back for a whole read of the file.
             async let sourceHash = Self.hashOfSource(file)
+            let started = ContinuousClock.now
             try await step("Sending \(path)") {
                 try await perform { manager in
                     // Not `write(stream:)`: its `AsyncInputStream` fails or ends early whenever the send catches up with the
@@ -249,15 +250,29 @@ nonisolated final class SMBNAS: NASStore {
                 }
             }
             // The file changed since it was hashed, so the copy can't be checked against that.
+            let sending = ContinuousClock.now - started
             guard try await sourceHash == hash else { throw FileTransfer.Failure.mismatch(file.lastPathComponent) }
+            let readingBack = ContinuousClock.now
             let copied = try await step("Reading back \(path)") { try await self.hash(of: partial) }
             guard copied == hash else { throw FileTransfer.Failure.mismatch(name) }
+            // Each part waits for the NAS's answer to the last, so these show how promptly the app is
+            // run, which iPadOS slows in the background.
+            Self.noteSpeed(of: sent.withLock { $0 }, sending: sending, readingBack: ContinuousClock.now - readingBack)
             try await step("Naming \(path)") { try await perform { try await $0.moveItem(atPath: partial, toPath: path) } }
         } catch {
             leftovers.add(partial)
             await removeLeftovers()
             throw error
         }
+    }
+
+    private static func noteSpeed(of bytes: Int64, sending: Duration, readingBack: Duration) {
+        func rate(_ time: Duration) -> String {
+            let seconds = Double(time.components.seconds) + Double(time.components.attoseconds) / 1e18
+            return Int64(Double(bytes) / max(seconds, 0.001)).formatted(.byteCount(style: .file)) + "/s"
+        }
+        let size = bytes.formatted(.byteCount(style: .file))
+        ActivityLog.note("upload", "Sent \(public: size) at \(public: rate(sending)), read back at \(public: rate(readingBack))")
     }
 
     @concurrent
