@@ -7,10 +7,12 @@
 # this Mac's tailnet address, where Safari on either device installs it from any network. For when
 # the device isn't on the Mac's Wi-Fi, where Tools/install-ios.sh can't reach it.
 #
-#   Tools/share-ios.sh      # prints the install page's address
+#   Tools/share-ios.sh           # prints the install page's address
+#   Tools/share-ios.sh --stop    # stops serving it, and removes the page and the build on it
 #
 # The page is served from the main checkout's build/ota by a LaunchAgent this script installs, as
 # the Standalone Tailscale app can serve a port but not a folder. The device needs Tailscale on.
+# Both stay up, across restarts too, until --stop.
 # Signing uses the App Store Connect API key, as in install-ios.sh.
 set -euo pipefail
 project=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,6 +21,24 @@ site=$main/build/ota
 work=$project/build/share
 port=8787
 agent=com.keeganjones.takeup-ota
+
+case "$*" in
+    "") ;;
+    --stop)
+        launchctl bootout gui/$UID/$agent 2>/dev/null || true
+        rm -f ~/Library/LaunchAgents/$agent.plist
+        # Only this path: `tailscale serve reset` would end whatever else this Mac serves.
+        tailscale serve --https=443 --set-path /takeup off >/dev/null 2>&1 || true
+        rm -rf $site
+        if tailscale serve status 2>/dev/null | grep -q "/takeup "; then
+            echo "Tailscale still serves /takeup; see tailscale serve status." >&2
+            exit 1
+        fi
+        echo "Stopped: nothing serves the install page, and its build is deleted."
+        exit ;;
+    *) echo "Usage: Tools/share-ios.sh [--stop]" >&2; exit 1 ;;
+esac
+
 source ~/.appstoreconnect/takeup.env
 auth=(-authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
     -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID)
