@@ -176,15 +176,11 @@ final class Importer {
         let destination: Destination
         /// Where each card file's copy is, set once the import is copied.
         var basis: [URL: CardErase.Basis] = [:]
-        /// See `CardEraser.Copies.copied`.
-        var copied: [String: FileStamp] = [:]
-        /// Asked again after the import was interrupted, so the card may have left the reader since.
-        var offeredAgain = false
 
         var isCardPresent: Bool { !gone.isSet && CardErase.isPresent(card, volume: volume) }
 
         func erase(_ mode: EraseMode) -> CardErase {
-            CardErase(card: card, volume: volume, mode: mode, destination: destination, shots: shots, checksCardFiles: offeredAgain) {
+            CardErase(card: card, volume: volume, mode: mode, destination: destination, shots: shots) {
                 basis[$0.url] ?? .nowhere
             }
         }
@@ -201,10 +197,6 @@ final class Importer {
     /// Imports whose last change couldn't be saved. Saved again when there's a chance, as a choice
     /// to erase that's only called off in memory would come back at the next launch.
     @ObservationIgnored var unsaved: Set<ImportRecord.ID> = []
-    /// The card files of imports waiting to erase their cards once uploaded, as they were when
-    /// copied, while the card has stayed in the reader since. Only in memory, as nothing is seen of
-    /// the card while Takeup isn't running.
-    @ObservationIgnored var stampsSinceCopied: [ImportRecord.ID: [String: FileStamp]] = [:]
     @ObservationIgnored var worker: Task<Void, Never>?
     @ObservationIgnored var wake: CheckedContinuation<Void, Never>?
     /// Nudged while working rather than waiting, so the next wait is skipped.

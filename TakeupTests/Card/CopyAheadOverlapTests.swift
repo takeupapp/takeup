@@ -397,11 +397,11 @@ extension ImporterEraseTests {
     }
 
     /// The suite's card copied ahead, with the last shot rejected.
-    private func copiedAhead() async throws -> (CopyAhead, CardSession) {
+    private func copiedAhead(copier: @escaping CopyAhead.Copier = CopyAhead.copy) async throws -> (CopyAhead, CardSession) {
         // Named as its files are listed, as a card in /Volumes is: the Mac's temporary folder is behind a symlink.
         let card = URL(filePath: try #require(card.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath), directoryHint: .isDirectory)
         let root = copies
-        let copyAhead = CopyAhead(root: { root }, floor: 0, isAllowed: { _ in true })
+        let copyAhead = CopyAhead(root: { root }, floor: 0, isAllowed: { _ in true }, copier: copier)
         let session = CardSession(library: NASIndex(), rejects: rejects)
         await session.open(card)
         rejects.set(session.items.filter { $0.stem == "DSCF0003" }, rejected: true)
@@ -456,5 +456,53 @@ extension ImporterEraseTests {
         #expect(importer.jobs.isEmpty)
         #expect(ImportRecord.all().isEmpty)
         #expect(copyAhead.copiedBytes(of: session.items.flatMap(\.files)) == 9_000_000)
+    }
+
+    /// Imports what was copied ahead and erases the card as `mode` has it, to the end.
+    private func importAndErase(_ copyAhead: CopyAhead, _ session: CardSession, _ mode: EraseMode) async throws -> Importer {
+        if mode == .afterUpload { try connectNAS() }
+        let importer = Importer(retryDelay: .milliseconds(20), eraseSetting: { mode }, copyAhead: copyAhead, notify: { _, _ in }, ejectsCard: { false })
+        importer.start(ImportPlan(session: session), eraseMode: mode, asks: false)
+        try await until("the card is copied") { importer.step == .idle }
+        if mode == .afterUpload { importer.startWorking() }
+        try await until("the card is erased") { importer.jobs.first?.card != nil }
+        return importer
+    }
+
+    /// Nothing is read from the card to import it, so erasing is what reads it again.
+    @Test(arguments: [EraseMode.now, .afterUpload]) func aCardCopiedAheadIsErasedOnceReadAgain(mode: EraseMode) async throws {
+        let (copyAhead, session) = try await copiedAhead()
+        let importer = try await importAndErase(copyAhead, session, mode)
+        let job = try #require(importer.jobs.first)
+        #expect(job.card == .erased)
+        #expect(job.eraseReport?.erasedShots == 3)
+        #expect(left == [])
+        for entry in job.entries { #expect(try FileTransfer.hash(of: job.stagedURL(of: entry)) == entry.hash) }
+        await importer.retire()
+    }
+
+    /// A reader that gave wrong bytes once, without an error, while the card was copied ahead: the copy
+    /// matches its own record, and the card's file still has the size and date it was copied with.
+    @Test(arguments: [EraseMode.now, .afterUpload]) func aShotMisreadWhenCopiedAheadStaysOnTheCard(mode: EraseMode) async throws {
+        let wrong = Bench.bytes(1, differingBetweenSamples: true)
+        let (copyAhead, session) = try await copiedAhead { file, copies, stopping in
+            guard file.url.lastPathComponent == "DSCF0001.JPG" else { return try await CopyAhead.copy(file, into: copies, stopping: stopping) }
+            let misread = copies.folder.appending(path: ".misread-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: copies.folder, withIntermediateDirectories: true)
+            try wrong.write(to: misread)
+            defer { try? FileManager.default.removeItem(at: misread) }
+            try copies.add(misread, of: file, modified: try CardCopies.modificationDate(of: file.url), hash: try FileTransfer.hash(of: misread))
+        }
+        let importer = try await importAndErase(copyAhead, session, mode)
+        let job = try #require(importer.jobs.first)
+        // The import took the copy made ahead, as it would have.
+        let entry = try #require(job.entries.first { $0.originalName == "DSCF0001.JPG" })
+        #expect(entry.hash == (try FileTransfer.hash(of: job.stagedURL(of: entry))))
+        #expect(entry.hash != (try FileTransfer.hash(of: shot(1))))
+
+        #expect(job.eraseReport?.kept == [KeptShot(shot: "DCIM/100_FUJI/DSCF0001", reason: .changedOnCard)])
+        #expect(left == [1])
+        #expect(try Data(contentsOf: shot(1)) == Bench.bytes(1))
+        await importer.retire()
     }
 }

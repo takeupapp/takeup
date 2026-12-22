@@ -137,7 +137,7 @@ struct PhotosEraseTests {
     @Test func aShotAddedToPhotosIsErasedOnlyWithItsCopyHere() async throws {
         let (kept, keptEntry) = try added("DSCF0001.JPG")
         let (gone, goneEntry) = try added("DSCF0002.JPG", staged: false)
-        let verdict = await bench.check([[kept], [gone]], .afterUpload, entries: [keptEntry, goneEntry], rereads: true, store: PhotosStore(records: { [] }),
+        let verdict = await bench.check([[kept], [gone]], .afterUpload, entries: [keptEntry, goneEntry], store: PhotosStore(records: { [] }),
                                         basis: [kept.url: .imported(entry: 0), gone.url: .imported(entry: 1)])
         #expect(verdict.erasable == [[kept.url]])
         #expect(verdict.kept.map(\.reason) == [.copyMissing])
@@ -147,7 +147,7 @@ struct PhotosEraseTests {
     @Test func aCopyHereThatChangedIsntReliedOn() async throws {
         let (file, entry) = try added("DSCF0001.JPG")
         try Bench.bytes(8).write(to: bench.staging.appending(path: entry.stagedPath))
-        let verdict = await bench.check([[file]], .afterUpload, entries: [entry], rereads: true, store: PhotosStore(records: { [] }),
+        let verdict = await bench.check([[file]], .afterUpload, entries: [entry], store: PhotosStore(records: { [] }),
                                         basis: [file.url: .imported(entry: 0)])
         #expect(verdict.erasable.isEmpty)
     }

@@ -166,7 +166,7 @@ struct ImportWordingTests {
         let importer = importer()
         let card = URL(filePath: "/Volumes/SANDCARD", directoryHint: .isDirectory)
         var job = record(shots: 2)
-        job.pendingErase = CardErase(card: card, mode: .afterUpload, destination: nas, shots: [], checksCardFiles: true) { _ in .nowhere }
+        job.pendingErase = CardErase(card: card, mode: .afterUpload, destination: nas, shots: []) { _ in .nowhere }
         job.finished = .now
         importer.jobs = [job]
         #expect(importer.cardState(of: job)?.sentence == "Keep SANDCARD in until it's erased")

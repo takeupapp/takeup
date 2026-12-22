@@ -186,7 +186,6 @@ extension Importer {
                 var isSetAside = false
                 for file in shot {
                     await Task.yield()
-                    // Again, as the stamp must be from just before it's copied.
                     try noteCopying(file, from: card)
                     guard let (copy, _) = try await take(file, from: card, to: bin.appending(path: file.url.path(within: card)), for: record, unread: &unread) else { continue }
                     setAsideFiles.append(copy)
@@ -390,11 +389,9 @@ extension Importer {
         var errorDescription: String? { "The card was removed while it was being copied" }
     }
 
-    /// Takes the file's stamp before it's copied. Throws if the card has gone, as the rest could
-    /// then be read from another in its place.
+    /// Throws if the card has gone, as the rest could then be read from another in its place.
     private func noteCopying(_ file: CardFile, from card: URL) throws {
         guard choice?.isCardPresent == true else { throw CardRemoved() }
-        choice?.copied[file.url.path(within: card)] = FileStamp(of: file.url)
     }
 
     private func copy(_ source: URL, to destination: URL) async throws -> String {

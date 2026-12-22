@@ -318,10 +318,9 @@ struct ImporterEraseTests {
         }
     }
 
-    /// The Mac sees every unmount, which calls the erase off, so a card it has seen stay in the reader
-    /// is only read again where a file isn't as it was when copied.
-    @Test func afterUploadReadsAgainOnlyWhatChangedOnACardThatStayedIn() async throws {
-        #if os(macOS)
+    /// Even on the Mac, which sees every unmount and so knows the card stayed in the reader: a file
+    /// that looks just as it did when copied is read again all the same.
+    @Test func afterUploadReadsACardThatStayedInAgain() async throws {
         let importer = importer()
         try await copyCard(importer, .afterUpload)
         importer.finish(.eraseWhenUploaded)

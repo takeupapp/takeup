@@ -48,7 +48,7 @@ struct CardEraserTests {
         #expect(verdict.kept.first?.shot == "DCIM/100_FUJI/B")
     }
 
-    @Test func nowRereadsBothCopiesWhenTheCardMayHaveBeenOut() async throws {
+    @Test func nowRereadsBothCopies() async throws {
         let bench = try Bench()
         let changed = try bench.cardFile("A.RAF", Bench.bytes(1))
         let rotten = try bench.cardFile("B.RAF", Bench.bytes(2))
@@ -57,7 +57,7 @@ struct CardEraserTests {
         try bench.write(Bench.bytes(2, differingBetweenSamples: true), to: "Camera/B.RAF", in: bench.staging)
         try bench.write(Bench.bytes(1, differingBetweenSamples: true), to: "DCIM/100_FUJI/A.RAF", in: bench.card)
 
-        let verdict = await bench.check([[changed], [rotten]], .now, entries: entries, rereads: true,
+        let verdict = await bench.check([[changed], [rotten]], .now, entries: entries,
                                         basis: [changed.url: .imported(entry: 0), rotten.url: .imported(entry: 1)])
 
         #expect(verdict.erasable.isEmpty)
@@ -295,31 +295,26 @@ struct CardEraserTests {
         try bench.write(Bench.bytes(1), to: "DCIM/100_FUJI/A.RAF", in: bench.bin)
         let store = MountedNAS(root: bench.nas)
         let volume = another ? "another card's" : CardErase.volumeID(of: bench.card)
-        let erase = CardErase(card: bench.card, volume: volume, mode: .now, destination: Destination(), shots: [[file]], checksCardFiles: false) { _ in .rejected }
+        let erase = CardErase(card: bench.card, volume: volume, mode: .now, destination: Destination(), shots: [[file]]) { _ in .rejected }
         let verdict = await CardEraser.check(erase, against: .init(entries: [], staging: bench.staging, uploads: store, destination: store, bins: [bench.bin]))
         #expect(verdict.cardMissing == another)
         #expect(verdict.erasable.isEmpty == another)
     }
 
-    /// With no ID to tell the card by, only reading it whole shows it's the one that was copied.
-    @Test func aCardWithoutAVolumeIDIsReadAgainInFull() {
-        func erase(_ volume: String?) -> CardErase {
-            CardErase(card: URL(filePath: "/CARD"), volume: volume, mode: .now, destination: Destination(), shots: [], checksCardFiles: false) { _ in .nowhere }
-        }
-        #expect(erase(nil).checksCardFiles)
-        #expect(!erase("id").checksCardFiles)
-    }
-
-    @Test func aFileChangedSinceItWasCopiedIsReadAgainBeforeErasingNow() async throws {
+    /// However sure it is that the card's file is the one that was copied: the copy is only as good
+    /// as the one reading it was made from.
+    @Test func aCardFileIsReadAgainBeforeErasingNowThoughItLooksUnchanged() async throws {
         let bench = try Bench()
         let file = try bench.cardFile("A.RAF", Bench.bytes(1))
-        try bench.write(Bench.bytes(1), to: "Camera/A.RAF", in: bench.staging)
-        let entries = [try bench.entry(file, state: .staged)]
-        let copied = ["DCIM/100_FUJI/A.RAF": try #require(FileStamp(of: file.url))]
-        try bench.write(Bench.bytes(1, differingBetweenSamples: true), to: "DCIM/100_FUJI/A.RAF", in: bench.card)
-        let erase = CardErase(card: bench.card, volume: CardErase.volumeID(of: bench.card) ?? "", mode: .now, destination: Destination(), shots: [[file]], checksCardFiles: false) { _ in .imported(entry: 0) }
+        // As a reader that gave wrong bytes once would leave it: a copy that matches its own record.
+        let misread = try bench.write(Bench.bytes(1, differingBetweenSamples: true), to: "Camera/A.RAF", in: bench.staging)
+        var entry = try bench.entry(file, state: .staged)
+        entry = ImportRecord.Entry(shot: entry.shot, folder: entry.folder, originalName: entry.originalName, size: entry.size,
+                                   hash: try FileTransfer.hash(of: misread), state: .staged)
+        let erase = CardErase(card: bench.card, volume: CardErase.volumeID(of: bench.card), mode: .now, destination: Destination(), shots: [[file]]) { _ in .imported(entry: 0) }
         let store = MountedNAS(root: bench.nas)
-        let verdict = await CardEraser.check(erase, against: .init(entries: entries, staging: bench.staging, uploads: store, destination: store, bins: [], copied: copied))
+        let verdict = await CardEraser.check(erase, against: .init(entries: [entry], staging: bench.staging, uploads: store, destination: store, bins: []))
+        #expect(verdict.erasable.isEmpty)
         #expect(verdict.kept.map(\.reason) == [.changedOnCard])
     }
 

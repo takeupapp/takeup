@@ -7,9 +7,10 @@ import Foundation
 /// What erasing a card works from: every shot on it, each file with where its verified copy is.
 /// Kept with the import while Erase When Uploaded waits for the upload, so it survives a quit.
 ///
-/// Nothing is deleted on the strength of a sampled match. A card file goes only once a whole
-/// copy of it is confirmed: read back in full from the destination, compared in full with the
-/// card file there, or, when erasing now, copied to this device and checked.
+/// Nothing is deleted on the strength of a sampled match, or of the one reading its copy was made
+/// from. A card file goes only once it has been read in full again and found to be what a whole
+/// copy of it is: one read back in full from the destination, or, when erasing now, the copy on
+/// this device, read in full as well.
 nonisolated struct CardErase: Codable, Sendable {
     enum Basis: Codable, Hashable, Sendable {
         /// Copied by the import, as `ImportRecord.entries[entry]`.
@@ -37,29 +38,15 @@ nonisolated struct CardErase: Codable, Sendable {
     /// Where `atDestination` copies are; an import's uploads go to its own destination.
     let destination: Destination
     let shots: [[File]]
-    /// Whether each imported card file is read in full again to make sure it's the one that was
-    /// copied, as when the card may have left the reader since.
-    private(set) var checksCardFiles: Bool
 
-    init(card: URL, volume: String? = nil, mode: EraseMode, destination: Destination, shots: [[CardFile]], checksCardFiles: Bool, basis: (CardFile) -> Basis) {
+    init(card: URL, volume: String? = nil, mode: EraseMode, destination: Destination, shots: [[CardFile]], basis: (CardFile) -> Basis) {
         self.card = card
         self.volume = volume
         self.mode = mode
         self.destination = destination
-        // Uploads can take long enough for the card to have been out and used again, and a card
-        // without an ID can't be told from another, so only its files' contents count.
-        self.checksCardFiles = checksCardFiles || mode == .afterUpload || volume == nil
         self.shots = shots.map { shot in
             shot.map { File(path: $0.url.path(within: card), size: $0.size, basis: basis($0)) }
         }
-    }
-
-    /// This erase, for a card seen to stay in the reader since its files were copied, so that a
-    /// file still as it was then needn't be read again.
-    func trustingStamps() -> CardErase {
-        var erase = self
-        erase.checksCardFiles = false
-        return erase
     }
 
     /// Whether the card is there, and is the same one as far as its ID can tell.

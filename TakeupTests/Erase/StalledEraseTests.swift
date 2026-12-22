@@ -76,7 +76,7 @@ struct StalledEraseTests {
     private func check(
         _ mode: EraseMode, _ store: StuckNAS, uploads: StuckNAS? = nil, keepsUnanswered: Bool = false, shots: [[CardFile]]? = nil, entries: [ImportRecord.Entry] = [], basis: [URL: CardErase.Basis]
     ) async -> CardEraser.Verdict {
-        let erase = CardErase(card: bench.card, mode: mode, destination: Destination(), shots: shots ?? self.shots, checksCardFiles: false) { basis[$0.url] ?? .nowhere }
+        let erase = CardErase(card: bench.card, mode: mode, destination: Destination(), shots: shots ?? self.shots) { basis[$0.url] ?? .nowhere }
         return await CardEraser.check(erase, against: .init(
             entries: entries, staging: bench.staging, uploads: uploads ?? store, destination: store, bins: [], stallLimit: .milliseconds(300)
         ), keepsUnanswered: keepsUnanswered)
@@ -205,7 +205,7 @@ struct StalledEraseTests {
 struct UnansweredChecksTests {
     @Test func theCountIsOnlyOfOneImportsCardAndDestinations() {
         func subject(card: String = "CARD", volume: String? = "A", uploads: String = "nas", confirmed: String = "nas") -> Importer.UnansweredChecks.Subject {
-            let erase = CardErase(card: URL(filePath: "/nowhere/\(card)"), volume: volume, mode: .afterUpload, destination: Destination(), shots: [], checksCardFiles: false) { _ in .nowhere }
+            let erase = CardErase(card: URL(filePath: "/nowhere/\(card)"), volume: volume, mode: .afterUpload, destination: Destination(), shots: []) { _ in .nowhere }
             return .init(erase, uploads: uploads, confirmed: confirmed)
         }
         let id = UUID()

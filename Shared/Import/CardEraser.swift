@@ -41,9 +41,6 @@ nonisolated enum CardEraser {
         let destination: any NASStore
         /// Rejected bin folders that may hold the card's rejects.
         let bins: [URL]
-        /// The card's imported files as they were before they were copied, by path on the card.
-        /// One that isn't here or has changed is read in full again.
-        var copied: [String: FileStamp] = [:]
         /// How long a store may take to say where a copy is.
         var stallLimit = NAS.stallLimit
     }
@@ -83,7 +80,7 @@ nonisolated enum CardEraser {
                     reason = .unreadableOnCard
                     break
                 }
-                reason = await confirm(file, at: url, stamp: stamp, in: erase, against: copies, answers: &answers)
+                reason = await confirm(file, at: url, in: erase, against: copies, answers: &answers)
                 if reason != nil { break }
                 present[url] = stamp
             }
@@ -174,7 +171,7 @@ nonisolated enum CardEraser {
     }
 
     /// Nil when the card file at `url` has a confirmed copy; otherwise why not.
-    private static func confirm(_ file: CardErase.File, at url: URL, stamp: FileStamp, in erase: CardErase, against copies: Copies, answers: inout Answers) async -> KeepReason? {
+    private static func confirm(_ file: CardErase.File, at url: URL, in erase: CardErase, against copies: Copies, answers: inout Answers) async -> KeepReason? {
         guard let size = url.fileSize else { return .unreadableOnCard }
         guard size == file.size else { return .changedOnCard }
         switch file.basis {
@@ -185,24 +182,24 @@ nonisolated enum CardEraser {
             guard copies.entries.indices.contains(index) else { return .noCopy }
             let entry = copies.entries[index]
             guard entry.size == file.size, entry.originalName == url.lastPathComponent else { return .noCopy }
-            // An edit can change without its size changing, and takes no time to read.
-            if erase.checksCardFiles || entry.isSidecar || copies.copied[file.path] != stamp {
-                if entry.state == .uploaded, entry.sentTo == nil, let path = entry.nasPath,
-                   let reason = await lookUp(path, of: url, size: entry.size, at: answers.uploads, answers: &answers) { return reason }
-                guard let hash = try? FileTransfer.hash(of: url) else { return .unreadableOnCard }
-                guard hash == entry.hash else { return .changedOnCard }
-            }
+            if entry.state == .uploaded, entry.sentTo == nil, let path = entry.nasPath,
+               let reason = await lookUp(path, of: url, size: entry.size, at: answers.uploads, answers: &answers) { return reason }
+            // Always read again, however sure it is that the file is the one that was copied: the copy
+            // was checked against the one reading of the card it was made from, and a reader that
+            // gave wrong bytes that once, without an error, would have left a bad copy that checked out.
+            guard let hash = try? FileTransfer.hash(of: url) else { return .unreadableOnCard }
+            guard hash == entry.hash else { return .changedOnCard }
             switch entry.state {
             case .staged:
                 // The copy here counts only when that's what the user chose.
                 guard erase.mode == .now else { return .notUploaded }
-                return holdsStaged(entry, in: copies.staging, rereading: erase.checksCardFiles) ? nil : .copyMissing
+                return holdsStaged(entry, in: copies.staging) ? nil : .copyMissing
             case .uploaded:
                 // Somewhere `uploads` doesn't reach.
                 guard entry.sentTo == nil else { return .copyMissing }
                 // What was added to Photos can't be read back, so it counts only with the import's own copy
                 // here, as when erasing now. That copy is what was added.
-                if !copies.uploads.canReadBack { return holdsStaged(entry, in: copies.staging, rereading: erase.checksCardFiles) ? nil : .copyMissing }
+                if !copies.uploads.canReadBack { return holdsStaged(entry, in: copies.staging) ? nil : .copyMissing }
                 guard let path = entry.nasPath else { return .copyMissing }
                 var readBack = entry.checkedWhole == true && !entry.isSidecar
                 // A cloud service's app may have changed or replaced it since it was read back, and one
@@ -227,11 +224,11 @@ nonisolated enum CardEraser {
         }
     }
 
-    /// Whether the import's own copy of `entry`, checked when it was staged, is still here.
-    private static func holdsStaged(_ entry: ImportRecord.Entry, in staging: URL, rereading: Bool) -> Bool {
+    /// Whether the import's own copy of `entry` is still here, and still what was staged.
+    private static func holdsStaged(_ entry: ImportRecord.Entry, in staging: URL) -> Bool {
         let url = staging.appending(path: entry.stagedPath)
         guard url.fileSize == entry.size else { return false }
-        return !rereading || (try? FileTransfer.hash(of: url)) == entry.hash
+        return (try? FileTransfer.hash(of: url)) == entry.hash
     }
 
     /// Nil if there's a copy at `path` to compare. Asked before reading the card file, which can take

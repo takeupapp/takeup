@@ -99,7 +99,7 @@ extension ImporterEraseTests {
         var record = ImportRecord(id: UUID(), started: .distantPast, cardName: "SANDCARD", shots: 1, rejectedShots: 0, entries: [])
         record.entries = [ImportRecord.Entry(shot: "A", folder: "", originalName: "A.JPG", size: 1, hash: "x", state: .uploaded)]
         record.finished = .now.addingTimeInterval(-Double(Importer.keptDays + 2) * 86_400)
-        record.pendingErase = CardErase(card: card, mode: .afterUpload, destination: NAS.destination, shots: [], checksCardFiles: false) { _ in .nowhere }
+        record.pendingErase = CardErase(card: card, mode: .afterUpload, destination: NAS.destination, shots: []) { _ in .nowhere }
         try record.save()
         let folder = ImportRecord.folder.path(percentEncoded: false)
         func allow(_ mode: Int) throws { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: folder) }

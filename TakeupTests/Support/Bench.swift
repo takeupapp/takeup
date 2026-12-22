@@ -58,10 +58,10 @@ struct Bench {
     }
 
     func check(
-        _ shots: [[CardFile]], _ mode: EraseMode, entries: [ImportRecord.Entry] = [], rereads: Bool = false,
+        _ shots: [[CardFile]], _ mode: EraseMode, entries: [ImportRecord.Entry] = [],
         store: (any NASStore)? = nil, basis: [URL: CardErase.Basis]
     ) async -> CardEraser.Verdict {
-        let erase = CardErase(card: card, mode: mode, destination: Destination(), shots: shots, checksCardFiles: rereads) { basis[$0.url] ?? .nowhere }
+        let erase = CardErase(card: card, mode: mode, destination: Destination(), shots: shots) { basis[$0.url] ?? .nowhere }
         let store = store ?? MountedNAS(root: nas)
         return await CardEraser.check(erase, against: .init(entries: entries, staging: staging, uploads: store, destination: store, bins: [bin]))
     }

@@ -148,7 +148,7 @@ struct ImportStatusTests {
             importer.cardReceipt = nil
             importer.jobs[0].readsCard = safety == .neededUntilUploaded ? card : nil
             if safety == .neededUntilErased {
-                importer.jobs[0].pendingErase = CardErase(card: card, mode: .afterUpload, destination: nas, shots: [], checksCardFiles: true) { _ in .nowhere }
+                importer.jobs[0].pendingErase = CardErase(card: card, mode: .afterUpload, destination: nas, shots: []) { _ in .nowhere }
             }
             #expect(importer.importStatus?.tone == .keep)
             #expect(importer.importStatus?.title == "Keep SANDCARD in")

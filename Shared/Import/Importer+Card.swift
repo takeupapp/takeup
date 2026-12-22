@@ -67,10 +67,6 @@ extension Importer {
                 step = .failed("\(cardName) won't be erased, as Takeup couldn't save that choice: \(error.localizedDescription).\(untouched)")
                 return
             }
-            #if os(macOS)
-            // The Mac sees every unmount, which calls the erase off.
-            if !choice.offeredAgain, choice.volume != nil { stampsSinceCopied[id] = choice.copied }
-            #endif
             Self.note("\(cardName) will be erased once its import is uploaded and checked (import \(id)); it stays in the reader until then")
             issueCardReceipt()
             done()
@@ -90,8 +86,7 @@ extension Importer {
         filesToCheck = erase.fileCount
         cardWork = Task {
             defer { updateKeepAwake() }
-            var copies = copies(for: job, erase: erase)
-            copies.copied = choice.copied
+            let copies = copies(for: job, erase: erase)
             var verdict = await CardEraser.check(erase, against: copies) { checked in
                 Task { @MainActor in self.filesChecked = checked }
             }
@@ -180,7 +175,6 @@ extension Importer {
     }
 
     private func saveErased(_ id: ImportRecord.ID, _ report: EraseReport) {
-        stampsSinceCopied[id] = nil
         // Erasing keeps the folders it relied on for longer.
         defer { refreshRejectBins() }
         do {
@@ -413,7 +407,6 @@ extension Importer {
     func skipErasing(_ job: ImportRecord, because reason: ImportRecord.NotErased) {
         unansweredChecks.forget(job.id)
         if troubles[job.id]?.isErasing == true { troubles[job.id] = nil }
-        stampsSinceCopied[job.id] = nil
         // Cut short earlier, as by a crash.
         let partly = job.eraseStarted == true
         Self.note("\(job.cardName) won't be erased after its import (\(job.id)), and \(partly ? "some of it may have been already" : "nothing was deleted from it"): \(reason.rawValue)")
@@ -464,7 +457,7 @@ extension Importer {
     /// Asks again what happens to `card` when its last import was interrupted, as by quitting,
     /// before that was decided, or before a card waiting for its upload was erased. Erasing relies only on the import's record: a file is safe to
     /// delete once its copy is in the import or the Rejected bin, or confirmed on the NAS, and
-    /// each file the import copied is read again to make sure it's the same.
+    /// each file the import copied is read again to make sure it's the same, as it always is.
     /// `nasCopies` gives the NAS copy of card files believed to be there.
     func offerCardChoice(for card: URL, shots: [[CardFile]], nasCopies: [URL: String]) {
         let name = CardScanner.name(of: card)
@@ -501,7 +494,7 @@ extension Importer {
             NASCheck.Request(file: file, candidates: nasCopies[file.url].map { [$0] } ?? [])
         }
         // `nasCopies` were found at the destination in use.
-        choice = CardChoice(card: card, volume: volume, shots: shots, filesToConfirm: needing, destination: current, basis: basis, offeredAgain: true)
+        choice = CardChoice(card: card, volume: volume, shots: shots, filesToConfirm: needing, destination: current, basis: basis)
         readsCard = job.readsCard != nil
         // Nothing is ever only on this device, so nothing can be erased before it's uploaded.
         eraseMode = readsCard && mode == .now ? .afterUpload : mode
@@ -618,11 +611,7 @@ extension Importer {
                 waitToSave(job)
                 continue
             }
-            var copies = copies(for: job, erase: erase)
-            let stamps = stampsSinceCopied[job.id]
-            if let stamps { copies.copied = stamps }
-            // A file still as it was when copied needn't be read again.
-            let erase = stamps == nil ? erase : erase.trustingStamps()
+            let copies = copies(for: job, erase: erase)
             let uploads = target(job.destination), confirmed = target(erase.destination)
             let subject = UnansweredChecks.Subject(erase, uploads: uploads.key, confirmed: confirmed.key)
             let unanswered = unansweredChecks.take(job.id, of: subject)

@@ -18,7 +18,7 @@ struct CardSafetyTests {
         var record = ImportRecord(id: UUID(), started: .now, cardName: "SANDCARD", shots: 1, rejectedShots: 0, entries: [])
         record.readsCard = readsCard
         if let erases {
-            record.pendingErase = CardErase(card: erases, mode: .afterUpload, destination: NAS.destination, shots: [], checksCardFiles: true) { _ in .nowhere }
+            record.pendingErase = CardErase(card: erases, mode: .afterUpload, destination: NAS.destination, shots: []) { _ in .nowhere }
         }
         if finished { record.finished = .now }
         return record
