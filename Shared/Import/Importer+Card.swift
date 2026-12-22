@@ -568,13 +568,15 @@ extension Importer {
         if troubles[job.id] != trouble { troubles[job.id] = trouble }
         guard trouble.hasGivenUp else { return false }
         Self.problem("Stopped trying to erase \(job.cardName) after its import (\(job.id)) after \(Self.roundsBeforeGivingUp) rounds, until it's asked for: \(problem.message)")
-        tell("\(job.cardName) wasn't erased", "\(problem.message) \(Self.eraseGivenUpNote(cardName: job.cardName))")
+        let partly = job.eraseStarted == true
+        tell("\(job.cardName) \(partly ? "was only partly erased" : "wasn't erased")", "\(problem.message) \(Self.eraseGivenUpNote(cardName: job.cardName, partly: partly))")
         return true
     }
 
-    /// What's said once erasing a card after its upload is no longer tried by itself.
-    nonisolated static func eraseGivenUpNote(cardName: String) -> String {
-        "Nothing on \(cardName) was deleted, and it can come out. Choose Try Again in Imports once it's put right."
+    /// What's said once erasing a card after its upload is no longer tried by itself. `partly` when an
+    /// earlier try had begun deleting from it.
+    nonisolated static func eraseGivenUpNote(cardName: String, partly: Bool = false) -> String {
+        "\(partly ? "Nothing more" : "Nothing") on \(cardName) was deleted, and it can come out. Choose Try Again in Imports once it's put right."
     }
 
     /// Erases each card that waited for its import to be uploaded, if it's still in the reader:

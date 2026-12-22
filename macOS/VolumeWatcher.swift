@@ -39,7 +39,7 @@ final class VolumeWatcher {
             let new = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
             MainActor.assumeIsolated {
                 guard let self, let old, let new else { return }
-                Self.log.debug("\(old.lastPathComponent, privacy: .public) renamed to \(new.lastPathComponent, privacy: .public)")
+                Self.log.debug("\(old.lastPathComponent, privacy: .private) renamed to \(new.lastPathComponent, privacy: .private)")
                 self.renames.renamed(from: old, to: new)
                 Task { await self.refresh(awaiting: new) }
             }
@@ -85,7 +85,7 @@ final class VolumeWatcher {
         let others = SampleShots.isOn ? [] : cameraCards.filter { !Sandbox.allows($0) }
         if others != otherModeCards { otherModeCards = others }
         guard found != cards else { return }
-        Self.log.debug("Cards: \(found.map(\.lastPathComponent).joined(separator: ", "), privacy: .public)")
+        Self.log.debug("Cards: \(found.map(\.lastPathComponent).joined(separator: ", "), privacy: .private)")
         cards = found
     }
 

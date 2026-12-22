@@ -79,6 +79,8 @@ extension ImporterEraseTests {
         let kept = EraseReport(erasedShots: 0, kept: [KeptShot(shot: "A", reason: .copyMissing)], failed: [], interrupted: false)
         #expect(Importer.outcome(of: kept, on: "CARD", startedBefore: true).title == "The rest of CARD wasn't erased")
         #expect(Importer.outcome(of: kept, on: "CARD", startedBefore: false).title == "CARD wasn't erased")
+        #expect(Importer.eraseGivenUpNote(cardName: "CARD").hasPrefix("Nothing on CARD was deleted"))
+        #expect(Importer.eraseGivenUpNote(cardName: "CARD", partly: true).hasPrefix("Nothing more on CARD was deleted"))
     }
 
     @Test(arguments: [true, false])

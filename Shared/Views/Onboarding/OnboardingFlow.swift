@@ -253,6 +253,6 @@ nonisolated enum NASFolders {
             return
         }
         #endif
-        preconditionFailure("Can't make folders in \(type(of: store))")
+        throw UploadProblem.NotConnected(what: "The destination")
     }
 }
