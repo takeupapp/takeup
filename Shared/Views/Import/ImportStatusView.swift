@@ -262,7 +262,9 @@ struct ImportStatusView: View {
         if let unread = importer.currentJob?.unread {
             lines.append("\(unread.count == 1 ? "The file" : "The \(unread.count) files") that couldn't be copied \(unread.count == 1 ? "stays" : "stay") on the card, with the rest of \(unread.count == 1 ? "its shot" : "their shots").")
         }
-        lines.append("Nothing is deleted until its copy is checked. Anything that can't be stays on the card, as do files Takeup doesn't import.")
+        let others = importer.currentJob?.otherFiles
+        let asDo = others.map { $0.isEmpty ? "" : ", as do \($0.counted) Takeup doesn't import" } ?? ", as do files Takeup doesn't import"
+        lines.append("Nothing is deleted until its copy is checked. Anything that can't be stays on the card\(asDo).")
         return lines.joined(separator: "\n\n")
     }
 

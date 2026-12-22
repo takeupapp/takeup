@@ -44,6 +44,8 @@ struct ImportPlan: Identifiable {
     let cardShots: [[CardFile]]
     /// The NAS copy of each card file that isn't copied because the NAS has it.
     let nasCopies: [URL: String]
+    /// The card's files that are no shot's, which stay on it.
+    let otherFiles: OtherFiles
     /// `MediaItem.shotPath` of each shot to add to Photos once it's imported: those going there
     /// that have something to import.
     let photosShots: Set<String>
@@ -175,6 +177,7 @@ struct ImportPlan: Identifiable {
         nasFiles = onNAS.flatMap(\.files)
         cardShots = (selected + rejected + onNAS).map(\.files)
         nasCopies = session.nasCopies
+        otherFiles = session.otherFiles
         let forPhotos = PhotosOption.isOn(to: target.destination) ? selected.filter(session.isForPhotos) : []
         // Those of which only an edit or a clip's extras are imported have nothing for Photos.
         let photosTransfers = transfers.filter { !CardScanner.isSideFile($0.file.ext) }

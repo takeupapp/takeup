@@ -262,8 +262,11 @@ extension Importer {
         let kept = job.keptOnCard ?? 0
         switch job.card {
         case .erased:
-            return ImportStep(kind: .erase, title: "Card erased",
-                              detail: kept > 0 ? "Except \(kept) \(kept == 1 ? "shot" : "shots") that couldn't be confirmed elsewhere" : nil, state: .done)
+            let notes = [
+                kept > 0 ? "Except \(kept) \(kept == 1 ? "shot" : "shots") that couldn't be confirmed elsewhere" : nil,
+                job.otherFiles.flatMap { $0.isEmpty ? nil : $0.left },
+            ].compactMap(\.self)
+            return ImportStep(kind: .erase, title: "Card erased", detail: notes.isEmpty ? nil : notes.joined(separator: ". "), state: .done)
         case .partlyErased: return ImportStep(kind: .erase, title: "Card only partly erased", state: .trouble)
         case .notErased where job.notErased == .cancelled: return nil
         case .notErased:

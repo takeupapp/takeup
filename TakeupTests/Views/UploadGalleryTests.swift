@@ -126,7 +126,9 @@ struct UploadGalleryTests {
             stage.importer.startWorking()
             stage.start(asks: true)
             try await until("everything is uploaded") { stage.importer.history.count == 1 && stage.importer.activity == .idle }
-            stage.store.holdLookups(after: 11)
+            // By files checked rather than lookups, as each file is looked up before and after it's read.
+            let importer = stage.importer
+            stage.store.holdLookups { @MainActor in importer.filesChecked >= 11 }
             stage.pinStartTimes()
             stage.importer.finish(.eraseNow)
             try await until("the check is partway") { stage.importer.step == .cleaning && stage.importer.filesChecked >= 11 }
@@ -589,6 +591,12 @@ private final class Stage {
         card = base.appending(path: "XT5_CARD1", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: Self.samples, to: card.appending(path: "DCIM"))
+        // What a camera keeps on its card besides the shots, which stays there.
+        for other in ["MISC/AUTPRINT.MRK", "DCIM/100TAKUP/INDEX.CTG"] {
+            let url = card.appending(path: other)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(count: 64).write(to: url)
+        }
 
         let root = base.appending(path: "Copied Ahead", directoryHint: .isDirectory)
         let ahead: CopyAhead
@@ -1196,7 +1204,6 @@ private nonisolated final class GalleryStore: ForwardingNAS {
         var failing: (name: String, error: any Error & Sendable)?
         var isConnected = true
         var isShutDown = false
-        var lookupsLeft: Int?
         var holdsLookups: (@Sendable () async -> Bool)?
         var refusesLogin: (@Sendable () async -> Bool)?
     }
@@ -1218,10 +1225,6 @@ private nonisolated final class GalleryStore: ForwardingNAS {
 
     func fail(uploading name: String, with error: any Error & Sendable) {
         state.withLock { $0.failing = (name, error) }
-    }
-
-    func holdLookups(after count: Int) {
-        state.withLock { $0.lookupsLeft = count }
     }
 
     func holdLookups(when condition: @escaping @Sendable () async -> Bool) {
@@ -1247,13 +1250,8 @@ private nonisolated final class GalleryStore: ForwardingNAS {
     }
 
     func item(at path: String) async throws -> NASItem? {
-        var holds = state.withLock { state in
-            guard let left = state.lookupsLeft else { return false }
-            guard left > 0 else { return true }
-            state.lookupsLeft = left - 1
-            return false
-        }
-        if !holds, let condition = state.withLock({ $0.holdsLookups }) {
+        var holds = false
+        if let condition = state.withLock({ $0.holdsLookups }) {
             holds = await condition()
         }
         if holds {

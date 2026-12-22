@@ -39,7 +39,7 @@ extension ImporterEraseTests {
         try await until("the card is erased") { importer.history.first?.card == .erased }
         try await until("it's safe to remove") { importer.cardReceipt?.safety.isSafeToRemove == true }
         #expect(importer.cardReceipt?.outcome == .erased)
-        #expect(importer.importStatus?.steps.last == ImportStep(kind: .erase, title: "Card erased", state: .done))
+        #expect(importer.importStatus?.steps.last == ImportStep(kind: .erase, title: "Card erased", detail: "1 other file is still on it", state: .done))
         #expect(importer.uploadReceipt?.arrivals.first?.importID == importer.history.first?.id)
         await importer.retire()
     }

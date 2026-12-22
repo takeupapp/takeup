@@ -131,6 +131,7 @@ extension Importer {
         if !plan.rejectedFiles.isEmpty { record.rejectFolder = binFolder }
         record.destination = plan.destination
         record.volume = choice?.volume
+        record.otherFiles = plan.otherFiles
         var staged: [CopyAhead.Taken] = []
         var setAsideFiles: [CopyAhead.Taken] = []
         var unread = Unread()
@@ -232,6 +233,7 @@ extension Importer {
         )
         record.destination = plan.destination
         record.volume = choice?.volume
+        record.otherFiles = plan.otherFiles
         record.readsCard = card
         var unread = Unread()
         for transfer in plan.transfers {

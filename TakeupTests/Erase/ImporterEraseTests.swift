@@ -212,6 +212,16 @@ struct ImporterEraseTests {
         #expect(RejectMemory(fileURL: card.deletingLastPathComponent().appending(path: "rejects.json")).keys == rejects.keys)
     }
 
+    /// The camera's own file beside the shots, which is on the card still once it's erased.
+    @Test func anErasedCardsOtherFilesAreToldOf() async throws {
+        let importer = importer(setting: { .now })
+        try await copyCard(importer, .now)
+        #expect(importer.currentJob?.otherFiles?.kinds == ["CTG": 1])
+        importer.finish(.eraseNow)
+        try await until("the card is erased") { importer.step == .idle }
+        #expect(importer.importStatus?.steps.contains(ImportStep(kind: .erase, title: "Card erased", detail: "1 other file is still on it", state: .done)) == true)
+    }
+
     @Test func nowErasesShotsCopiedHereBeforeAnyUpload() async throws {
         let importer = importer()
         try await copyCard(importer, .now)
@@ -330,10 +340,8 @@ struct ImporterEraseTests {
         try connectNAS()
         importer.startWorking()
         try await until("the card is erased") { importer.history.first?.card != nil }
-        // The first isn't read again, as nothing about it says it changed.
-        #expect(left == [2])
-        #expect(importer.history.first?.eraseReport?.kept.map(\.reason) == [.changedOnCard])
-        #endif
+        #expect(left == [1, 2])
+        #expect(importer.history.first?.eraseReport?.kept.map(\.reason) == [.changedOnCard, .changedOnCard])
     }
 
     /// Nothing is seen of the card while Takeup isn't running.

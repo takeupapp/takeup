@@ -68,6 +68,8 @@ final class CardSession {
         }
     }
     @ObservationIgnored private var itemsByID: [MediaItem.ID: MediaItem] = [:]
+    /// The open card's files that are no shot's, which stay on it whatever is imported or erased.
+    private(set) var otherFiles = OtherFiles()
     enum Loading: Equatable {
         /// Finding the files on the card.
         case opening
@@ -301,6 +303,7 @@ final class CardSession {
         undoHistory.select(Self.cardKey(for: url))
         forgetTiles()
         items = []
+        otherFiles = OtherFiles()
         focusedID = nil
         highlighted = []
         endInteraction()
@@ -311,6 +314,7 @@ final class CardSession {
         let started = ContinuousClock.now
         let listing = await Self.list(url)
         guard opening == self.opening else { return }
+        otherFiles = listing.others
         let listed = ContinuousClock.now
         loading = .reading(shots: listing.groups.count)
         let (scanned, fresh) = await Self.read(listing)
@@ -417,6 +421,7 @@ final class CardSession {
         undoHistory.select(Self.cardKey(for: place))
         forgetTiles()
         items = []
+        otherFiles = OtherFiles()
         nasCopies = [:]
         focusedID = nil
         highlighted = []
@@ -469,6 +474,7 @@ final class CardSession {
         undoHistory.select(nil)
         refreshUndoState()
         items = []
+        otherFiles = OtherFiles()
         forgetTiles()
         tab = .all
         focusedID = nil

@@ -10,6 +10,7 @@ struct ImportPlanView: View {
     let confirm: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(EraseMode.key) private var eraseMode = EraseMode.default
     #if TEST_MODE
     @AppStorage(TestCleaner.keepsKey) private var keepsTestFiles = false
     #endif
@@ -85,6 +86,10 @@ struct ImportPlanView: View {
                     SummaryRow(icon: "xmark.bin.fill", tint: .secondary,
                                title: "\(plan.rejectedShots) rejected \(plan.rejectedShots == 1 ? "shot" : "shots") \(plan.readsCard ? "left on the card" : "set aside")",
                                details: rejectDetails)
+                }
+                // Everything stays on a card that isn't erased.
+                if !plan.otherFiles.isEmpty, eraseMode != .never {
+                    SummaryRow(icon: "doc.fill", tint: .secondary, title: plan.otherFiles.staying, details: [plan.otherFiles.explanation])
                 }
                 if plan.readsCard, plan.hasRoomOnMac, plan.shots > 0 {
                     SummaryRow(icon: "sdcard.fill", tint: .marigoldIcon,

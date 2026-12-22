@@ -71,17 +71,23 @@ nonisolated enum CardScanner {
     struct Listing: Sendable {
         let base: URL
         let groups: [String: [CardFile]]
+        /// What was passed over on the way.
+        var others = OtherFiles()
     }
 
     static func list(volume: URL) -> Listing {
         let roots = mediaRoots(in: volume)
-        return list(roots: roots.isEmpty ? [volume] : roots, relativeTo: volume)
+        guard !roots.isEmpty else { return list(roots: [volume], relativeTo: volume) }
+        var listing = list(roots: roots, relativeTo: volume)
+        listing.others.note(filesIn: volume, skipping: Set(roots.map(\.lastPathComponent)))
+        return listing
     }
 
     static func list(roots: [URL], relativeTo base: URL) -> Listing {
         var groups: [String: [CardFile]] = [:]
         var extras: [CardFile] = []
         var sidecars: [CardFile] = []
+        var others = OtherFiles()
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         for root in roots {
             guard let walker = FileManager.default.enumerator(
@@ -89,14 +95,16 @@ nonisolated enum CardScanner {
             ) else { continue }
             for case let url as URL in walker {
                 if isSonyExtra(url) {
+                    others.note(filesIn: url)
                     walker.skipDescendants()
                     continue
                 }
                 let ext = url.pathExtension.lowercased()
-                guard mediaExtensions.contains(ext),
-                      let values = try? url.resourceValues(forKeys: Set(keys)),
-                      values.isRegularFile == true
-                else { continue }
+                guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+                guard mediaExtensions.contains(ext) else {
+                    others.note(url)
+                    continue
+                }
                 let file = CardFile(url: url, size: Int64(values.fileSize ?? 0))
                 if clipExtraExtensions.contains(ext) {
                     extras.append(file)
@@ -112,11 +120,15 @@ nonisolated enum CardScanner {
         for extra in extras {
             if let groupID = clipGroupIDs(of: extra.url).first(where: { groups[$0] != nil }) {
                 groups[groupID]?.append(extra)
+            } else {
+                others.note(extra.url)
             }
         }
         for (sidecar, groupID) in owners { groups[groupID]?.append(sidecar) }
+        let owned = Set(owners.map(\.0.url))
+        for sidecar in sidecars where !owned.contains(sidecar.url) { others.note(sidecar.url) }
 
-        return Listing(base: base, groups: groups)
+        return Listing(base: base, groups: groups, others: others)
     }
 
     /// The groups an extra could belong to. A GoPro proxy is named `GL` where its clip is `GX`

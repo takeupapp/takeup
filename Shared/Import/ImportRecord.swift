@@ -132,6 +132,8 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
     var finished: Date?
     /// The import's folder in the Rejected bin, e.g. `2026-11-19 14.05 TESTCARD`.
     var rejectFolder: String?
+    /// The card's files that were no shot's, which stayed on it. Nil in imports from before they were counted.
+    var otherFiles: OtherFiles?
     /// The rejects it set aside, to stop remembering them as rejected once they're erased from the
     /// card. Nil in imports from before this was recorded.
     var rememberedRejects: [RememberedReject]?
