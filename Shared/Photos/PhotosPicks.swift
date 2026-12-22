@@ -15,14 +15,9 @@ final class PhotosPicks {
 
     init(fileURL: URL = AppPaths.support.appending(path: "photos-picks.json")) {
         self.fileURL = fileURL
-        if let decisions = JSONFile.read([String: Bool].self, from: fileURL) {
-            self.decisions = decisions
-        } else if let picked = JSONFile.read(Set<String>.self, from: fileURL) {
-            // Saved before a shot could be kept out of Photos: only those marked to go.
-            decisions = Dictionary(uniqueKeysWithValues: picked.map { ($0, true) })
-        }
-        // As `RejectMemory` does: such a shot follows the setting again.
-        decisions = decisions.filter { $0.key.hasPrefix(MediaItem.memoryKeyPrefix) }
+        // Those remembered by name and size alone are forgotten, as `RejectMemory` does: such a shot
+        // follows the setting again. A file from before a shot could be kept out of Photos has no others.
+        decisions = (JSONFile.read([String: Bool].self, from: fileURL) ?? [:]).filter { $0.key.hasPrefix(MediaItem.memoryKeyPrefix) }
     }
 
     /// What the user said about `item`, or nil if nothing.

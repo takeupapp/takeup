@@ -220,11 +220,13 @@ struct PhotosImportTests {
         #expect(session.displayOrder.isEmpty)
     }
 
-    @Test func picksSavedBeforeDecisionsStillCount() async throws {
+    /// From before a shot could be kept out of Photos, when shots were also remembered by name and size
+    /// alone, which could be another shot's.
+    @Test func picksSavedBeforeDecisionsAreForgotten() async throws {
         let url = base.appending(path: "old-picks.json")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         try JSONFile.write(Set(["a", "b"]), to: url)
-        #expect(PhotosPicks(fileURL: url).decisions == ["a": true, "b": true])
+        #expect(PhotosPicks(fileURL: url).decisions.isEmpty)
     }
 
     @Test func markingIsUndone() async throws {
