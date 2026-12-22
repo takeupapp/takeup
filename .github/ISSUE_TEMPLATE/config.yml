@@ -1,5 +1,11 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
   - name: Lost or wrongly erased shots, or something private
     url: https://takeupapp.com/support.html
     about: Email support@takeupapp.com instead of opening an issue, so it is seen straight away and stays private.
+  - name: Help with setup, a NAS, a folder or a message
+    url: https://takeupapp.com/support.html#faq
+    about: The support page answers the common questions.
+  - name: A security problem
+    url: https://github.com/takeupapp/takeup/security/advisories/new
+    about: Report it privately. See SECURITY.md.

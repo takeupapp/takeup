@@ -6,10 +6,36 @@ Takeup sorts the shots on a camera card, copies only the keepers to your NAS, a 
 (iCloud Drive and Dropbox included) or your Photos library, checks every copy, and erases the card only when it can prove a shot is safe. It's
 free, for iPhone, iPad and Mac.
 
+**Takeup is in beta.** It copies and erases real files, and it hasn't yet met many cameras, cards
+and NASes. So while it is:
+
+- Keep your usual backup going.
+- Erasing is off until you choose it. Leave it off at first.
+- Start with a card whose shots are already safe somewhere else.
+- If something goes wrong, open an [issue](../../issues/new/choose). If a shot was lost, or erased
+  when it shouldn't have been, email [support@takeupapp.com](mailto:support@takeupapp.com) instead.
+  Those reports come first.
+
+<!-- LAUNCH: add two or three screenshots here (the grid, full screen, an import's status screen),
+     as files in Design/screenshots/, each with alt text saying what it shows. -->
+
 - Website, support and privacy policy: [takeupapp.com](https://takeupapp.com)
 - Questions and bug reports: [Issues](../../issues), or [support@takeupapp.com](mailto:support@takeupapp.com)
 - Security problems, and anything that lost a shot: see [SECURITY.md](SECURITY.md)
+- What's new in each version: [CHANGELOG.md](CHANGELOG.md)
 - Tips: [Buy Me a Coffee](https://buymeacoffee.com/keeganjones), or in the iPhone and iPad app
+
+## Get the beta
+
+| | Needs | How to get it |
+|---|---|---|
+| iPhone and iPad | iOS 26 or iPadOS 26, and a card reader | Through TestFlight. Coming soon. |
+| Mac | macOS 26, and a card slot or a card reader | A download that then updates itself. Coming soon. |
+
+<!-- LAUNCH: replace the first "Coming soon." with the public TestFlight link. -->
+<!-- LAUNCH: replace the second "Coming soon." with the download link, once Tools/publish-mac.sh has published a release. -->
+
+Without a card, **Try with Sample Shots** on the first screen shows how it works.
 
 ## Building it
 
@@ -23,8 +49,18 @@ open Takeup.xcodeproj
 
 - **Takeup** is the Mac app, and **TakeupPad** the iPad and iPhone app.
 - To run it on a device, set `DEVELOPMENT_TEAM` in `project.yml` to your own team, and change the
-  bundle IDs (`com.keeganjones.…`) to your own. Sharing the NAS through iCloud Keychain needs a paid
-  developer account; the rest works without one.
+  bundle IDs (`com.keeganjones.…`) to your own.
+- With a free developer account, the iPhone and iPad app won't sign as it is. It asks for Access
+  Wi-Fi Information (`iOS/Takeup.entitlements`), which
+  [Apple gives only to paid accounts](https://developer.apple.com/help/account/reference/supported-capabilities-ios).
+  Take the `CODE_SIGN_ENTITLEMENTS` line out of `TakeupPad` in `project.yml` to build without it.
+  Takeup then can't tell which Wi-Fi network it's on, so it tries a NAS's home address before its
+  away address everywhere.
+- The Mac app's Debug build asks for nothing an account has to grant. Its other builds add Keychain
+  Sharing (`macOS/Takeup-Sync.entitlements`), to share the NAS between your devices through iCloud
+  Keychain, which
+  [Apple's list](https://developer.apple.com/help/account/reference/supported-capabilities-macos)
+  has open to free accounts too.
 - Debug builds don't send error reports.
 - A build's number is the count of commits behind it, so the Mac, iPhone and iPad apps of one commit
   share it. About shows it with the commit, and "modified" if there were uncommitted changes.

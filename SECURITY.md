@@ -31,5 +31,5 @@ shots come first. I'll tell you what I found, and credit you in the release note
 
 ## Supported versions
 
-Only the latest release of each app gets fixes. The Mac app updates itself, and the iPad app
-updates through the App Store.
+Takeup is in beta. Only the latest build of each app gets fixes. The iPhone and iPad app updates
+through TestFlight, and the Mac app updates itself.

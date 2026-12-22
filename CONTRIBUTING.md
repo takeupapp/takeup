@@ -15,6 +15,8 @@ Open an issue, and say:
 log has the names of your files and folders, and your NAS's address and user name. Email them to
 [support@takeupapp.com](mailto:support@takeupapp.com) instead, and mention the issue's number.
 
+Screenshots can show your photos too, so check one before you add it.
+
 If Takeup ever lost a shot or erased one it shouldn't have, please email straight away. For that,
 and for anything that could expose a password or tamper with updates, see [SECURITY.md](SECURITY.md).
 
@@ -35,7 +37,8 @@ To get going:
 
 A pull request should:
 
-- do one thing, and say what changes for someone using the app
+- do one thing, and say what changes for someone using the app, with a line for it under Unreleased
+  in [CHANGELOG.md](CHANGELOG.md) if they'd notice
 - build without warnings, for both Takeup and TakeupPad
 - pass `Tools/test.sh`, with tests for what it changes
 - never weaken a check before a copy counts as safe, or before anything is erased

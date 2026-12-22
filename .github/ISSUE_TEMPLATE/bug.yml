@@ -4,7 +4,20 @@ body:
   - type: markdown
     attributes:
       value: |
-        Issues are public. Please don't paste your activity log or a card report here: they contain your file names and your NAS's address. Email them to support@takeupapp.com with this issue's number instead.
+        **Was a shot lost, or erased when it shouldn't have been?** Email [support@takeupapp.com](mailto:support@takeupapp.com) instead of opening an issue. Those reports come first.
+
+        Issues are public. Screenshots can show your photos, and the activity log and card reports have your file names and your NAS's address and user name. Please don't attach the log or a card report here: email them to support@takeupapp.com with this issue's number, and check a screenshot before you add it.
+  - type: dropdown
+    id: lost
+    attributes:
+      label: Was any shot lost, or erased when it shouldn't have been?
+      description: If yes, please also email support@takeupapp.com now, so it's seen straight away.
+      options:
+        - "No"
+        - "Yes"
+        - I'm not sure
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
@@ -15,8 +28,19 @@ body:
   - type: input
     id: version
     attributes:
-      label: Takeup version
-      description: Settings → About
+      label: Takeup version and build
+      description: "On a Mac: Takeup menu → Settings → About. On an iPad: Settings (the gear) → About. On an iPhone: the Settings tab → About."
+      placeholder: 0.1.1 (231 · 6185694)
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where your copy of Takeup came from
+      options:
+        - TestFlight (iPhone or iPad)
+        - The download from takeupapp.com (Mac)
+        - I built it from source
     validations:
       required: true
   - type: input
@@ -26,11 +50,23 @@ body:
       placeholder: iPad Air (M3), iPadOS 26.2
     validations:
       required: true
+  - type: dropdown
+    id: destination-type
+    attributes:
+      label: Where you import to
+      multiple: true
+      options:
+        - A NAS
+        - A drive
+        - A folder on this device
+        - A cloud folder (iCloud Drive, Dropbox, Google Drive, OneDrive…)
+        - Photos
   - type: input
     id: destination
     attributes:
-      label: Where you import to
-      placeholder: Synology DS923+, an external SSD, a Dropbox folder…
+      label: Its brand and model
+      description: For a NAS, the system it runs helps too. Leave out its address.
+      placeholder: Synology DS923+ on DSM 7.2, a Samsung T7, a Dropbox folder…
   - type: input
     id: camera
     attributes:
