@@ -106,8 +106,8 @@ extension Importer {
                 return
             }
             let report = EraseReport(erasedShots: deletion.erasedShots, kept: verdict.kept + deletion.kept, failed: deletion.failed, interrupted: false)
-            saveErased(job.id, report)
             await forgetErasedRejects(of: job.id, erase)
+            saveErased(job.id, report)
             if !report.failed.isEmpty {
                 step = .failed("\(report.failed.count) \(report.failed.count == 1 ? "file" : "files") couldn't be deleted from the card, so it wasn't fully erased. Every shot is safe on this \(Device.name) or \(destination.located); the card was left in the reader.")
                 return
@@ -671,9 +671,10 @@ extension Importer {
                 continue
             }
             let report = EraseReport(erasedShots: deletion.erasedShots, kept: verdict.kept + deletion.kept, failed: deletion.failed, interrupted: deletion.interrupted)
+            // Before the erase is recorded, so nothing comes between that and what's said of it.
+            await forgetErasedRejects(of: job.id, erase)
             troubles[job.id] = nil
             saveErased(job.id, report)
-            await forgetErasedRejects(of: job.id, erase)
             Self.note("\(job.cardName) after its upload: \(report.erasedShots) shots erased, \(report.kept.count) left on it, \(report.failed.count) files couldn't be deleted\(report.interrupted ? ", and it was removed partway" : "")")
             let isEjected = !report.interrupted && report.failed.isEmpty && report.kept.isEmpty && ejectErased(erase.card, of: job)
             // What's left is shown while it's still in.
