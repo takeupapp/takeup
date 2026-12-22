@@ -14,18 +14,29 @@ nonisolated enum Device {
     #else
     /// Read from the hardware model rather than `UIDevice`, which can only be asked on the main
     /// thread, as the activity log names the device from any thread.
-    static let isPhone: Bool = {
-        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
-            return simulated.hasPrefix("iPhone")
-        }
-        var size = 0
-        sysctlbyname("hw.machine", nil, &size, nil, 0)
-        var machine = [CChar](repeating: 0, count: size)
-        sysctlbyname("hw.machine", &machine, &size, nil, 0)
-        return String(decoding: machine.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self).hasPrefix("iPhone")
-    }()
+    static let isPhone = model.hasPrefix("iPhone")
     static let name = isPhone ? "iPhone" : "iPad"
     static let system = isPhone ? "iOS" : "iPadOS"
     static let settingsApp = "Settings"
     #endif
+
+    /// The hardware model, e.g. "iPad16,3" or "Mac16,1": the same for everyone who has one.
+    static let model: String = {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return simulated }
+        #if os(macOS)
+        let key = "hw.model"
+        #else
+        let key = "hw.machine"
+        #endif
+        var size = 0
+        sysctlbyname(key, nil, &size, nil, 0)
+        var value = [CChar](repeating: 0, count: size)
+        sysctlbyname(key, &value, &size, nil, 0)
+        return String(decoding: value.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }()
+
+    static var systemVersion: String {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+    }
 }

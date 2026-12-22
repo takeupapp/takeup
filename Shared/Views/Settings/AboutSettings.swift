@@ -20,12 +20,21 @@ struct AboutSettings: View {
     #if os(macOS)
     @State private var showingAcknowledgements = false
     #endif
+    @State private var copiedVersion = false
 
     var body: some View {
         BrandForm {
             Section {
-                LabeledContent("Version", value: Self.version)
-                    .textSelection(.enabled)
+                LabeledContent("Version") {
+                    HStack(spacing: Space.icon) {
+                        Text(AppVersion.label).textSelection(.enabled)
+                        Button("Copy Version and Device", systemImage: copiedVersion ? "checkmark" : "doc.on.doc", action: copyVersion)
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .help("Copy the version and this \(Device.name)'s model, for a message about a problem")
+                            .accessibilityHint("For a message about a problem. Nothing of yours is in it.")
+                    }
+                }
                 #if os(macOS)
                 Button("Acknowledgments…") { showingAcknowledgements = true }
                 Link(destination: Self.supportURL) {
@@ -43,13 +52,14 @@ struct AboutSettings: View {
             Section {
                 Link("Privacy Policy", destination: Self.privacyURL).foregroundStyle(.tint)
                 Link("Help and Support", destination: Self.helpURL).foregroundStyle(.tint)
+                Link("Email Support", destination: SupportInfo.emailURL).foregroundStyle(.tint)
                 Link("Star Takeup on GitHub", destination: Self.repoURL).foregroundStyle(.tint)
             }
             Section {
                 Toggle("Send Error Reports", isOn: $sendsErrorReports)
                     .onChange(of: sendsErrorReports) { _, on in ErrorReporting.setEnabled(on) }
             } footer: {
-                Text("Says what went wrong, never the names of your files, cards or NAS.")
+                Text(ErrorReporting.note)
             }
             ShareActivityLogSection()
             #if os(iOS)
@@ -70,5 +80,20 @@ struct AboutSettings: View {
                 }
         }
         #endif
+    }
+
+    private func copyVersion() {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(SupportInfo.line, forType: .string)
+        #else
+        UIPasteboard.general.string = SupportInfo.line
+        #endif
+        copiedVersion = true
+        Announcer.say("Copied")
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copiedVersion = false
+        }
     }
 }

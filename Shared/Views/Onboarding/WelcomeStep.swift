@@ -38,6 +38,10 @@ struct WelcomeStep: View {
                         point("bolt", "Less waiting", "The card copies ahead while you sort.")
                     }
                 }
+                Text(ErrorReporting.welcomeNote)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: 520, alignment: .leading)
             .padding(.horizontal, 32)

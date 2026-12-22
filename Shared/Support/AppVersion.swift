@@ -20,6 +20,18 @@ nonisolated enum AppVersion {
         return "\(version) (\(build) · \(commit)\(isModified ? ", modified" : ""))"
     }
 
+    /// Takeup is a beta until 1.0. What's said or held back in a beta asks this alone.
+    static let isBeta = isBeta(version)
+
+    static func isBeta(_ version: String) -> Bool {
+        (version.split(separator: ".").first.flatMap { Int($0) } ?? 0) < 1
+    }
+
+    /// As About shows it: "0.1.1 Beta (218 · 2dce3ed)".
+    static var label: String {
+        isBeta ? description.replacing("\(version) ", with: "\(version) Beta ", maxReplacements: 1) : description
+    }
+
     private static func info(_ key: String) -> String? {
         Bundle.main.object(forInfoDictionaryKey: key) as? String
     }

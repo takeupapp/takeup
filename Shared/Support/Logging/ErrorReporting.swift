@@ -26,6 +26,11 @@ nonisolated enum ErrorReporting {
     /// `UserDefaults` is documented as thread-safe.
     nonisolated(unsafe) static let defaults = Sandbox.defaults
 
+    /// What the switch in Settings governs: crashes and problems, a count of launches, and the timing
+    /// of one launch in five.
+    static let note = "Crashes, errors, launches and how fast Takeup runs. Never the names of your files, cards or NAS, and never a photo."
+    static let welcomeNote = "Takeup sends error reports, without names or photos. Turn them off in Settings → About."
+
     static var isEnabled: Bool {
         defaults.object(forKey: key) as? Bool ?? true
     }

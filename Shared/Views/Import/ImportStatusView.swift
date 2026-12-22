@@ -265,6 +265,7 @@ struct ImportStatusView: View {
         let others = importer.currentJob?.otherFiles
         let asDo = others.map { $0.isEmpty ? "" : ", as do \($0.counted) Takeup doesn't import" } ?? ", as do files Takeup doesn't import"
         lines.append("Nothing is deleted until its copy is checked. Anything that can't be stays on the card\(asDo).")
+        if AppVersion.isBeta { lines.append(BetaEraseCaution.text) }
         return lines.joined(separator: "\n\n")
     }
 

@@ -86,7 +86,7 @@ nonisolated struct CardReport: Sendable {
             }
         }
 
-        var lines = ["Takeup card report", "Takeup \(AboutSettings.version) on \(Device.system) \(Self.systemVersion)", "Card: \(Self.volume(of: card))", ""]
+        var lines = ["Takeup card report", "Takeup \(AboutSettings.version) on \(Device.system) \(Device.systemVersion)", "Card: \(Self.volume(of: card))", ""]
         let all = folders.values.joined()
         lines.append("\(Self.count(total, "file")) in \(Self.count(folders.count - 1, "folder")), \(Self.size(all))")
         if reachedLimit { lines.append("There are more files than that; the rest weren't looked at.") }
@@ -155,11 +155,6 @@ nonisolated struct CardReport: Sendable {
             values?.volumeTotalCapacity.map { "\(bytes(Int64($0))) in all" },
             values?.volumeAvailableCapacity.map { "\(bytes(Int64($0))) free" },
         ].compactMap(\.self).joined(separator: ", ")
-    }
-
-    private static var systemVersion: String {
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        return "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
     }
 
     /// Paths from the card's top, however the file system spells the card's own path: a listing of

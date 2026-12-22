@@ -16,7 +16,7 @@ struct ShareActivityLogButtons: View {
         (NAS.destination.kind == .smb
             ? "It includes your file names, and your NAS's address and user name."
             : "It includes your file and folder names, and the address and user name of any NAS used before.")
-            + " Recent crash reports go with it."
+            + " Recent crash reports go with it. Email it, and don't post it in public."
     }
 
     var body: some View {

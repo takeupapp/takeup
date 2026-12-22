@@ -32,7 +32,10 @@ struct EraseModeSection: View {
         } header: {
             Text("After Importing a Card")
         } footer: {
-            Text(mode.explanation(at: destination, ejects: ejects))
+            VStack(alignment: .leading, spacing: Space.icon) {
+                Text(mode.explanation(at: destination, ejects: ejects))
+                if mode != .never { BetaEraseCaution() }
+            }
         }
     }
 }
@@ -73,6 +76,11 @@ struct EraseModePicker: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .font(.detail)
                 .foregroundStyle(.secondary)
+            if shown != .never {
+                BetaEraseCaution()
+                    .font(.detail)
+                    .padding(.top, Space.line)
+            }
         }
     }
 
@@ -88,6 +96,24 @@ struct EraseModePicker: View {
         .pickerStyle(.menu)
         .labelsHidden()
         .fixedSize()
+    }
+}
+
+/// Said in a beta wherever erasing is chosen, and nowhere once Takeup is 1.0.
+struct BetaEraseCaution: View {
+    static let text = "Takeup is in beta. Keep your usual backup until you trust it."
+
+    var body: some View {
+        if AppVersion.isBeta {
+            Label {
+                Text(Self.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: Symbol.trouble).foregroundStyle(.marigoldIcon)
+            }
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 

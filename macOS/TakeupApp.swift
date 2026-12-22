@@ -31,6 +31,10 @@ struct TakeupApp: App {
                 }
             }
             UndoCommands(undo: delegate.undo)
+            CommandGroup(replacing: .help) {
+                Link("Takeup Help", destination: AboutSettings.helpURL)
+                Link("Email Support", destination: SupportInfo.emailURL)
+            }
         }
 
         MenuBarExtra(isInserted: .constant(model.importer.showsInMenuBar || CardWaiting.shared.isOn)) {

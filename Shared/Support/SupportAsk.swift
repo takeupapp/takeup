@@ -43,9 +43,11 @@ final class SupportAsk {
     }
 
     /// Asks for a tip at most once per version of Takeup, or else for a rating, once per version too.
+    /// A beta asks for neither, and only counts.
     func importFinished(_ id: UUID, now: Date = .now) {
         change { state in
             state.imports += 1
+            guard !AppVersion.isBeta(version) else { return }
             if state.imports >= Self.firstImport, state.askedVersion != version,
                Self.days(since: state.asked, now) >= Self.daysBetweenAsks, !Self.hasTippedLately(state, now) {
                 state.askedUnder = id
@@ -69,7 +71,7 @@ final class SupportAsk {
 
     /// Whether the tip is asked for under the imports of `day`, which are `jobs`.
     func asksUnder(_ jobs: [UUID], of day: Date, now: Date = .now) -> Bool {
-        guard let askedUnder = state.askedUnder, jobs.contains(askedUnder) else { return false }
+        guard !AppVersion.isBeta(version), let askedUnder = state.askedUnder, jobs.contains(askedUnder) else { return false }
         return Calendar.current.isDate(day, inSameDayAs: now) && !Self.hasTippedLately(state, now)
     }
 

@@ -64,6 +64,22 @@ final class SupportAskTests {
         #expect(ask().asksUnder([later], of: day(40), now: day(40)))
     }
 
+    @Test func `a beta asks for nothing under an import`() {
+        let beta = ask(version: "0.1.1")
+        let imports = (0..<5).map { _ in UUID() }
+        for id in imports { beta.importFinished(id, now: start) }
+        #expect(!beta.state.wantsRating)
+        #expect(beta.state.askedUnder == nil)
+        #expect(!beta.asksUnder(imports, of: start, now: start))
+
+        // Imports during the beta count, so 1.0 asks under its first.
+        let first = UUID()
+        ask().importFinished(first, now: day(1))
+        #expect(ask().asksUnder([first], of: day(1), now: day(1)))
+        // An ask a build from before made isn't shown by a beta.
+        #expect(!ask(version: "0.2").asksUnder([first], of: day(1), now: day(1)))
+    }
+
     @Test func `a tip stops the asking for a year`() {
         let first = ask()
         let imports = (0..<3).map { _ in UUID() }
