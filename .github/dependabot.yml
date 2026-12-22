@@ -4,3 +4,6 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  # No `swift` entry: it would change Package.resolved alone, and the versions are pinned in
+  # project.yml, which Dependabot doesn't read, so the next build would put them back. Dependabot
+  # alerts cover the Swift packages all the same.
