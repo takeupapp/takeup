@@ -95,7 +95,9 @@ nonisolated struct PastImport: Equatable {
         let recoveredPaths = Set(recovered.keys.map(Self.resolved))
         let inBin = bin.map { bin in
             CardScanner.list(roots: [bin], relativeTo: bin).groups.filter { group in
-                !recoveredPaths.contains(Self.resolved(group.key))
+                // As written first: a path resolves differently once its folder is gone, as when
+                // the bin is emptied meanwhile.
+                recovered[group.key] == nil && !recoveredPaths.contains(Self.resolved(group.key))
                     && !earlierBins.contains { (try? RejectedBin.holds(group.value, from: bin, in: $0)) == true }
             }
         } ?? [:]
@@ -109,7 +111,7 @@ nonisolated struct PastImport: Equatable {
         for (shot, item) in recoveredItems {
             notes[item.id] = uploading.contains(shot) ? "Recovered · Uploading" : "Recovered"
         }
-        let all = (importedItems + recoveredItems.map(\.item) + rejectedItems)
+        let all = Self.distinct(importedItems + recoveredItems.map(\.item) + rejectedItems)
             .sorted { ($0.captureDate, $0.stem) < ($1.captureDate, $1.stem) }
         let past = PastImport(
             job: job.id, cardName: job.cardName, started: job.started, bin: bin,
@@ -118,6 +120,12 @@ nonisolated struct PastImport: Equatable {
             located: job.located, wentToSeveral: job.places.count > 1
         )
         return (past, all)
+    }
+
+    /// One shot for each identity, the first of them, as the grid and its tiles need.
+    static func distinct(_ items: [MediaItem]) -> [MediaItem] {
+        var seen: Set<MediaItem.ID> = []
+        return items.filter { seen.insert($0.id).inserted }
     }
 
     static func progress(of recoveries: [ImportRecord]) -> [ImportRecord.ID: Bool] {

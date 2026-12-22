@@ -47,6 +47,17 @@ struct PastImportTests {
         #expect(past.rejected.count == 1)
     }
 
+    /// A reject listed twice, as one recovered while the bin was emptied was, would have two tiles of
+    /// one identity.
+    @Test func aShotListedTwiceIsShownOnce() {
+        func shot(_ id: String, _ stem: String) -> MediaItem {
+            let file = CardFile(url: URL(filePath: "/bin/DCIM/100_FUJI/\(stem).RAF"), size: 1000)
+            return MediaItem(id: id, stem: stem, files: [file], kind: .photo, captureDate: .now, displayFile: file, aspectRatio: 1.5)
+        }
+        let shots = PastImport.distinct([shot("a", "DSCF0001"), shot("b", "DSCF0002"), shot("a", "DSCF0003")])
+        #expect(shots.map(\.stem) == ["DSCF0001", "DSCF0002"])
+    }
+
     private static func scratchMetadata() -> ShotMetadata {
         ShotMetadata(fileURL: URL.testFolder.appending(path: "metadata-\(UUID().uuidString).json"))
     }

@@ -63,7 +63,7 @@ final class CardSession {
     @ObservationIgnored private var opening = 0
     private(set) var items: [MediaItem] = [] {
         didSet {
-            itemsByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+            itemsByID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             sortingRevision += 1
         }
     }
@@ -638,7 +638,7 @@ final class CardSession {
         _ = (items, nasCopies, past, rejects.keys)
         let key = standingKey
         if let bucketCache, bucketCache.key == key { return (bucketCache.buckets, bucketCache.grouped) }
-        let buckets = Dictionary(uniqueKeysWithValues: items.map { ($0.id, standing(of: $0)) })
+        let buckets = Dictionary(items.map { ($0.id, standing(of: $0)) }, uniquingKeysWith: { first, _ in first })
         let grouped = Dictionary(grouping: items.reversed()) { buckets[$0.id] ?? standing(of: $0) }
         bucketCache = (key, buckets, grouped)
         return (buckets, grouped)
