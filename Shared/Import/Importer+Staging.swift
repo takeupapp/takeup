@@ -199,6 +199,11 @@ extension Importer {
             record.noteUnread(unread.files, of: plan, on: card)
             record.rejectedShots = setAside
             if setAside == 0 { record.rejectFolder = nil }
+            if !plan.rejected.isEmpty {
+                record.rememberedRejects = zip(plan.rejectKeys, plan.rejected).map { key, shot in
+                    ImportRecord.RememberedReject(key: key, files: shot.map { $0.url.path(within: card) })
+                }
+            }
             record.requestPhotos(of: plan)
             try record.finishStaging()
             // Saved only now, so the upload never starts on a half-copied card.

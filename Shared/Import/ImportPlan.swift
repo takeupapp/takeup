@@ -34,6 +34,8 @@ struct ImportPlan: Identifiable {
     let skipped: [CardFile]
     let rejectedShots: Int
     let rejected: [[CardFile]]
+    /// `MediaItem.memoryKey` of each of `rejected`.
+    let rejectKeys: [String]
     var rejectedFiles: [CardFile] { Array(rejected.joined()) }
     /// Files of the shots in Imported.
     let nasFiles: [CardFile]
@@ -168,6 +170,7 @@ struct ImportPlan: Identifiable {
             rejectsKeptEarlier = 0
         }
         self.rejected = rejected.map(\.files)
+        rejectKeys = rejected.map(\.memoryKey)
         let onNAS = session.allShots(in: .onNAS)
         nasFiles = onNAS.flatMap(\.files)
         cardShots = (selected + rejected + onNAS).map(\.files)

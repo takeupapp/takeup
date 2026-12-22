@@ -21,6 +21,8 @@ final class PhotosPicks {
             // Saved before a shot could be kept out of Photos: only those marked to go.
             decisions = Dictionary(uniqueKeysWithValues: picked.map { ($0, true) })
         }
+        // As `RejectMemory` does: such a shot follows the setting again.
+        decisions = decisions.filter { $0.key.hasPrefix(MediaItem.memoryKeyPrefix) }
     }
 
     /// What the user said about `item`, or nil if nothing.

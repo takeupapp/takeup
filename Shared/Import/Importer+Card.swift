@@ -112,6 +112,7 @@ extension Importer {
             }
             let report = EraseReport(erasedShots: deletion.erasedShots, kept: verdict.kept + deletion.kept, failed: deletion.failed, interrupted: false)
             saveErased(job.id, report)
+            await forgetErasedRejects(of: job.id, erase)
             if !report.failed.isEmpty {
                 step = .failed("\(report.failed.count) \(report.failed.count == 1 ? "file" : "files") couldn't be deleted from the card, so it wasn't fully erased. Every shot is safe on this \(Device.name) or \(destination.located); the card was left in the reader.")
                 return
@@ -193,6 +194,22 @@ extension Importer {
         } catch {
             Self.problem("Couldn't save what erasing did (import \(id)): \(error)")
         }
+    }
+
+    /// A reject that's gone from its card needn't be remembered as one. One still there is, or the
+    /// card would offer it as a keeper next time.
+    private func forgetErasedRejects(of id: ImportRecord.ID, _ erase: CardErase) async {
+        guard let rejects = job(id)?.rememberedRejects else { return }
+        let erased = await Self.erased(rejects, from: erase)
+        if !erased.isEmpty { onRejectsErased(erased) }
+    }
+
+    @concurrent
+    private static func erased(_ rejects: [ImportRecord.RememberedReject], from erase: CardErase) async -> [String] {
+        // A card that's out shows none of its files.
+        guard erase.isCardPresent else { return [] }
+        let gone = rejects.filter { reject in !reject.files.contains { erase.card.appending(path: $0).fileExists } }
+        return erase.isCardPresent ? gone.map(\.key) : []
     }
 
     private func record(_ outcome: ImportRecord.CardOutcome, kept: Int?) {
@@ -665,6 +682,7 @@ extension Importer {
             let report = EraseReport(erasedShots: deletion.erasedShots, kept: verdict.kept + deletion.kept, failed: deletion.failed, interrupted: deletion.interrupted)
             troubles[job.id] = nil
             saveErased(job.id, report)
+            await forgetErasedRejects(of: job.id, erase)
             Self.note("\(job.cardName) after its upload: \(report.erasedShots) shots erased, \(report.kept.count) left on it, \(report.failed.count) files couldn't be deleted\(report.interrupted ? ", and it was removed partway" : "")")
             let isEjected = !report.interrupted && report.failed.isEmpty && report.kept.isEmpty && ejectErased(erase.card, of: job)
             // What's left is shown while it's still in.

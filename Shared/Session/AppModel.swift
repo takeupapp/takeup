@@ -62,6 +62,7 @@ final class AppModel {
         destinations = Destinations()
         sync = NASSync(destinations: destinations)
         session.requestRecovery = { [weak self] in self?.recovering = $0 }
+        importer.onRejectsErased = { [session] in session.rejects.forget($0) }
         destinations.openCard = { [session] in session.card }
         importer.openCard = destinations.openCard
         #if TEST_MODE

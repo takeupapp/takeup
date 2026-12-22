@@ -198,6 +198,20 @@ struct ImporterEraseTests {
         await importer.retire()
     }
 
+    /// A reject that's off the card has nothing left to be remembered for; one left on it would be
+    /// offered as a keeper next time otherwise.
+    @Test(arguments: [true, false]) func aRejectIsRememberedOnlyWhileItIsOnTheCard(erases: Bool) async throws {
+        let importer = importer(setting: { .now })
+        importer.onRejectsErased = { [rejects] in rejects.forget($0) }
+        try await copyCard(importer, .now)
+        #expect(rejects.keys.count == 1)
+        importer.finish(erases ? .eraseNow : .leave)
+        try await until("the card is dealt with") { importer.step == .idle }
+        #expect(left == (erases ? [] : [1, 2, 3]))
+        #expect(rejects.keys.count == (erases ? 0 : 1))
+        #expect(RejectMemory(fileURL: card.deletingLastPathComponent().appending(path: "rejects.json")).keys == rejects.keys)
+    }
+
     @Test func nowErasesShotsCopiedHereBeforeAnyUpload() async throws {
         let importer = importer()
         try await copyCard(importer, .now)

@@ -153,6 +153,8 @@ final class Importer {
     /// Called when uploading, exporting or a card's import ends, so a windowless app can quit if it
     /// `canQuitUnasked`.
     @ObservationIgnored var onIdle: () -> Void = {}
+    /// Called with `MediaItem.memoryKey` of the rejects erasing took off a card.
+    @ObservationIgnored var onRejectsErased: (_ keys: [String]) -> Void = { _ in }
 
     #if TEST_MODE
     /// Takes test files away once they're no longer needed. Nil outside Test Mode.

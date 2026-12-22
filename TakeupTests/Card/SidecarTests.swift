@@ -65,7 +65,14 @@ struct SidecarScannerTests {
     }
 
     @Test func anEditDoesNotMakeARejectAnotherShot() throws {
-        let before = try items(["100/A.RAF"]), after = try items(["100/A.RAF", "100/A.xmp"])
+        let card = URL.testFolder.appending(path: "card-\(UUID().uuidString)")
+        let folder = card.appending(path: "DCIM/100")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("A".utf8).write(to: folder.appending(path: "A.RAF"))
+        let before = CardScanner.items(in: CardScanner.list(volume: card))
+        try Data("edit".utf8).write(to: folder.appending(path: "A.xmp"))
+        let after = CardScanner.items(in: CardScanner.list(volume: card))
+        #expect(after.first?.files.count == 2)
         #expect(before.first?.memoryKey == after.first?.memoryKey)
     }
 

@@ -94,6 +94,13 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
         var nasPath: String? { nasName.map { NASPath.join(folder, $0) } }
     }
 
+    struct RememberedReject: Codable, Sendable {
+        /// `MediaItem.memoryKey`.
+        let key: String
+        /// The shot's files, relative to the card.
+        let files: [String]
+    }
+
     let id: UUID
     let started: Date
     let cardName: String
@@ -125,6 +132,9 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
     var finished: Date?
     /// The import's folder in the Rejected bin, e.g. `2026-11-19 14.05 TESTCARD`.
     var rejectFolder: String?
+    /// The rejects it set aside, to stop remembering them as rejected once they're erased from the
+    /// card. Nil in imports from before this was recorded.
+    var rememberedRejects: [RememberedReject]?
     /// Set on an upload of rejects recovered from that import's Rejected bin folder.
     var recoveredFrom: UUID?
     /// The recovered files, relative to the Rejected bin, removed from it once on the NAS.

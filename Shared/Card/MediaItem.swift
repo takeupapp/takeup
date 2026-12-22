@@ -49,10 +49,15 @@ nonisolated struct MediaItem: Identifiable, Hashable, Sendable {
     let exifSubsecond: String?
     /// What the camera says about the drive mode it was shot in, if it says anything.
     let drive: DriveMode?
-    /// The shot's files by base name and size, as `RejectMemory` remembers it. Sidecars are left
-    /// out, as an edit doesn't make it another shot. Kept rather than worked out on each read, as
-    /// sorting a card into sections asks for it of every shot.
+    /// What `RejectMemory` remembers the shot by: its folder's name, when it was taken, and its files
+    /// by base name and size. Cameras use a name again (a second body, numbering reset, or run past
+    /// 9999) and uncompressed RAW files can all be one size, so name and size alone could be
+    /// another shot's. Sidecars are left out, as an edit doesn't make it another shot. Kept rather
+    /// than worked out on each read, as sorting a card into sections asks for it of every shot.
     let memoryKey: String
+    /// Begins every `memoryKey`. Those saved before the folder and date were part of it don't have
+    /// it, and match nothing.
+    static let memoryKeyPrefix = "2|"
 
     init(
         id: String, stem: String, files: [CardFile], kind: MediaKind, captureDate: Date,
@@ -70,7 +75,12 @@ nonisolated struct MediaItem: Identifiable, Hashable, Sendable {
         self.exifDate = exifDate
         self.exifSubsecond = exifSubsecond
         self.drive = drive
-        memoryKey = files.filter { !$0.isSidecar }.map(\.matchKey).sorted().joined(separator: ",")
+        let folder = displayFile.url.deletingLastPathComponent().lastPathComponent.uppercased()
+        // The camera's own words where it wrote them, as a card's file dates are read by the time
+        // zone this device is in.
+        let taken = exifDate ?? "m\(Int(captureDate.timeIntervalSince1970))"
+        let shot = files.filter { !$0.isSidecar }.map(\.matchKey).sorted().joined(separator: ",")
+        memoryKey = "\(Self.memoryKeyPrefix)\(folder)|\(taken)|\(shot)"
     }
 
     var totalSize: Int64 { files.reduce(0) { $0 + $1.size } }

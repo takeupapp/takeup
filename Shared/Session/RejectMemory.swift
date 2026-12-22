@@ -18,7 +18,9 @@ final class RejectMemory {
 
     init(fileURL: URL = AppPaths.support.appending(path: "rejects.json")) {
         self.fileURL = fileURL
-        keys = JSONFile.read(Set<String>.self, from: fileURL) ?? []
+        // One remembered by name and size alone could be another shot's, which would then be set
+        // aside and erased unseen, so it's forgotten: its shot comes back as a keeper.
+        keys = (JSONFile.read(Set<String>.self, from: fileURL) ?? []).filter { $0.hasPrefix(MediaItem.memoryKeyPrefix) }
     }
 
     func contains(_ item: MediaItem) -> Bool { keys.contains(item.memoryKey) }
@@ -31,6 +33,16 @@ final class RejectMemory {
         for item in items {
             if rejected { keys.insert(item.memoryKey) } else { keys.remove(item.memoryKey) }
         }
+        save(keys)
+    }
+
+    /// Forgets shots that are no longer on their card, by `MediaItem.memoryKey`.
+    func forget(_ erased: some Sequence<String>) {
+        let keys = keys.subtracting(erased)
+        if keys != self.keys { save(keys) }
+    }
+
+    private func save(_ keys: Set<String>) {
         self.keys = keys
         do {
             try JSONFile.write(keys, to: fileURL)
