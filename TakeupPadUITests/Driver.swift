@@ -15,6 +15,8 @@ import XCTest
 ///                            launch the app, in the sandbox if a folder is given, with any
 ///                            other environment variables
 ///   tap <label>              tap the first element with this label or identifier
+///   taplowest <label>        tap the lowest such element, as a sheet's button named like one in the toolbar
+///   tapin <id> <child>       tap the element `child` inside the element `id`, as a tile's reject button
 ///   tapxy <x> <y>            tap a point, in the app's points
 ///   hold <x> <y> <seconds>   touch and hold a point
 ///   swipe <x1> <y1> <x2> <y2>
@@ -25,6 +27,7 @@ import XCTest
 ///   key [cmd+]<key>          press a key, e.g. `escape` or `cmd+,`
 ///   rotate <portrait|landscape>
 ///   wait <seconds>
+///   waitfor <label>          wait up to a minute for an element whose label starts with this
 ///   shot <path>              save a screenshot
 ///   tree <path>              save the app's element tree, to find labels
 ///   store                    sell the tips in `StoreKit/TipJar.storekit`, before launching
@@ -86,6 +89,17 @@ final class Driver: XCTestCase {
                 .matching(NSPredicate(format: "label == %@ OR identifier == %@", rest, rest)).firstMatch
             guard element.waitForExistence(timeout: 5) else { return "FAILED \(step): not found" }
             element.tap()
+        case "taplowest":
+            let matches = app.buttons.matching(NSPredicate(format: "label == %@ OR identifier == %@", rest, rest))
+            guard matches.firstMatch.waitForExistence(timeout: 5),
+                  let lowest = matches.allElementsBoundByIndex.max(by: { $0.frame.minY < $1.frame.minY }) else { return "FAILED \(step): not found" }
+            lowest.tap()
+        case "tapin":
+            guard args.count == 2 else { return "FAILED \(step): expected <id> <child>" }
+            let element = app.descendants(matching: .any).matching(identifier: String(args[0])).firstMatch
+                .descendants(matching: .any).matching(identifier: String(args[1])).firstMatch
+            guard element.waitForExistence(timeout: 5) else { return "FAILED \(step): not found" }
+            element.tap()
         case "tapxy": point(args[0], args[1]).tap()
         case "hold": point(args[0], args[1]).press(forDuration: Double(args[2]) ?? 1)
         case "swipe": point(args[0], args[1]).press(forDuration: 0.05, thenDragTo: point(args[2], args[3]))
@@ -137,6 +151,9 @@ final class Driver: XCTestCase {
                 return "FAILED \(step): \(error)"
             }
         case "rotate": XCUIDevice.shared.orientation = rest == "landscape" ? .landscapeLeft : .portrait
+        case "waitfor":
+            let element = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", rest)).firstMatch
+            guard element.waitForExistence(timeout: 60) else { return "FAILED \(step): not found" }
         case "wait": Thread.sleep(forTimeInterval: Double(rest) ?? 1)
         case "shot":
             do {

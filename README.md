@@ -16,8 +16,16 @@ and NASes. So while it is:
   when it shouldn't have been, email [support@takeupapp.com](mailto:support@takeupapp.com) instead.
   Those reports come first.
 
-<!-- LAUNCH: add two or three screenshots here (the grid, full screen, an import's status screen),
-     as files in Design/screenshots/, each with alt text saying what it shows. -->
+<p>
+  <img src="Design/screenshots/iphone-grid.jpg" width="24%" alt="Takeup on iPhone: a camera card's shots in a grid, three of them rejected and dimmed, with an Import button above.">
+  <img src="Design/screenshots/iphone-full-screen.jpg" width="24%" alt="A shot full screen on iPhone, with Reject and Keep buttons under a strip of the shots either side of it.">
+  <img src="Design/screenshots/iphone-plan.jpg" width="24%" alt="The plan before an import on iPhone: 24 shots going to a folder on the NAS, 3 rejects set aside, and the card to be erased after upload.">
+  <img src="Design/screenshots/iphone-safe-to-remove.jpg" width="24%" alt="After the import on iPhone: the card is safe to remove, with its shots copied, uploaded and checked, and the card erased.">
+</p>
+<p>
+  <img src="Design/screenshots/ipad-grid.jpg" width="49%" alt="Takeup on iPad: the card's shots in rows, three rejected, with counts of keepers and rejects in the toolbar.">
+  <img src="Design/screenshots/mac-full-screen.webp" width="49%" alt="Takeup on the Mac: a shot at full size in the window, over a strip of the card's shots, with Reject and Keep and their keys X and C.">
+</p>
 
 - Website, support and privacy policy: [takeupapp.com](https://takeupapp.com)
 - Questions and bug reports: [Issues](../../issues), or [support@takeupapp.com](mailto:support@takeupapp.com)

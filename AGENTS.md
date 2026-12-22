@@ -6,6 +6,7 @@ Every Xcode derived-data folder is 5–9 GB, and agents working in parallel work
 
 - Run tests with `Tools/test.sh` (`mac`, `ipad`, or a test filter). It keeps its caches in `/tmp` and evicts old ones itself.
 - To see the import and upload UI in every state, run `Tools/upload-gallery.sh` (`mac`, `ipad`, `iphone` or `all`, then an optional output folder). It writes PNGs and an `index.html` contact sheet to `build/gallery`.
+- For an announcement's pictures and demo clip, run `Tools/promo.sh` (`iphone` or `ipad`), and `TEST_RUNNER_TAKEUP_PROMO=$PWD/build/promo/mac Tools/test.sh mac PromoShotsTests` for the Mac's. They show the sample shots, and go to `build/promo`; the ones the README shows are in `Design/screenshots`.
 - For any other build, use a script in `Tools/`, or pass `-derivedDataPath build -clonedSourcePackagesDirPath /tmp/takeup-packages`. One derived-data folder holds Mac and iPad builds side by side. Don't make up new ones like `build/mac`, `build/padtests` or `/tmp/takeup-dd/…`.
 - Use the existing simulators (iPad Pro 11-inch and 13-inch (M5), iPhone 17) rather than creating new ones.
 - Put test cards, disk images and other generated media in `build/`, never in `~/Pictures`, `~/Downloads` or the repo. Eject and delete them when you finish.

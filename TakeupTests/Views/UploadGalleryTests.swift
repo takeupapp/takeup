@@ -1299,3 +1299,89 @@ private nonisolated final class GalleryStore: ForwardingNAS {
         }
     }
 }
+
+#if os(macOS)
+/// The Mac's pictures for an announcement: the app's window with the sample shots, as "Try with
+/// Sample Shots" opens them, from sorting to the card being safe to eject. Run with
+/// `TEST_RUNNER_TAKEUP_PROMO=<folder> Tools/test.sh mac PromoShotsTests`; `Tools/promo.sh` takes the
+/// iPhone's and iPad's from the simulator. The import is over in about a second, so pictures are
+/// taken all through it (`04-importing-NN`): keep the one that shows it best. A sheet is drawn over
+/// its window by `picture()`, with a shade and shadow of its own making, so the pictures with one
+/// aren't the window server's own.
+@MainActor
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["TAKEUP_PROMO"] != nil))
+struct PromoShotsTests {
+    @Test func sampleShotsFromSortingToSafeToEject() async throws {
+        let folder = URL(filePath: try #require(ProcessInfo.processInfo.environment["TAKEUP_PROMO"]), directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try #require(Sandbox.launchRoot != nil)
+        let host = AppHost()
+        host.model.importer.startWorking()
+        await host.trySampleShots()
+        let visit = try #require(SampleShots.visit)
+        await host.model.startUp(opening: visit.card)
+        let model = host.model, session = model.session
+
+        let window = NSWindow.forGallery(size: CGSize(width: 1440, height: 900), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+        let view = NSHostingView(rootView: HostedView(host: host) {
+            ContentView(model: $0, volumes: VolumeWatcher(), arrivals: CardArrivals(), mainWindow: MainWindow(), openWaitingCard: {})
+        })
+        view.sceneBridgingOptions = [.toolbars]
+        view.sizingOptions = []
+        window.contentView = view
+        window.setContentSize(CGSize(width: 1440, height: 900))
+        window.orderFrontOffScreen()
+
+        // Light only: off screen, a window turned dark keeps its toolbar's light buttons.
+        func save(_ name: String) async throws {
+            try await Task.sleep(for: .seconds(1.5))
+            if window.attachedSheet != nil {
+                window.drawSheetsActive()
+                try await Task.sleep(for: .seconds(0.5))
+            }
+            try window.picture().write(to: folder.appending(path: "\(name).png"))
+        }
+        func id(_ stem: String) throws -> MediaItem.ID { try #require(session.items.first { $0.stem == stem }).id }
+
+        do {
+            try await until("the sample card is open") { session.items.count == 29 && !session.isScanning }
+            try await Task.sleep(for: .seconds(3))
+            session.mark([try id("DSC_0113"), try id("DSC_0110"), try id("DSC_0106")], rejected: true, movingOn: false)
+            try await save("01-grid")
+
+            session.openFullScreen(on: try id("DSC_0111"))
+            try await Task.sleep(for: .seconds(1.5))
+            try await save("02-full-screen")
+            session.closeFullScreen()
+            try await Task.sleep(for: .seconds(1.5))
+
+            model.planImport()
+            try await until("the plan is made") { model.plan != nil }
+            try await save("03-plan")
+
+            model.confirm(try #require(model.plan))
+            model.plan = nil
+            var taken = 0
+            while model.importer.history.isEmpty, taken < 60 {
+                taken += 1
+                try window.picture().write(to: folder.appending(path: "04-importing-\(String(format: "%02d", taken)).png"))
+                try await Task.sleep(for: .milliseconds(40))
+            }
+            try await until("the card is erased", timeout: .seconds(60)) { model.importer.history.count == 1 && model.importer.activity == .idle }
+            try await save("05-safe-to-eject")
+            model.importer.hideStatus()
+            try await save("06-finished")
+        } catch {
+            window.dismissWithSheets()
+            await host.leaveSampleShots()
+            await host.model.retire()
+            throw error
+        }
+        window.dismissWithSheets()
+        await host.leaveSampleShots()
+        await host.model.retire()
+    }
+}
+#endif
