@@ -10,11 +10,23 @@ and source lines, with `atos` and the dSYMs kept for each build. Apple's own `xc
     Tools/symbolicate.py "Takeup Activity Log.zip"
     Tools/symbolicate.py report.json [folder of dSYMs or an .xcarchive ...]
 
-It looks for dSYMs in release/dSYMs and Xcode's archives, and in any folder given."""
+It looks for dSYMs in release/dSYMs, where Tools/release-mac.sh and Tools/testflight-ios.sh keep each
+build's (<version>-<build> for the Mac's, <version>-<build>-ios for the iPhone and iPad's), in Xcode's
+archives, and in any folder given."""
 import argparse, json, pathlib, re, subprocess, sys, zipfile
 
 PROJECT = pathlib.Path(__file__).resolve().parent.parent
-PLACES = [PROJECT / "release/dSYMs", pathlib.Path.home() / "Library/Developer/Xcode/Archives"]
+
+
+def main_checkout():
+    """Where release/ is when this runs from a worktree: releases are made in the main checkout."""
+    found = subprocess.run(["git", "-C", PROJECT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True)
+    return pathlib.Path(found.stdout.strip()).parent if found.returncode == 0 else PROJECT
+
+
+PLACES = list(dict.fromkeys([PROJECT / "release/dSYMs", main_checkout() / "release/dSYMs",
+                             pathlib.Path.home() / "Library/Developer/Xcode/Archives"]))
 
 
 def reports(path):

@@ -9,7 +9,7 @@
 # not yet committed, which builds of the same count can differ by.
 #
 # Shipped builds come from main (Tools/testflight-ios.sh, Tools/release-mac.sh), where every commit's
-# count is its own.
+# count is its own, and only grows while main's history is never rewritten.
 set -euo pipefail
 plist=$TARGET_BUILD_DIR/$INFOPLIST_PATH
 cd $SRCROOT
@@ -18,6 +18,9 @@ cd $SRCROOT
 if ! git rev-parse --verify -q HEAD >/dev/null; then
     echo "warning: Not in a git checkout, so the build number is left at $CURRENT_PROJECT_VERSION."
     exit 0
+fi
+if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
+    echo "warning: This is a shallow clone, so the build number counts only the commits it has: git fetch --unshallow"
 fi
 count=$(git rev-list --count HEAD)
 commit=$(git rev-parse --short=7 HEAD)

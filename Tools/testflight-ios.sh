@@ -4,12 +4,18 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Builds the iOS app's Release configuration and uploads it to App Store Connect for TestFlight.
-# Apple takes a few minutes to process it before it shows in the TestFlight app.
+# Apple takes a few minutes to process it before it shows in the TestFlight app. Then it keeps the
+# build's dSYMs in release/dSYMs, tags the commit v<version>-<build>, pushes that tag and drafts a
+# GitHub release, unless the Mac release of the same commit already has.
 #
 #   Tools/testflight-ios.sh
 #
+# Ships only the commit GitHub's main is at, once CI has passed for it (Tools/release-common.sh).
+# What's new comes from CHANGELOG.md's section for the version, and is printed at the end to paste
+# into TestFlight's What to Test.
+#
 # Needs the App Store Connect API key (see release-mac.sh), with the Admin or App Manager role so it
-# can make the distribution certificate and profile, and the Sentry CLI, signed in.
+# can make the distribution certificate and profile, and the Sentry and GitHub CLIs, signed in.
 set -euo pipefail
 project=$(cd "$(dirname "$0")/.." && pwd)
 work=$project/build/testflight
@@ -18,17 +24,8 @@ auth=(-authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID
     -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID)
 
 cd $project
-changes=$(git status --porcelain)
-if [[ -n $changes ]]; then
-    echo "Commit everything first, as crash reports are read against the commit:" >&2
-    echo "$changes" >&2
-    exit 1
-fi
-# Build numbers are counts of commits, which only main keeps from being given twice.
-if ! git merge-base --is-ancestor HEAD main; then
-    echo "Only what's on main can be shipped, as other branches' build numbers can repeat main's." >&2
-    exit 1
-fi
+source Tools/release-common.sh
+check_shippable
 
 xcodegen generate
 rm -rf $work
@@ -47,11 +44,29 @@ if strings -a $app/Takeup | grep -E 'TAKEUP_SANDBOX|Test Mode'; then
     echo "The Release build includes Test Mode." >&2
     exit 1
 fi
+check_no_home_paths $app $app/Takeup
 Tools/upload-dsyms.sh $work/Takeup.xcarchive
 xcodebuild -exportArchive -archivePath $work/Takeup.xcarchive -exportOptionsPlist Tools/ExportOptions-TestFlight.plist \
     -exportPath $work/export -allowProvisioningUpdates $auth -quiet
 
 version=$(plutil -extract CFBundleShortVersionString raw $app/Info.plist)
 number=$(plutil -extract CFBundleVersion raw $app/Info.plist)
-rm -rf $work
+# A crash report can be matched to source only with the dSYMs of the very build it came from.
+symbols=release/dSYMs/$version-$number-ios
+mkdir -p $symbols
+ditto $work/Takeup.xcarchive/dSYMs $symbols
 echo "Takeup $version ($number) from $(git rev-parse --short HEAD) is uploaded. It shows in TestFlight once Apple has processed it."
+echo "Its dSYMs are in $symbols. Keep them, to read crash reports."
+
+notes=$work/notes.md
+release_notes $version > $notes
+record_release $version $number $notes
+
+cat <<END
+
+The commit is tagged v$version-$number, and GitHub has the tag and a draft release.
+Still to do, in App Store Connect once the build is processed: paste this into its What to Test.
+
+$(<$notes)
+END
+rm -rf $work
