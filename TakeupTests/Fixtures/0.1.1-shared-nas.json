@@ -1,0 +1,1 @@
+{"changedOn":"Mac","version":1,"id":"0A000000-0000-4000-8000-0000000000AA","nas":{"kind":"smb","name":"Studio NAS","smb":{"testShare":"","homeNetwork":"Home","share":"Photos","homeAddress":"studio-nas.local","user":"anna","importFolder":"Camera","awayAddress":"studio-nas.example.ts.net"},"layout":{"levels":["year","month"]}},"password":"not-a-real-password"}

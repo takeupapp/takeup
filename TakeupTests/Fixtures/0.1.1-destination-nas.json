@@ -1,0 +1,1 @@
+{"kind":"smb","smb":{"testShare":"","homeNetwork":"Home","share":"Photos","homeAddress":"studio-nas.local","user":"anna","importFolder":"Camera","awayAddress":"studio-nas.example.ts.net"},"name":"Studio NAS","layout":{"levels":["year","month"]}}

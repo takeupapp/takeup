@@ -21,6 +21,22 @@ nonisolated struct CardErase: Codable, Sendable {
         case rejected
         /// Has no copy anywhere, so its shot stays on the card.
         case nowhere
+
+        /// A basis a later version of Takeup recorded is no copy this one can check, so the shot stays.
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if let imported = try? container.nestedContainer(keyedBy: ImportedCodingKeys.self, forKey: .imported),
+               let entry = try? imported.decode(Int.self, forKey: .entry) {
+                self = .imported(entry: entry)
+            } else if let there = try? container.nestedContainer(keyedBy: AtDestinationCodingKeys.self, forKey: .atDestination),
+                      let path = try? there.decode(String.self, forKey: ._0) {
+                self = .atDestination(path)
+            } else if container.allKeys == [.rejected] {
+                self = .rejected
+            } else {
+                self = .nowhere
+            }
+        }
     }
 
     struct File: Codable, Hashable, Sendable {
@@ -99,6 +115,12 @@ nonisolated enum KeepReason: String, Codable, Sendable {
     /// The card file isn't the one that was copied.
     case changedOnCard
     case unreadableOnCard
+    /// A reason a later version of Takeup recorded.
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
 }
 
 nonisolated struct KeptShot: Codable, Hashable, Sendable {

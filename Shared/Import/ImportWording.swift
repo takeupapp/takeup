@@ -256,6 +256,8 @@ nonisolated extension ImportRecord {
             }
         case .left:
             details.append("card left as is")
+        case .unknown:
+            attention.append(CardOutcome.unknownNote)
         case nil:
             // Waiting to erase it: the row says so with the card's state.
             if !erasesWhenUploaded, let notErased {
@@ -297,8 +299,14 @@ nonisolated extension ImportRecord.NotErased {
         case .interrupted: "Card not erased: Takeup was closed first"
         case .cancelled: "Card left as is"
         case .sentElsewhere: "Card not erased: the import was sent elsewhere"
+        case .unknown: "Card not erased"
         }
     }
+}
+
+nonisolated extension ImportRecord.CardOutcome {
+    /// Of `unknown`, which says nothing of the card that this version can vouch for.
+    static let unknownNote = "Card's outcome was saved by a newer Takeup, and may be erased"
 }
 
 nonisolated extension Destination {

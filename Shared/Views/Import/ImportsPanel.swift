@@ -490,6 +490,7 @@ private extension KeepReason {
         case .copyOnlineOnly: "Copy is online only"
         case .changedOnCard: "Changed since it was copied"
         case .unreadableOnCard: "Couldn't be read"
+        case .unknown: "Kept, as a newer Takeup recorded"
         }
     }
 }

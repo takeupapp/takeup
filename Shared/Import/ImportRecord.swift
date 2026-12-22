@@ -13,6 +13,13 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
         case notErased
         /// Some files couldn't be deleted, or the card was removed partway.
         case partlyErased
+        /// What a later version of Takeup recorded, which this one can't read. Something may have
+        /// been deleted, and nothing more is: the card isn't asked about or erased for this import.
+        case unknown
+
+        init(from decoder: Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
     }
 
     /// Why a card waiting to be erased wasn't.
@@ -27,12 +34,18 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
         case cancelled
         /// The rest of the import was sent somewhere else, so its copies are in two places.
         case sentElsewhere
+        /// A reason a later version of Takeup recorded. The choice isn't offered again on its strength.
+        case unknown
+
+        init(from decoder: Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
 
         /// Whether it happened to the erase rather than being chosen, so the choice is offered again.
         var asksAgain: Bool {
             switch self {
             case .cardRemoved, .cardClosed, .interrupted: true
-            case .cancelled, .sentElsewhere: false
+            case .cancelled, .sentElsewhere, .unknown: false
             }
         }
     }
@@ -153,7 +166,7 @@ nonisolated struct ImportRecord: Codable, Identifiable, Sendable {
     var photos: PhotosRequest?
 
     /// Whether anything may have been deleted from its card.
-    var mayHaveErased: Bool { card == .erased || card == .partlyErased || eraseStarted == true }
+    var mayHaveErased: Bool { card == .erased || card == .partlyErased || card == .unknown || eraseStarted == true }
     var isFinished: Bool { finished != nil }
     /// Waiting to erase its card once it's uploaded.
     var erasesWhenUploaded: Bool { pendingErase != nil && card == nil }

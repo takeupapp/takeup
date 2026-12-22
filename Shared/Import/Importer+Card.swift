@@ -438,7 +438,7 @@ extension Importer {
         case .cardClosed where partly: "It was closed before Takeup could finish erasing it. Open it to choose again."
         case .cardRemoved: "It was removed before Takeup could erase it, so everything is still on it. Put it back in to choose again."
         case .cardClosed: "It was closed before Takeup could erase it, so everything is still on it. Open it to choose again."
-        case .interrupted, .cancelled, .sentElsewhere: nil
+        case .interrupted, .cancelled, .sentElsewhere, .unknown: nil
         }
     }
 

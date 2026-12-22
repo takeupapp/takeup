@@ -274,6 +274,7 @@ extension Importer {
             return ImportStep(kind: .erase, title: job.notErased?.explanation ?? "Card not erased",
                               detail: job.notErased == nil && kept > 0 ? "\(kept) \(kept == 1 ? "shot" : "shots") couldn't be confirmed elsewhere" : nil, state: .trouble)
         case .left: return nil
+        case .unknown: return ImportStep(kind: .erase, title: "Card may be erased", detail: "\(ImportRecord.CardOutcome.unknownNote).", state: .trouble)
         // The user's own choice, which needs no telling.
         case nil where job.notErased == .cancelled: return nil
         case nil: return job.notErased.map { ImportStep(kind: .erase, title: $0.explanation, state: .trouble) }
