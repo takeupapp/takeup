@@ -23,7 +23,13 @@ This will be 0.1.1.
 - Auto-Advance in full screen, which moves on to the next shot once you've decided one.
 - A status screen for each import, from copying to arrival. It always says whether the card can come
   out, and whether everything arrived.
-- About shows the build number.
+- About shows the build number, and Beta beside the version while Takeup is one.
+- Email Support in About, which starts a message with your version and device, and a button there
+  that copies them. The Mac's Help menu opens the support page.
+- Choosing to erase a card says to keep your usual backup while Takeup is in beta.
+- The plan, the question before erasing and Card erased count the other files left on an erased
+  card, such as a camera's own files, and the plan names their kinds.
+- The welcome screen says error reports are sent, and where to turn them off.
 
 ### Changed
 
@@ -32,6 +38,20 @@ This will be 0.1.1.
 - Full screen has three buttons: Reject, Keep, and Keep + Photos.
 - An upload that can't get through stops and says what to put right, rather than trying forever.
 - Shots already in Photos are recognized by what's in them, not by name and size alone.
+- A card's file is always read in full again before it's deleted, which takes one more reading of
+  the card.
+- Every copy is read back from where it was written, not from memory, before it counts as checked.
+- With Photos as the destination, erasing says what it rests on: Photos saying a shot was added,
+  and Takeup's own copy of it. Photos can't be read back.
+- No tip, star or rating is asked for after an import while Takeup is in beta. They're still in
+  Settings.
+- Send Error Reports says all it covers: crashes, errors, a count of launches and how fast Takeup
+  runs.
+- Sharing the activity log says to email it rather than post it in public.
+- A NAS that can't be signed in to is told that Takeup needs SMB 2 or later and a user with a
+  password.
+- Imports saved by a later version of Takeup can still be read after going back to this one. What
+  this version doesn't understand about a card never lets it be erased.
 
 ### Fixed
 
@@ -40,6 +60,11 @@ This will be 0.1.1.
 - An import running in the background on the iPad was reported as failed partway through its upload.
 - Some NASes refused the last step of an upload from the iPad.
 - A card asked about again offered an erase that did nothing.
+- A remembered reject could reject another shot of the same name and size, as after a camera
+  numbers from 1 again, which would then have been set aside and erased unseen. Rejects and Photos
+  choices remembered before this update are dropped once, so those shots open as keepers again.
+- Takeup quit when asked to make a folder at a destination that wasn't connected.
+- Giving up on erasing a card that an earlier try had begun to erase said nothing was deleted.
 
 ## [0.1.0] - 2026-12-08
 
