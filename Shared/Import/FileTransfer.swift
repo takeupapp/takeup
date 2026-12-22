@@ -20,7 +20,8 @@ nonisolated enum FileTransfer {
         /// Checks the hidden copy, just made, is where it should be.
         var check: (_ writer: FileHandle) throws -> Void = { _ in }
         var rename: (_ partial: URL, _ destination: URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
-        /// The drive may be unplugged at any time, so the copy is written straight through to it.
+        /// The drive may be unplugged at any time, so it's asked to put the copy on its disk before
+        /// the copy is checked.
         var isRemovable = false
     }
 
@@ -86,8 +87,9 @@ nonisolated enum FileTransfer {
         var hasher = SHA256()
         do {
             try site.check(writer)
-            // Nothing is then left in memory for the check to read in place of the drive's own.
-            if site.isRemovable { _ = fcntl(writer.fileDescriptor, F_NOCACHE, 1) }
+            // Nothing is then left in memory for the check to read in place of the destination's own:
+            // reading with caching off still gives what a writer with caching on left there.
+            _ = fcntl(writer.fileDescriptor, F_NOCACHE, 1)
             try readChunks(of: reader, isSource: true) { chunk in
                 hasher.update(data: chunk)
                 try writer.write(contentsOf: chunk)
