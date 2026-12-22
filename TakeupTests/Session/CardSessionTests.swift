@@ -197,7 +197,29 @@ struct CardSessionTests {
         #expect(session.undoTitle == "Undo Reject")
     }
 
-    /// A filmstrip tap landing as full screen closes once left it open but unseen, over the grid.
+    /// Two shots `RejectMemory` can't tell apart: alike in folder name, name, size and date.
+    @Test func undoingADecisionOnShotsRememberedAlikeIsSafe() async throws {
+        let root = URL.testFolder.appending(path: "card-\(UUID().uuidString)")
+        for top in ["DCIM", "PRIVATE"] {
+            let folder = root.appending(path: "\(top)/100MSDCF")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appending(path: "DSC00001.ARW")
+            try Data(count: 100).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 60)], ofItemAtPath: url.path)
+        }
+        let session = CardSession(library: NASIndex(), rejects: RejectMemory(fileURL: root.appending(path: "rejects.json")))
+        await session.open(root)
+        let shots = session.items
+        #expect(shots.count == 2)
+        #expect(shots[0].memoryKey == shots[1].memoryKey)
+
+        session.send(shots.map(\.id), to: .nowhere)
+        #expect(rejected(session).count == 2)
+        session.undo()
+        #expect(rejected(session).isEmpty)
+    }
+
+
     @Test func fullScreenClosesEvenIfTheFilmstripIsTouchedOnTheWay() async throws {
         let (session, order) = try await makeSession()
         let animations = FullScreenAnimations(session)

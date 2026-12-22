@@ -59,7 +59,7 @@ extension CardSession {
         case .destination: wasRejected ? "Keep" : "Don't Add to Photos"
         case .destinationAndPhotos: "Add to Photos"
         }
-        apply(Dictionary(uniqueKeysWithValues: shots.map { ($0.id, route) }), as: name)
+        apply(Dictionary(shots.map { ($0.id, route) }, uniquingKeysWith: { first, _ in first }), as: name)
         announce(shots, sentTo: route)
     }
 
@@ -98,7 +98,7 @@ extension CardSession {
             let keeping = shots.filter { before[$0.id]?.rejected == false }
             if !rejecting.isEmpty { rejects.set(rejecting, rejected: true) }
             if !keeping.isEmpty { rejects.set(keeping, rejected: false) }
-            photos.restore(Dictionary(uniqueKeysWithValues: shots.map { ($0.memoryKey, before[$0.id]?.photos) }))
+            photos.restore(Dictionary(shots.map { ($0.memoryKey, before[$0.id]?.photos) }, uniquingKeysWith: { first, _ in first }))
             sortingChanges += 1
             Announcer.say("\(name) undone", .important)
             registerUndo(of: after, as: name)
