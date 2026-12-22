@@ -174,7 +174,7 @@ final class OnboardingFlow {
         } catch is SMBNAS.SignInFailed {
             signInProblem = DestinationProbe.signInRefused(at: address, user: settings.user)
         } catch {
-            signInProblem = "\(address) answers, but Takeup couldn't list its shares. Check that SMB (file sharing) is turned on there, then try again."
+            signInProblem = DestinationProbe.noSMB(at: address, to: "list its shares")
         }
         return false
         #else

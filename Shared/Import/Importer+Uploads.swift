@@ -599,9 +599,13 @@ extension Importer {
             if job.recoveredFrom == nil, !Sandbox.isOn, !SampleShots.isOn { SupportAsk.shared.importFinished(job.id) }
             for path in job.recoveredFiles ?? [] {
                 try? FileManager.default.removeItem(at: RejectedBin.root.appending(path: path))
-                Self.note("Recovered and on the NAS, so removed from the Rejected bin: \(path)")
+                Self.note("Recovered and \(job.located), so removed from the Rejected bin: \(path)")
             }
-            Self.note("Import from \(job.cardName) (\(job.id)) finished: every file is on the NAS and checked; copies on this \(Device.name) kept for \(Self.keptDays) days")
+            if (job.destination ?? NAS.destination).kind != .photos {
+                Self.note("Import from \(job.cardName) (\(job.id)) finished: every file is \(job.located) and checked; copies on this \(Device.name) kept for \(Self.keptDays) days")
+            } else {
+                Self.note("Import from \(job.cardName) (\(job.id)) finished: Photos took every shot, which can't be read back to check; copies on this \(Device.name) kept for \(Self.keptDays) days")
+            }
             // Uploading from the card was all that kept it in, unless it's to be erased.
             let removable = job.readsCard != nil && !job.erasesWhenUploaded ? CardState(.safeToRemove(isEjected: false), cardName: job.cardName).spoken : nil
             if removable != nil, let card = job.readsCard { doneCard = DoneCard(card: card, name: job.cardName, isEjected: false, volume: job.volume) }

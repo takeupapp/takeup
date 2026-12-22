@@ -190,10 +190,9 @@ nonisolated extension EraseMode {
             guard destination.copiesStayHere else { return stays }
             return "\(stays) Erase it in the camera once your shots are \(destination.cloudService != nil ? "\(destination.located) on another device" : "somewhere besides this \(Device.name) too")."
         case .afterUpload:
-            // Takeup can't read Photos back, so what's checked is its own copy of each shot.
-            let checked = destination.kind == .photos ? "in Photos and Takeup's copy of it is checked"
-                : "\(destination.copiesStayHere ? "copied" : "uploaded") and checked \(destination.located)"
-            let begins = "Each shot is erased once it's \(checked). Keep the card in until then."
+            let begins = destination.kind == .photos
+                ? "Each shot is erased once Photos says it's added and Takeup's own copy is checked. Takeup can't read Photos to check it there. Keep the card in until then."
+                : "Each shot is erased once it's \(destination.copiesStayHere ? "copied" : "uploaded") and checked \(destination.located). Keep the card in until then."
             return destination.copiesStayHere ? "\(begins) \(destination.onlyHereNote)" : begins
         case .now:
             let begins = "The card is erased once it's copied to this \(Device.name) and checked, so it can come out sooner."

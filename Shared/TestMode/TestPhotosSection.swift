@@ -44,7 +44,7 @@ struct TestPhotosSection: View {
     }
 
     private var explanation: String {
-        let off = addsToPhotos ? "" : " Turn on Also add to Photos in Destination to mark shots with P."
+        let off = addsToPhotos ? "" : " Turn on Also add to Photos in Destination to mark shots with V."
         guard photos.usesRealLibrary else {
             return "Shots marked for Photos are copied to Test Mode's own folder instead, as Photos would take them, so nothing reaches iCloud.\(off)"
         }

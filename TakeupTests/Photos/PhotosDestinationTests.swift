@@ -43,7 +43,11 @@ struct PhotosDestinationTests {
         #expect(photos.sent == "Added to Photos")
         #expect(photos.summary == "Photos")
         #expect(photos.copiesStayHere)
-        #expect(EraseMode.afterUpload.explanation(at: photos).contains("only copy is then in Photos"))
+        let erasing = EraseMode.afterUpload.explanation(at: photos)
+        #expect(erasing.contains("only copy is then in Photos"))
+        // Photos' word that a shot was added is all there is: nothing there is read back.
+        #expect(erasing.hasPrefix("Each shot is erased once Photos says it's added and Takeup's own copy is checked. Takeup can't read Photos to check it there."))
+        #expect(!erasing.contains("checked in Photos"))
     }
 
     @Test func shotsAreAddedAsWellOnlyAsChosen() throws {

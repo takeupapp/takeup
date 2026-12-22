@@ -199,6 +199,7 @@ extension Importer {
         }
         let asks = switch eraseMode {
         case .never: "Nothing on it was changed."
+        case .afterUpload where destination.kind == .photos: "Once Photos says every shot on it is added."
         case .afterUpload: "Once every shot on it is \(destination.copiesStayHere ? "copied" : "uploaded") and checked."
         case .now: "Each shot is checked against its copy first."
         }

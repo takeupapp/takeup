@@ -101,7 +101,7 @@ final class DestinationProbe: ConnectionCheck.Probe {
         } catch is UploadProblem.NotConnected {
             throw ConnectionCheck.Failure("\(address) stopped answering. Try again.")
         } catch {
-            throw ConnectionCheck.Failure("\(address) answers, but Takeup couldn't sign in. Check that SMB (file sharing) is turned on there, then try again.")
+            throw ConnectionCheck.Failure(Self.noSMB(at: address, to: "sign in"))
         }
         store = SMBNAS(addresses: { [address] }, share: share, user: settings.user, password: password)
         return "Signed in as \(settings.user)"
@@ -139,7 +139,13 @@ final class DestinationProbe: ConnectionCheck.Probe {
     #endif
 
     static func signInRefused(at address: String, user: String) -> String {
-        "\(address) didn't accept the user name and password. Check them, and that \(user) may use SMB (file sharing) on the NAS."
+        "\(address) didn't accept the user name and password. Check them, and that \(user) may use SMB (file sharing) on the NAS. Takeup needs SMB 2 or later, and can't sign in as a guest."
+    }
+
+    /// When the server answers and the sign-in fails some other way than a refusal, as with one that
+    /// speaks only SMB 1 or takes only guests, which can't be told from other failures.
+    static func noSMB(at address: String, to act: String) -> String {
+        "\(address) answers, but Takeup couldn't \(act). It needs SMB 2 or later turned on there, and a user with a password."
     }
 
     static func noShare(named share: String, offered: [String], user: String) -> ConnectionCheck.Failure {
