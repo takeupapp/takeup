@@ -263,7 +263,7 @@ final class AppModel {
             defer { isStartingImport = false }
             // Wait for the sheet to finish closing, or what follows it is dropped.
             try? await Task.sleep(for: .milliseconds(350))
-            importer.start(plan, eraseMode: .saved(), asks: false)
+            importer.start(plan, eraseMode: importer.eraseSetting(), asks: false)
             keepRunning("Importing \(plan.card.map(CardScanner.name) ?? "card")")
         }
     }

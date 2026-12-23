@@ -8,7 +8,7 @@ import Testing
 
 /// The importer itself, from a card to an erased one, in the test run's sandbox.
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(2)), .restoringDefaults(EraseMode.key))
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct ImporterEraseTests {
     let card: URL
     let nas: URL

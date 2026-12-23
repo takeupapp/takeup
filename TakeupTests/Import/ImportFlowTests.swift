@@ -9,10 +9,10 @@ import Testing
 
 /// What the windows do with the open card around an import.
 extension ImporterEraseTests {
-    /// The card open in a window, copied and about to be decided on.
+    /// The card open in a window, copied and about to be decided on. The model is given `mode` as its
+    /// setting, rather than reading the one saved for the whole test run.
     private func importing(_ mode: EraseMode) async throws -> AppModel {
-        mode.save()
-        let model = AppModel()
+        let model = AppModel(importer: Importer(eraseSetting: { mode }))
         await model.session.open(card)
         model.importer.start(ImportPlan(session: model.session), eraseMode: mode)
         try await until("the card is copied") { model.importer.step != .copying }
@@ -96,8 +96,7 @@ extension ImporterEraseTests {
 
     /// Import's go-ahead goes from copying the card straight to waiting for its upload.
     @Test func erasingOnceUploadedWithoutBeingAskedAsksToKeepRunning() async throws {
-        EraseMode.afterUpload.save()
-        let model = AppModel()
+        let model = AppModel(importer: Importer(eraseSetting: { .afterUpload }))
         await model.session.open(card)
         model.importer.start(ImportPlan(session: model.session), eraseMode: .afterUpload, asks: false)
         try await until("the card waits") { model.importer.step == .idle }
