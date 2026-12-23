@@ -46,6 +46,20 @@ jobs:
       - name: Generate the project
         run: xcodegen generate
 
+      # Left to xcodebuild, the simulator is booted for the first time as the iPad's tests start, and
+      # in their first minutes it has stalled the app for up to five minutes and read settings back
+      # as they were before they were saved. Booted here, it has the builds and the Mac's tests to
+      # settle in. xcodebuild takes the latest system that has the model, and so does this.
+      - name: Boot the iPad simulator
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -r '.devices | to_entries
+            | map(select(.key | test("SimRuntime\\.iOS-")))
+            | map({version: (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)),
+                   udid: (.value[] | select(.name == "iPad Pro 11-inch (M5)") | .udid)})
+            | sort_by(.version) | last | .udid')
+          xcrun simctl boot "$udid"
+          echo "TAKEUP_TEST_SIMULATOR=$udid" >> "$GITHUB_ENV"
+
       # Release compiles out Test Mode, and nothing else builds it before a real release.
       - name: Build the Mac app for release
         run: >
@@ -67,10 +81,21 @@ jobs:
       - name: Test on the iPad simulator
         run: Tools/test.sh ipad
 
+      # How full the runner was, and what the simulator's preferences daemon said of the tests' settings
+      # other than that their per-host file is missing, which it says at every read.
+      - name: Note the state of the runner and the simulator
+        if: failure()
+        run: |
+          { df -h /; sysctl hw.ncpu hw.memsize vm.swapusage; vm_stat; } > /tmp/takeup-test-runner.log 2>&1 || true
+          xcrun simctl spawn "$TAKEUP_TEST_SIMULATOR" log show --last 30m --info --debug --predicate 'subsystem == "com.apple.defaults" AND eventMessage CONTAINS "takeup-tests" AND NOT eventMessage CONTAINS "..plist"' > /tmp/takeup-test-simulator-settings.log 2>&1 || true
+
+      # The result bundles hold a sample of the app from when a test ran out of time.
       - name: Keep the test logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-logs
-          path: /tmp/takeup-test-*.log
+          path: |
+            /tmp/takeup-test-*.log
+            /tmp/takeup-dd-*/*/Logs/Test/*.xcresult
           if-no-files-found: ignore
